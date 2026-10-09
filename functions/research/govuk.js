@@ -1143,7 +1143,7 @@ export function fetchSchoolsInArea(lat, lon, radiusMiles = 3, limit = 25) {
  * Renders the full school list as a server-side Part A section for Branch 3.
  * No AI curation — just all schools within radius, grouped by phase.
  */
-export function renderPartASchools(schools, postcode) {
+export function renderPartASchools(schools, postcode, outward) {
   if (!schools || !schools.length) return null;
 
   const primary = schools.filter(s => /primary/i.test(s['PhaseOfEducation (name)'] || ''));
@@ -1153,7 +1153,8 @@ export function renderPartASchools(schools, postcode) {
   const other = schools.filter(s => !primary.includes(s) && !secondary.includes(s) && !allThrough.includes(s) && !sixthForm.includes(s));
 
   const lines = [];
-  lines.push(`${schools.length} schools within 1.5 miles of ${postcode}.\n`);
+  const areaLabel = outward ? `${outward} postcode area` : `within 0.5 miles of ${postcode}`;
+  lines.push(`${schools.length} schools in the ${areaLabel}.\n`);
 
   const renderGroup = (label, list) => {
     if (!list.length) return;
