@@ -15,6 +15,9 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 **Commit often:**
 - Commit working changes at least every few hours. Don't let uncommitted fixes pile up — a single bad revert can wipe everything.
 
+**Keep the project log current:**
+- Append an entry to `PROJECT_LOG.md` after each working session or change set: date, what changed, why, commit hashes.
+
 **Keep it simple:**
 - govuk.js is large. Make surgical edits; don't rewrite functions unless necessary.
 - Prompt files are short — edit directly.
