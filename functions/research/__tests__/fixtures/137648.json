@@ -2,7 +2,7 @@
   "_meta": {
     "urn": 137648,
     "label": "state-primary",
-    "capturedAt": "2026-05-19T21:36:05.863Z",
+    "capturedAt": "2026-10-09T21:39:42.899Z",
     "note": "KS1 + KS2 — largest data set for primary"
   },
   "input": "Redriff Primary",
@@ -193,15 +193,15 @@
         "description": "Percentage of pupils eligible for FSM at any time during the past 6 years"
       }
     ],
-    "ABS_24": [
+    "ABS_25": [
       {
         "variable": "PERCTOT",
-        "value": "5.1",
+        "value": "4.66",
         "description": "Percentage of overall absence"
       },
       {
         "variable": "PPERSABS10",
-        "value": "10.5",
+        "value": "10.21",
         "description": "Percentage of enrolments who are persistent absentees"
       }
     ],
@@ -958,6 +958,8 @@
     "region": "London",
     "lsoa": "E01004056",
     "msoa": "E02000814",
+    "lat": 51.501926,
+    "lon": -0.036629,
     "ethnicity": {
       "White: English, Welsh, Scottish, Northern Irish or British": 40,
       "White: Irish": 1.8,
@@ -982,13 +984,13 @@
     "pricePaid": {
       "radiusM": 800,
       "yearsBack": 5,
-      "totalTransactions": 285,
+      "totalTransactions": 233,
       "postcodesQueried": 100,
-      "medianAllTypes": "£520,000",
+      "medianAllTypes": "£525,000",
       "byType": {
-        "Flat / Maisonette": "£460,000",
-        "Terraced": "£700,000",
-        "Semi-detached": "£675,000"
+        "Flat / Maisonette": "£480,000",
+        "Terraced": "£685,000",
+        "Semi-detached": "£640,000"
       },
       "source": "HM Land Registry Price Paid Data"
     },

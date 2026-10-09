@@ -2,7 +2,7 @@
   "_meta": {
     "urn": 125427,
     "label": "independent-secondary",
-    "capturedAt": "2026-05-19T21:36:40.183Z",
+    "capturedAt": "2026-10-09T21:40:18.180Z",
     "note": "Independent secondary — fees, ISI, no DfE data"
   },
   "input": "Caterham School",
@@ -1090,6 +1090,8 @@
     "region": "South East",
     "lsoa": "E01030828",
     "msoa": "E02006431",
+    "lat": 51.272625,
+    "lon": -0.086592,
     "ethnicity": {
       "White: English, Welsh, Scottish, Northern Irish or British": 76,
       "White: Irish": 1.1,
@@ -1110,14 +1112,14 @@
     "pricePaid": {
       "radiusM": 800,
       "yearsBack": 5,
-      "totalTransactions": 150,
+      "totalTransactions": 144,
       "postcodesQueried": 74,
-      "medianAllTypes": "£700,000",
+      "medianAllTypes": "£645,000",
       "byType": {
-        "Flat / Maisonette": "£310,000",
-        "Detached": "£989,668",
-        "Semi-detached": "£699,950",
-        "Terraced": "£672,500"
+        "Flat / Maisonette": "£345,000",
+        "Detached": "£990,000",
+        "Semi-detached": "£688,500",
+        "Terraced": "£625,000"
       },
       "source": "HM Land Registry Price Paid Data"
     },

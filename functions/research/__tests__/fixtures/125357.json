@@ -2,7 +2,7 @@
   "_meta": {
     "urn": 125357,
     "label": "independent-primary",
-    "capturedAt": "2026-05-19T21:36:34.869Z",
+    "capturedAt": "2026-10-09T21:40:13.065Z",
     "note": "Independent — no Ofsted, no DfE performance; ISI expected"
   },
   "input": "Micklefield School",
@@ -146,6 +146,8 @@
     "region": "South East",
     "lsoa": "E01030627",
     "msoa": "E02006383",
+    "lat": 51.243124,
+    "lon": -0.206691,
     "ethnicity": {
       "White: English, Welsh, Scottish, Northern Irish or British": 74.5,
       "White: Irish": 0.8,
@@ -170,13 +172,13 @@
     "pricePaid": {
       "radiusM": 800,
       "yearsBack": 5,
-      "totalTransactions": 231,
+      "totalTransactions": 221,
       "postcodesQueried": 100,
-      "medianAllTypes": "£360,000",
+      "medianAllTypes": "£355,000",
       "byType": {
         "Flat / Maisonette": "£290,000",
-        "Terraced": "£600,000",
-        "Detached": "£1,150,000",
+        "Terraced": "£610,000",
+        "Detached": "£1,040,000",
         "Semi-detached": "£785,000"
       },
       "source": "HM Land Registry Price Paid Data"

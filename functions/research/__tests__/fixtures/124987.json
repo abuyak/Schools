@@ -2,7 +2,7 @@
   "_meta": {
     "urn": 124987,
     "label": "state-infant",
-    "capturedAt": "2026-05-19T21:35:42.982Z",
+    "capturedAt": "2026-10-09T21:39:26.527Z",
     "note": "KS1 only — no KS2/KS4/KS5 data expected"
   },
   "input": "Earlswood Infant and Nursery School",
@@ -193,81 +193,81 @@
         "description": "Percentage of pupils eligible for FSM at any time during the past 6 years"
       }
     ],
-    "ABS_24": [
+    "ABS_25": [
       {
         "variable": "PERCTOT",
-        "value": "5.1",
+        "value": "3.94",
         "description": "Percentage of overall absence"
       },
       {
         "variable": "PPERSABS10",
-        "value": "12.4",
+        "value": "9.5",
         "description": "Percentage of enrolments who are persistent absentees"
       }
     ]
   },
   "financial": {
-    "inYearBalance": "£55,027",
-    "revenueReserve": "£481,092",
-    "totalSpendPerPupil": "£5,696/pupil",
-    "comparatorTotalPerPupil": "£6,127/pupil",
+    "inYearBalance": "-£226,033",
+    "revenueReserve": "£255,060",
+    "totalSpendPerPupil": "£6,420/pupil",
+    "comparatorTotalPerPupil": "£6,244/pupil",
     "spendingCategories": {
       "Utilities": {
-        "school": "£22/pupil",
-        "average": "£19/pupil",
-        "diff": "£4 more than avg",
-        "pctDiff": "16%"
+        "school": "£31/pupil",
+        "average": "£17/pupil",
+        "diff": "£14 more than avg",
+        "pctDiff": "82%"
       },
-      "Educational ICT": {
-        "school": "£77/pupil",
-        "average": "£54/pupil",
-        "diff": "£23 more than avg",
-        "pctDiff": "43%"
+      "Administrative supplies": {
+        "school": "£83/pupil",
+        "average": "£53/pupil",
+        "diff": "£31 more than avg",
+        "pctDiff": "57%"
       },
       "Premises staff and services": {
         "school": "£61/pupil",
-        "average": "£54/pupil",
-        "diff": "£8 more than avg",
-        "pctDiff": "13%"
+        "average": "£52/pupil",
+        "diff": "£9 more than avg",
+        "pctDiff": "17%"
       },
       "Non-educational support staff": {
-        "school": "£558/pupil",
-        "average": "£566/pupil",
-        "diff": "£8 less than avg",
-        "pctDiff": "-1%"
+        "school": "£674/pupil",
+        "average": "£625/pupil",
+        "diff": "£50 more than avg",
+        "pctDiff": "8%"
       },
       "Catering staff and supplies": {
-        "school": "£275/pupil",
-        "average": "£290/pupil",
-        "diff": "£15 less than avg",
-        "pctDiff": "-5%"
-      },
-      "Administrative supplies": {
-        "school": "£55/pupil",
-        "average": "£56/pupil",
-        "diff": "£0 less than avg",
-        "pctDiff": "-2%"
-      },
-      "Educational supplies": {
-        "school": "£117/pupil",
-        "average": "£197/pupil",
-        "diff": "£80 less than avg",
-        "pctDiff": "-41%"
+        "school": "£258/pupil",
+        "average": "£284/pupil",
+        "diff": "£25 less than avg",
+        "pctDiff": "-9%"
       },
       "Teaching and Teaching support staff": {
-        "school": "£4,531/pupil",
-        "average": "£4,891/pupil",
-        "diff": "£359 less than avg",
-        "pctDiff": "-7%"
+        "school": "£5,070/pupil",
+        "average": "£4,948/pupil",
+        "diff": "£122 more than avg",
+        "pctDiff": "2%"
+      },
+      "Educational ICT": {
+        "school": "£57/pupil",
+        "average": "£51/pupil",
+        "diff": "£7 more than avg",
+        "pctDiff": "12%"
+      },
+      "Educational supplies": {
+        "school": "£186/pupil",
+        "average": "£214/pupil",
+        "diff": "£28 less than avg",
+        "pctDiff": "-13%"
       }
     },
-    "workforceFTE": 84.5,
-    "teachersFTE": 35.96,
+    "workforceFTE": 84.28,
+    "teachersFTE": 36.96,
     "seniorLeadershipFTE": 6,
-    "teachingAssistantFTE": 29.32,
-    "qualifiedTeachersPct": "97.38%",
-    "comparatorQtsAvgPct": "96.7%",
-    "pupilTeacherRatio": 21.1
+    "teachingAssistantFTE": 30.77,
+    "qualifiedTeachersPct": "97.26%",
+    "comparatorQtsAvgPct": "97.2%",
+    "pupilTeacherRatio": 20
   },
   "area": {
     "postcode": "RH1 6DZ",
@@ -276,6 +276,8 @@
     "region": "South East",
     "lsoa": "E01030573",
     "msoa": "E02006388",
+    "lat": 51.230966,
+    "lon": -0.166155,
     "ethnicity": {
       "White: English, Welsh, Scottish, Northern Irish or British": 76.8,
       "White: Irish": 1.4,
@@ -299,14 +301,14 @@
     "pricePaid": {
       "radiusM": 800,
       "yearsBack": 5,
-      "totalTransactions": 336,
+      "totalTransactions": 263,
       "postcodesQueried": 100,
-      "medianAllTypes": "£430,000",
+      "medianAllTypes": "£425,000",
       "byType": {
         "Terraced": "£410,000",
-        "Semi-detached": "£500,000",
-        "Flat / Maisonette": "£235,000",
-        "Detached": "£560,000"
+        "Semi-detached": "£490,000",
+        "Flat / Maisonette": "£230,000",
+        "Detached": "£575,000"
       },
       "source": "HM Land Registry Price Paid Data"
     },
