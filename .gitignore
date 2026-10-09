@@ -44,5 +44,8 @@ s3-policy.json
 .tmp/
 functions/research/.tmp/
 
+# Python virtual environments
+.venv/
+
 # Node dependencies
 node_modules/
