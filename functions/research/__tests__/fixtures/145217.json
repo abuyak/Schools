@@ -2,7 +2,7 @@
   "_meta": {
     "urn": 145217,
     "label": "state-secondary",
-    "capturedAt": "2026-05-06T00:33:09.915Z",
+    "capturedAt": "2026-10-09T21:39:49.002Z",
     "note": "KS4 only — Attainment 8, Progress 8, EBacc"
   },
   "input": "Reigate School",
@@ -193,15 +193,15 @@
         "description": "Percentage of pupils eligible for FSM at any time during the past 6 years"
       }
     ],
-    "ABS_24": [
+    "ABS_25": [
       {
         "variable": "PERCTOT",
-        "value": "7.3",
+        "value": "7.7",
         "description": "Percentage of overall absence"
       },
       {
         "variable": "PPERSABS10",
-        "value": "18",
+        "value": "17.89",
         "description": "Percentage of enrolments who are persistent absentees"
       }
     ],
@@ -1905,6 +1905,8 @@
     "region": "South East",
     "lsoa": "E01030594",
     "msoa": "E02006387",
+    "lat": 51.224499,
+    "lon": -0.193222,
     "ethnicity": {
       "White: English, Welsh, Scottish, Northern Irish or British": 83,
       "White: Irish": 1.2,
@@ -1928,13 +1930,13 @@
     "pricePaid": {
       "radiusM": 800,
       "yearsBack": 5,
-      "totalTransactions": 215,
+      "totalTransactions": 257,
       "postcodesQueried": 100,
-      "medianAllTypes": "£442,500",
+      "medianAllTypes": "£455,000",
       "byType": {
-        "Semi-detached": "£475,000",
-        "Terraced": "£430,000",
-        "Flat / Maisonette": "£257,500",
+        "Semi-detached": "£476,000",
+        "Terraced": "£475,000",
+        "Flat / Maisonette": "£254,750",
         "Detached": "£850,000"
       },
       "source": "HM Land Registry Price Paid Data"

@@ -1,7 +1,7 @@
 import { readFileSync } from 'fs';
 import { join, dirname } from 'path';
 import { fileURLToPath } from 'url';
-import { fetchGovDataForPrompt, renderPartA, renderPartAComparison, computeFlags } from './govuk.js';
+import { fetchGovDataForPrompt, renderPartA, renderPartAComparison, computeFlags, getAreaData, renderPartBArea, fetchSchoolsInArea, renderPartASchools } from './govuk.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 
@@ -45,7 +45,7 @@ const OUTPUT_CONSTRAINTS = `
 - When a topic has a colon label (e.g. "11+ mechanics:", "Timing:", "Upside:"), write the label as a plain text line (no leading -) and put the details as bullet sub-points on the following lines. Never merge a label and its content into a single bullet.
 - For any comparison table section, write the body as a markdown table using | col | col | syntax with a separator row of |---|---|.
 - Every section object MUST include a "flag" field set to exactly one of: "red", "green", or "none". Apply the traffic-light rules below. When in doubt, use "none".
-- **CRITICAL — Bullet points for observations:** Every Part A observation section (headings A3–A9, e.g. "A5. Observations") MUST use bullet-point format. Never write an A-section body as a prose paragraph. Each distinct finding, observation, or data point must be a separate "- " bullet. Group related bullets under bold-only bullet headers ("- **Theme name**"). A single paragraph of prose in an A-section is the most common quality failure.
+- **CRITICAL — Bullet points for observations:** Every Part A observation section (headings A2–A7 with "Observations" suffix, e.g. "A5. Observations") MUST use bullet-point format. Never write an A-section body as a prose paragraph. Each distinct finding, observation, or data point must be a separate "- " bullet. Group related bullets under bold-only bullet headers ("- **Theme name**"). A single paragraph of prose in an A-section is the most common quality failure.
 
 ## Traffic Light Rules
 
@@ -244,7 +244,19 @@ function getBCInstructions(promptFile) {
   return prompt + OUTPUT_CONSTRAINTS;
 }
 
-function parseOpenAIResponse(apiResponse) {
+// Strip AI search result markers (turn0search2, turn1view0, etc.) that
+// gpt-5.4-mini sometimes leaks into section bodies.
+export function cleanBody(text) {
+  return (text ?? '').replace(/\.?turn\d+(?:search|view)\d+\.?/gi, '').replace(/\s{2,}/g, ' ').trim();
+}
+
+// Strip markdown heading prefixes (##, ###, #, ####) from section headings
+// so that "## A2. Observations" becomes "A2. Observations".
+export function cleanHeading(h) {
+  return (h ?? '').replace(/^#{1,4}\s+/, '').trim();
+}
+
+export function parseOpenAIResponse(apiResponse) {
   // Extract text from output_text or output[].content[].text
   let outputText = apiResponse.output_text ?? null;
 
@@ -292,12 +304,9 @@ function parseOpenAIResponse(apiResponse) {
     }
   }
 
-  // Strip AI search result markers (turn0search2, turn1view0, etc.) that
-  // gpt-5.4-mini sometimes leaks into section bodies.
-  const cleanBody = (text) => (text ?? '').replace(/\.?turn\d+(?:search|view)\d+\.?/gi, '').replace(/\s{2,}/g, ' ').trim();
-
   // Rename model's "Sources" section to "Primary Sources"
-  const sections = (parsed.sections ?? []).map(s => ({ ...s, body: cleanBody(s.body) }));
+  // Heading/body cleanup is now handled by module-level cleanHeading/cleanBody
+  const sections = (parsed.sections ?? []).map(s => ({ ...s, heading: cleanHeading(s.heading), body: cleanBody(s.body) }));
 
   let primarySourcesBody = null;
   for (const s of sections) {
@@ -357,7 +366,7 @@ function log(event, props = {}) {
 // Handles all Part A/A1-A7 and C1 sections. Strips "Assumption:" preambles,
 // converts whitespace-separated rows to proper |...|...|...| markdown, and
 // splits off analysis paragraphs that were appended to the last table row.
-function normaliseComparisonTable(sections, schoolNames) {
+export function normaliseComparisonTable(sections, schoolNames) {
   if (!schoolNames || schoolNames.length < 2) return sections;
 
   const shortNames = schoolNames.map(n => {
@@ -399,6 +408,11 @@ function normaliseComparisonTable(sections, schoolNames) {
           } else {
             out.push(trimmed);
           }
+        } else if (started) {
+          // Non-pipe line inside a table — end the table and push as separate paragraph
+          out.push('');
+          out.push(trimmed);
+          started = false;
         } else {
           out.push(trimmed);
         }
@@ -480,7 +494,7 @@ function splitColumns(line, minCols) {
   return cols.length >= 2 ? cols : [trimmed];
 }
 
-function normaliseC1Table(sections) {
+export function normaliseC1Table(sections) {
   for (const s of sections) {
     if (!s.heading?.startsWith('C1.')) continue;
     const body = s.body || '';
@@ -500,6 +514,7 @@ function normaliseC1Table(sections) {
 
       // Detect the C1 table header row
       if (/\bDimension\b/i.test(trimmed) && /\bEvidence\s*level\b/i.test(trimmed)) {
+        // Use the fixed line for the table, but keep original trimmed for header detection
         inTable = true;
         out.push('| Dimension | Evidence level | Notes |');
         out.push('|---|---|---|');
@@ -588,13 +603,14 @@ function normaliseC1Table(sections) {
 
 // Adds _partLabel to the first section of each part (A1, B1, C1).
 // The UI uses this to render a divider row directly above the section.
-function tagPartLabels(sections) {
+export function tagPartLabels(sections) {
   const PART_LABELS = {
     'A1.': 'Part A — Official Record',
     'B1.': 'Part B — Independent Research',
     'C1.': 'Part C — Verdict & Synthesis',
   };
   for (const s of sections) {
+    if (s._partLabel) continue; // already labelled (e.g. by server-rendered Part B)
     for (const [prefix, label] of Object.entries(PART_LABELS)) {
       if (s.heading?.startsWith(prefix)) { s._partLabel = label; break; }
     }
@@ -610,7 +626,7 @@ function tagPartLabels(sections) {
 //
 // The match is on the numeric prefix only — "A6." matches "A6. Academic Performance"
 // regardless of the rest of the heading.
-function interleaveVerdicts(partASections, call2Sections) {
+export function interleaveVerdicts(partASections, call2Sections) {
   // Partition call2 sections into Part-A verdicts vs B/C sections
   const aVerdicts = [];
   const bcSections = [];
@@ -655,6 +671,58 @@ function interleaveVerdicts(partASections, call2Sections) {
   }
 
   return [...result, ...bcSections];
+}
+
+/**
+ * Strip orphan observation sections (e.g. "A8. Observations" when only A1–A7
+ * data sections exist) and ensure every data section A2–A7 has a matching
+ * observation slot, inserting an empty placeholder if the AI omitted one.
+ */
+export function enforceObservations(sections, partADataSections) {
+  const dataPrefixes = new Set(
+    partADataSections
+      .map(s => s.heading?.match(/^(A\d+)\./)?.[1])
+      .filter(Boolean)
+  );
+
+  // Work on a copy; preserve original order of ALL sections.
+  const result = [...sections];
+
+  // 1. Strip orphan observations (A-prefix observations with no matching data section)
+  for (let i = result.length - 1; i >= 0; i--) {
+    const h = result[i].heading ?? '';
+    const isObs = /^A\d+\./i.test(h) && /\bObservations?\b/i.test(h);
+    if (!isObs) continue;
+    const prefix = h.match(/^(A\d+)/)?.[1];
+    if (!prefix || !dataPrefixes.has(prefix)) {
+      result.splice(i, 1);
+    }
+  }
+
+  // 2. Insert placeholders for data sections A2–A7 that lack an observation
+  for (const prefix of [...dataPrefixes].sort((a, b) => parseInt(a.slice(1)) - parseInt(b.slice(1)))) {
+    if (prefix === 'A1') continue;
+    const hasObs = result.some(s =>
+      /^A\d+\./i.test(s.heading ?? '') &&
+      /\bObservations?\b/i.test(s.heading ?? '') &&
+      s.heading?.startsWith(prefix + '.')
+    );
+    if (hasObs) continue;
+
+    // Find the last section with this prefix (should be the data section) and insert after it
+    let insertIdx = -1;
+    for (let i = 0; i < result.length; i++) {
+      if ((result[i].heading ?? '').startsWith(prefix + '.')) insertIdx = i + 1;
+    }
+    if (insertIdx < 0) insertIdx = result.length;
+    result.splice(insertIdx, 0, {
+      heading: `${prefix}. Observations`,
+      body: '_Analysis not available for this section._',
+      flag: 'none',
+    });
+  }
+
+  return result;
 }
 
 // ── In-memory job store for async Call 2 ────────────────────────────────────
@@ -778,7 +846,12 @@ async function processCall2(job, event, body, t0) {
     const call2Searches = (call2Response.output ?? []).filter(i => i.type === 'web_search_call').map(i => i.action?.query ?? null).filter(Boolean);
     const deferredPartA = partASections.filter(s => s._deferred);
     const visiblePartA = partASections.filter(s => !s._deferred);
-    let finalSections = normaliseC1Table(tagPartLabels(interleaveVerdicts([...visiblePartA, ...deferredPartA], bcSections)));
+    let finalSections = normaliseC1Table(tagPartLabels(
+      enforceObservations(
+        interleaveVerdicts([...visiblePartA, ...deferredPartA], bcSections),
+        partASections
+      )
+    ));
 
     if (Object.keys(partAFlags).length) {
       for (const s of finalSections) {
@@ -894,6 +967,22 @@ export const handler = async (event) => {
       return errorResponse(502, { error: job.error || 'Call 2 failed.' });
     }
     return okResponse({ status: 'processing', _jobId: jobId });
+  }
+
+  // ── POST: analytics / feedback (fire-and-forget) ──────────────────────────────
+  const path = event.requestContext?.http?.path ?? '/';
+  if (method === 'POST' && (path === '/api/feedback' || path === '/api/analytics/click')) {
+    let fbBody;
+    try { fbBody = JSON.parse(event.body ?? '{}'); } catch { fbBody = {}; }
+    log('feedback', {
+      name: (fbBody.event || 'feedback').slice(0, 64),
+      branch: (fbBody.branch || '').slice(0, 32),
+      section: (fbBody.section || '').slice(0, 128),
+      rating: (fbBody.rating || '').slice(0, 8),
+      text: (fbBody.text || '').slice(0, 500),
+      email: (fbBody.email || '').slice(0, 120)
+    });
+    return okResponse({ status: 'logged', httpStatus: 200 });
   }
 
   // ── POST: research request ──────────────────────────────────────────────────
@@ -1192,7 +1281,12 @@ export const handler = async (event) => {
 
     // ── Step 5: Assemble and return ───────────────────────────────────────────
     // Part A sections already have _partLabel on A1; tag B1 and C1 from Call 2.
-    let finalSections = normaliseC1Table(tagPartLabels(interleaveVerdicts(partASections, bcSections)));
+    let finalSections = normaliseC1Table(tagPartLabels(
+      enforceObservations(
+        interleaveVerdicts(partASections, bcSections),
+        partASections
+      )
+    ));
 
     // Apply deterministic flag overrides to AI-generated verdict sections.
     // partAFlags keys are like 'A5. Academic Performance'; verdict headings
@@ -1488,10 +1582,14 @@ export const handler = async (event) => {
 
   let instructions = getBranchInstructions(body.branch, promptFile);
 
-  // Pre-fetch gov.uk data for branch 2 (comparison summary)
+  // Pre-fetch gov.uk data for branch 2 (comparison summary) and
+  // branch 3 (area data for server-rendered Part B).
   let govukBlock = '';
   let govukFlags = {};
   let govukMs    = 0;
+  let partBSections = [];   // Branch 3 server-rendered area sections
+  let partASections = null;  // Branch 3 server-rendered A2 school list
+
   if (body.branch === 'prompt_branch_2') {
     try {
       const govukT0 = Date.now();
@@ -1500,6 +1598,75 @@ export const handler = async (event) => {
       govukFlags = govukResult?.flags  ?? {};
       govukMs = Date.now() - govukT0;
       if (govukBlock) instructions += govukBlock;
+    } catch (err) {
+      log('govuk_inject_error', { branch: body.branch, error: err.message });
+    }
+  }
+
+  if (body.branch === 'prompt_branch_3') {
+    try {
+      const govukT0 = Date.now();
+      // Extract a UK postcode from the question.
+      let postcode = null;
+      const fullPcMatch = body.question?.match(/\b([A-Z]{1,2}\d{1,2}[A-Z]?)\s*(\d[A-Z]{2})\b/i);
+      if (fullPcMatch) {
+        postcode = fullPcMatch[1] + ' ' + fullPcMatch[2];
+      } else {
+        const outMatch = body.question?.match(/\b([A-Z]{1,2}\d{1,2}[A-Z]?)\b/i);
+        if (outMatch && /^[A-Z]{1,2}\d/i.test(outMatch[1])) {
+          postcode = outMatch[1];
+        }
+      }
+      if (postcode) {
+        // Resolve outward-only codes to a real postcode first
+        let lookupPc = postcode;
+        if (/^[A-Z]{1,2}\d{1,2}[A-Z]?$/i.test(postcode)) {
+          try {
+            const ocRes = await fetch(`https://api.postcodes.io/outcodes/${encodeURIComponent(postcode)}`);
+            if (ocRes.ok) {
+              const ocJson = await ocRes.json();
+              const r = ocJson?.result;
+              if (r?.latitude != null && r?.longitude != null) {
+                const nearRes = await fetch(`https://api.postcodes.io/postcodes?lon=${r.longitude}&lat=${r.latitude}&limit=1&radius=2000`);
+                if (nearRes.ok) {
+                  const nearJson = await nearRes.json();
+                  const nearest = nearJson?.result?.[0]?.postcode;
+                  if (nearest) lookupPc = nearest;
+                }
+              }
+            }
+          } catch (_) {}
+        }
+
+        const area = await getAreaData(lookupPc);
+        partBSections = renderPartBArea(area);
+        govukMs = Date.now() - govukT0;
+
+        // Find nearby schools using the bundled GIAS index (TD-008)
+        const lat = area?.lat, lon = area?.lon;
+        if (lat != null && lon != null) {
+          const outward = (postcode || '').replace(/\s+/g, '').match(/^[A-Z]{1,2}\d{1,2}[A-Z]?/i)?.[0]?.toUpperCase();
+          let schools = [];
+          if (outward) {
+            const nearby = fetchSchoolsInArea(lat, lon, 5, 500);
+            schools = nearby.filter(s => {
+              const pc = (s.Postcode || s['Postcode'] || '').toUpperCase().trim();
+              const schoolOutward = pc.match(/^[A-Z]{1,2}\d{1,2}[A-Z]?/i)?.[0]?.toUpperCase();
+              return schoolOutward === outward;
+            });
+          }
+          if (!schools.length) {
+            schools = fetchSchoolsInArea(lat, lon, 0.5, 20);
+          }
+          if (schools.length) {
+            const a2Section = renderPartASchools(schools, postcode, outward);
+            if (a2Section) {
+              a2Section._partLabel = 'Part A — Official Record';
+              partASections = [a2Section];
+            }
+          }
+        }
+      }
     } catch (err) {
       log('govuk_inject_error', { branch: body.branch, error: err.message });
     }
@@ -1563,6 +1730,13 @@ export const handler = async (event) => {
 
   const result = parseOpenAIResponse(apiResponse);
 
+  // Branch 3: insert server-rendered A2 after AI's A1 (Direct Answer)
+  if (partASections && result.sections) {
+    const a1Idx = result.sections.findIndex(s => /^A1\./i.test(s.heading ?? ''));
+    const insertAt = a1Idx >= 0 ? a1Idx + 1 : 0;
+    result.sections = [...result.sections.slice(0, insertAt), ...partASections, ...result.sections.slice(insertAt)];
+  }
+
   // Apply deterministic flag overrides from structured data
   if (result.sections && Object.keys(govukFlags).length) {
     for (const s of result.sections) {
@@ -1570,7 +1744,20 @@ export const handler = async (event) => {
     }
   }
 
-  // Tag part labels
+  // Insert server-rendered Part B sections (Branch 3 area data)
+  // between the last A-section and the first C-section.
+  if (partBSections.length) {
+    partBSections[0]._partLabel = 'Part B — Area Data';
+    const sections = result.sections ?? [];
+    // Find the boundary: last A-section, first C-section
+    let insertIdx = sections.length;
+    for (let i = 0; i < sections.length; i++) {
+      if (/^C\d+\./i.test(sections[i].heading ?? '')) { insertIdx = i; break; }
+    }
+    result.sections = [...sections.slice(0, insertIdx), ...partBSections, ...sections.slice(insertIdx)];
+  }
+
+  // Tag part labels (Part A and Part C from AI output)
   result.sections = tagPartLabels(result.sections ?? []);
 
   const ms = Date.now() - t0;

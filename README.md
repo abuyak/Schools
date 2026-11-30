@@ -77,18 +77,16 @@ Without a required API key, the frontend will correctly wait for the backend and
 
 ## Test suite
 
-Run:
+Run from `functions/research`:
 
-```powershell
-powershell -ExecutionPolicy Bypass -File .\tests\Run-Tests.ps1
+```bash
+npm ci
+npm test -- --testPathPatterns='handler|govuk-logging|govuk-fixtures|name-resolution|response-pipeline|govuk-coverage'
 ```
 
-The test suite covers:
-
-- server-side validation logic
-- security headers
-- live-retrieval request shaping
-- page-object-style checks against the served landing page
+The Jest suite covers the Lambda handler, government-data rendering against captured
+fixtures, the AI-response pipeline, and school-name resolution. See `CLAUDE.md` for the
+smoke and live tests. (The PowerShell/Pester tests were retired on 2026-11-30.)
 
 ## Security notes
 

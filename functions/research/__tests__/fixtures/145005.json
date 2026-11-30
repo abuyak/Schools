@@ -2,7 +2,7 @@
   "_meta": {
     "urn": 145005,
     "label": "state-sixth-form",
-    "capturedAt": "2026-05-06T00:33:19.933Z",
+    "capturedAt": "2026-10-09T21:39:59.874Z",
     "note": "KS5 only — no KS2 or KS4"
   },
   "input": "Reigate College",
@@ -19,15 +19,15 @@
     "isOpen": true
   },
   "ofsted": {
-    "overall": "Good",
-    "date": "8 March 2022",
-    "qualityOfEducation": "Good",
-    "behaviour": "Outstanding",
-    "personalDevelopment": "Good",
-    "leadership": "Good",
+    "overall": "Ungraded inspection",
+    "date": "21 April 2026",
+    "qualityOfEducation": null,
+    "behaviour": null,
+    "personalDevelopment": null,
+    "leadership": null,
     "sixthForm": null,
-    "eduProgrammes": "Good",
-    "highNeeds": "Requires Improvement",
+    "eduProgrammes": null,
+    "highNeeds": null,
     "achievement": null,
     "attendance": null,
     "curriculum": null,
@@ -35,18 +35,18 @@
     "leadershipGov": null,
     "wellbeing": null,
     "post16": null,
-    "safeguarding": null,
-    "reportUrl": "https://files.ofsted.gov.uk/v1/file/50183698",
+    "safeguarding": "met but leaders are likely able to make the",
+    "reportUrl": "https://files.ofsted.gov.uk/v1/file/50304048",
     "gradedReportUrl": null,
     "parentViewUrl": "https://parentview.ofsted.gov.uk/parent-view-results/urn/145005",
     "pupilExperience": null,
-    "nextSteps": null,
-    "qualityOfEducationDetail": null,
+    "nextSteps": "Leaders should ensure continued improvement to curriculum implementation in all areas to achieve and sustain exceptional standards of teaching and training.",
+    "qualityOfEducationDetail": "Strong standard\nLeaders have a very clear understanding on where they need to improve the provision. They take highly effective action that brings about positive change. For example, where achievement was lower than expected, leaders rightly focused on improving teaching and close monitoring of learners' progress to intervene quickly. Consequently, achievement has improved over the last 2 academic years.\nStudents benefit from consistently high-quality teaching. Teachers sequence the curriculum logically so learning builds over time. Students learn how to work independently, before\n\nusing these skills to research topics successfully and present information clearly. They receive tailored support that helps them to make substantial progress in their learning.\nStudents benefit from activities that bring teaching to life. For example, classics students visit Athens to experience the historic environment and culture. English students benefit from meeting authors, who share their interpretation of their writing and help students gain a deeper understanding. Students value their learning and appreciate the range of experiences they have at college.\nTeachers are experts in the subjects they teach and use their expertise consistently to explain key topics clearly. They model technical language very well, which helps students use the appropriate language in discussions and the high-quality written work that they produce. Teachers use industry links to help students understand the skills that they may need for work. For example, students work with the Royal Marsden Hospital to understand how artificial intelligence skills are used in science and health.\nTeachers use highly effective strategies to build students' knowledge and prepare them for assessment. They consistently revisit students' understanding of content to help them link new concepts to existing learning. As a result, students learn and remember new information well and apply this successfully in their work and assessments.",
     "behaviourAndAttitudesDetail": null,
     "personalDevelopmentDetail": null,
-    "leadershipAndManagementDetail": null,
-    "achievementDetail": null,
-    "inclusionDetail": null
+    "leadershipAndManagementDetail": "Strong standard\nLeaders set and uphold high expectations for staff and students through their principles of rights, respect and responsibilities. Staff model professional behaviours, so that students know what is expected of them. Students exhibit these behaviours consistently through their commitment to their studies.\nLeaders know their strengths and weaknesses very well. They use highly effective processes to bring about improvements. Departments that fall below the college targets benefit from detailed support programmes. Leaders and governors meet to review progress and set clear targets and actions that support staff to improve.\nWell-qualified and experienced governors challenge and support leaders to make improvements. For example, governors challenged leaders to increase participation in work experience. They supported leaders using their extensive connections with local businesses and charities to enable students to have meaningful experiences in the world of work.\nLeaders support staff to manage workloads effectively. When extra resource is required, leaders put this in place quickly. Staff appreciate the fact that they can use their non-\nteaching time flexibly for both professional and personal needs.\nStaff appreciate the support they receive to maintain and improve wellbeing. They value the many opportunities to participate in social activities, including quiz nights and sports clubs.\n\nStaff feel well cared for and motivated to do their best.\nLeaders promote a culture of continuous improvement across the college that results in a consistently high standard of curriculum, teaching and training. Staff benefit from well-\nplanned cross-college and individual professional development programmes that help them improve and refine their teaching strategies.\n2. Education programmes for young people",
+    "achievementDetail": "Strong standard\nStudents make extensive progress from their starting points and achieve well in their examinations. Achievement rates are consistently high and improving year on year. Most students achieve high grades. Disadvantaged students achieve well and in line with their peers.\nStudents develop a secure understanding of the subject they are studying and apply this fluently in the work they produce. They produce work of a high standard.\nStudents develop the digital, mathematical and English skills that they need for the subjects they study. For example, computer science students learn to code successfully. Those who require mathematics and English GCSEs achieve these qualifications, usually at the first attempt, with many achieving more than one grade higher than their grade on entry.\nStudents are very well prepared for their next steps. Students, including those that are disadvantaged, progress on to positive destinations. Those that progress to university achieve well in their further studies.",
+    "inclusionDetail": "Strong standard\nLeaders have developed a whole-college approach to inclusion through well-planned and themed training events on topics, such as inclusive and adaptive teaching. This supports staff to refine and develop their teaching and support strategies so that all students benefit from consistently high-quality teaching.\nLeaders have established a culture of support for all students, including those who are disadvantaged. They put in place reasonable adjustments for students with anxiety, such as timetable changes and carefully considered seating plans. Teachers use thoughtful and sensitive individualised strategies in the classroom so that all students participate in activities and make rapid progress.\nStaff are well qualified and skilled in identifying students' needs and barriers to learning.\nThey work very well with parents and external agencies to ensure the right support is in place quickly. Teachers use their expertise to note any changes in student behaviours or progress and refer students for support swiftly so that they continue in their studies and achieve well.\nLeaders reduce support appropriately through focused weekly meetings, where they review students’ progress. They use curriculum information and discussions with students and parents before they sensitively reduce support so that students become more independent in their study while continuing to make significant progress."
   },
   "performance": {
     "L": [
@@ -2951,6 +2951,8 @@
     "region": "South East",
     "lsoa": "E01030620",
     "msoa": "E02006386",
+    "lat": 51.239632,
+    "lon": -0.202443,
     "ethnicity": {
       "White: English, Welsh, Scottish, Northern Irish or British": 75.1,
       "White: Irish": 1.1,
@@ -2974,12 +2976,11 @@
     "pricePaid": {
       "radiusM": 800,
       "yearsBack": 5,
-      "totalTransactions": 9,
+      "totalTransactions": 7,
       "postcodesQueried": 100,
-      "medianAllTypes": "£251,000",
+      "medianAllTypes": "£210,000",
       "byType": {
-        "Detached": "£905,000",
-        "Flat / Maisonette": "£210,000"
+        "Flat / Maisonette": "£195,000"
       },
       "source": "HM Land Registry Price Paid Data"
     },

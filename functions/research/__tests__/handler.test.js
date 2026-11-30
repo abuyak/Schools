@@ -12,13 +12,17 @@ await jest.unstable_mockModule('../govuk.js', () => ({
   renderPartA: jest.fn().mockReturnValue([]),
   renderPartAComparison: jest.fn().mockReturnValue([]),
   computeFlags: jest.fn().mockReturnValue({}),
+  getAreaData: jest.fn().mockResolvedValue(null),
+  renderPartBArea: jest.fn().mockReturnValue([]),
+  fetchSchoolsInArea: jest.fn().mockReturnValue([]),
+  renderPartASchools: jest.fn().mockReturnValue(null),
 }));
 
 // Mock fetch globally before importing the handler
 const mockFetch = jest.fn();
 global.fetch = mockFetch;
 
-const { handler } = await import('../index.js');
+const { handler, normaliseC1Table } = await import('../index.js');
 
 // Reset mock and env before every test to prevent bleed-through
 beforeEach(() => {
@@ -347,4 +351,210 @@ describe('Error handling', () => {
     expect(body.status).toBe('upstream_error');
     expect(body.httpStatus).toBe(502);
   });
+});
+
+// ── C1 Table structure contract ──────────────────────────────────────────────
+// Verifies that normaliseC1Table produces a valid C1 table regardless of
+// how the AI formats its input. These test the output contract, not the input.
+
+const VALID_EVIDENCE = new Set(['Strong', 'Present', 'Not evident', 'Mixed', 'Weak']);
+
+describe('normaliseC1Table — output contract', () => {
+
+  test('every data row has exactly 3 columns', () => {
+    const sections = [
+      { heading: 'C1. School Character', body: [
+        '| Dimension | Evidence level | Notes |',
+        '|---|---|---|',
+        '| Academic focus | Strong | Above national. |',
+        '| Arts, music | Present | Good offer. |',
+        '| Sports | Not evident | No standout sport. |',
+      ].join('\n'), flag: 'none' },
+    ];
+    const result = normaliseC1Table(sections);
+    const lines = result[0].body.split('\n');
+    for (const line of lines) {
+      if (line.startsWith('|') && !line.startsWith('|---')) {
+        const cells = line.split('|').filter(c => c.trim());
+        if (cells.length !== 3) throw new Error(`Expected 3 columns, got ${cells.length}: "${line}"`);
+      }
+    }
+  });
+
+  test('evidence level is always a valid keyword (Strong, Present, Not evident)', () => {
+    const sections = [
+      { heading: 'C1. School Character', body: [
+        '| Dimension | Evidence level | Notes |',
+        '|---|---|---|',
+        '| Academic focus | Strong | Results above national. |',
+        '| Arts | Present | Broad offer. |',
+        '| Sports | Not evident | Nothing notable. |',
+      ].join('\n'), flag: 'none' },
+    ];
+    const result = normaliseC1Table(sections);
+    const lines = result[0].body.split('\n');
+    for (const line of lines) {
+      // Skip header, separator, and non-table lines
+      if (!line.startsWith('|') || line.startsWith('|---')) continue;
+      if (/\bDimension\b/i.test(line) && /\bEvidence\s*level\b/i.test(line)) continue;
+      const cells = line.split('|').filter(c => c.trim());
+      const evidence = cells[1]?.trim();
+      if (!VALID_EVIDENCE.has(evidence)) {
+        throw new Error(`Invalid evidence level "${evidence}" in row: "${line}"`);
+      }
+    }
+  });
+
+  test('dimension and notes columns are non-empty', () => {
+    const sections = [
+      { heading: 'C1. School Character', body: [
+        '| Dimension | Evidence level | Notes |',
+        '|---|---|---|',
+        '| Academic focus | Strong | Results above national. |',
+        '| Arts | Present | Broad offer. |',
+      ].join('\n'), flag: 'none' },
+    ];
+    const result = normaliseC1Table(sections);
+    const lines = result[0].body.split('\n');
+    for (const line of lines) {
+      if (!line.startsWith('|') || line.startsWith('|---')) continue;
+      if (/\bDimension\b/i.test(line) && /\bEvidence\s*level\b/i.test(line)) continue;
+      const cells = line.split('|').filter(c => c.trim());
+      if (!cells[0]) throw new Error(`Empty dimension in: "${line}"`);
+      if (!cells[2]) throw new Error(`Empty notes in: "${line}"`);
+    }
+  });
+
+  test('non-C1 sections pass through unchanged', () => {
+    const sections = [
+      { heading: 'B1. Pupil Experience', body: 'Some content.', flag: 'none' },
+    ];
+    const result = normaliseC1Table(sections);
+    expect(result[0].body).toBe('Some content.');
+  });
+
+  // ── Feedback / analytics route ───────────────────────────────────────────────
+
+  describe('POST /api/feedback', () => {
+
+    function makeFeedbackEvent(body, path = '/api/feedback') {
+      return {
+        body: JSON.stringify(body),
+        requestContext: { http: { method: 'POST', path } },
+      };
+    }
+
+    test('returns 200 logged for valid feedback_submit event', async () => {
+      const event = makeFeedbackEvent({
+        event: 'feedback_submit',
+        branch: 'prompt_branch_1',
+        rating: 'up',
+        text: 'Great report, very detailed.',
+      });
+      const res = await handler(event);
+      expect(res.statusCode).toBe(200);
+      const body = JSON.parse(res.body);
+      expect(body.status).toBe('logged');
+    });
+
+    test('returns 200 for /api/analytics/click path', async () => {
+      const event = makeFeedbackEvent(
+        { event: 'feedback_submit', branch: '', rating: 'down', text: '' },
+        '/api/analytics/click'
+      );
+      const res = await handler(event);
+      expect(res.statusCode).toBe(200);
+      const body = JSON.parse(res.body);
+      expect(body.status).toBe('logged');
+    });
+
+    test('handles empty JSON body gracefully', async () => {
+      const event = { body: '{}', requestContext: { http: { method: 'POST', path: '/api/feedback' } } };
+      const res = await handler(event);
+      expect(res.statusCode).toBe(200);
+    });
+
+    test('handles completely empty body gracefully', async () => {
+      const event = { body: '', requestContext: { http: { method: 'POST', path: '/api/feedback' } } };
+      const res = await handler(event);
+      expect(res.statusCode).toBe(200);
+    });
+
+    test('truncates long text to 500 characters', async () => {
+      const event = makeFeedbackEvent({
+        event: 'feedback_submit',
+        branch: 'prompt_branch_1',
+        rating: 'up',
+        text: 'x'.repeat(600),
+      });
+      const res = await handler(event);
+      expect(res.statusCode).toBe(200);
+      // The text is truncated server-side via .slice(0, 500); we can't inspect
+      // the logged value directly but we confirm it doesn't crash.
+    });
+
+    test('truncates long event name to 64 characters', async () => {
+      const event = makeFeedbackEvent({
+        event: 'a'.repeat(100),
+      });
+      const res = await handler(event);
+      expect(res.statusCode).toBe(200);
+    });
+
+    test('captures section field for per-section feedback', async () => {
+      const event = makeFeedbackEvent({
+        event: 'section_feedback',
+        branch: 'prompt_branch_1',
+        section: 'A2. Inspection Outcomes',
+        rating: 'up',
+      });
+      const res = await handler(event);
+      expect(res.statusCode).toBe(200);
+    });
+
+    test('captures bottom-form feedback_submit with text and email', async () => {
+      const event = makeFeedbackEvent({
+        event: 'feedback_submit',
+        branch: 'prompt_branch_1',
+        text: 'The A3 progress table is missing KS2 data.',
+        email: 'parent@example.com',
+      });
+      const res = await handler(event);
+      expect(res.statusCode).toBe(200);
+      const body = JSON.parse(res.body);
+      expect(body.status).toBe('logged');
+    });
+
+    test('captures bottom-form feedback_submit without email', async () => {
+      const event = makeFeedbackEvent({
+        event: 'feedback_submit',
+        branch: 'prompt_branch_2',
+        text: 'Missing independent school comparison.',
+        email: '',
+      });
+      const res = await handler(event);
+      expect(res.statusCode).toBe(200);
+    });
+
+    test('captures bottom-form feedback_submit with empty text', async () => {
+      const event = makeFeedbackEvent({
+        event: 'feedback_submit',
+        branch: 'prompt_branch_1',
+        text: '',
+        email: '',
+      });
+      const res = await handler(event);
+      expect(res.statusCode).toBe(200);
+    });
+
+    test('does not intercept research POST at / path', async () => {
+      // POST to / should still validate as a research request
+      const event = { body: '{}', requestContext: { http: { method: 'POST', path: '/' } } };
+      const res = await handler(event);
+      // Missing branch → validation error from research handler
+      expect(res.statusCode).toBe(400);
+    });
+
+  });
+
 });

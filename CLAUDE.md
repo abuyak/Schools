@@ -15,6 +15,9 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 **Commit often:**
 - Commit working changes at least every few hours. Don't let uncommitted fixes pile up — a single bad revert can wipe everything.
 
+**Keep the project log current:**
+- Append an entry to `PROJECT_LOG.md` after each working session or change set: date, what changed, why, commit hashes.
+
 **Keep it simple:**
 - govuk.js is large. Make surgical edits; don't rewrite functions unless necessary.
 - Prompt files are short — edit directly.
@@ -36,11 +39,6 @@ cd functions/research
 npm test                                    # all unit tests
 npm test -- --testPathPatterns='handler'    # handler tests only
 npm run test:smoke                          # deployed Lambda smoke tests (needs LAMBDA_URL env var)
-```
-
-**Server tests — Pester (PowerShell):**
-```powershell
-powershell -ExecutionPolicy Bypass -File .\tests\Run-Tests.ps1
 ```
 
 **Manual CLI test tools:**
@@ -147,7 +145,7 @@ National averages are hardcoded in `NATIONAL_AVG` in `govuk.js`, updated annuall
 
 ### CI/CD
 
-GitHub Actions (`.github/workflows/deploy.yml`): Jest unit tests (Ubuntu) → Pester tests (Windows) → SAM build/deploy → S3/CloudFront deploy → smoke tests. Only deploys on push to `master`. OIDC auth to AWS.
+GitHub Actions (`.github/workflows/deploy.yml`): Jest unit tests (Ubuntu) → SAM build/deploy → S3/CloudFront deploy → smoke tests. Only deploys on push to `master`. OIDC auth to AWS.
 
 Annual data refresh reminder opens a GitHub Issue each 1 June to update bundled DfE datasets and national averages.
 

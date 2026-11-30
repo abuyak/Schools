@@ -2,6 +2,7 @@
   "use strict";
 
   const ENABLE_PAYWALL = false;
+  const ENABLE_SECTION_FEEDBACK = true; // per-section thumbs up/down
 
   const form = document.getElementById("question-form");
   const branchInput = document.getElementById("branch-input");
@@ -19,8 +20,6 @@
   const premiumPoints = document.getElementById("premium-points");
   const gateNote = document.getElementById("gate-note");
   const premiumPanel = document.getElementById("premium-panel");
-  const coffeeCta = document.getElementById("coffee-cta");
-  const feedbackCta = document.getElementById("feedback-cta");
 
   // ── Section collapse/expand ───────────────────────────────────────────
 
@@ -63,21 +62,43 @@
   }
 
   // Fire-and-forget analytics event. Silently swallows all errors.
+  // Sends to the local server (relative path) in dev, or to the Lambda
+  // Function URL in production, since CloudFront only routes /api/research.
   function trackEvent(name, props) {
     try {
       var payload = Object.assign({ event: name }, props || {});
-      if (navigator.sendBeacon) {
+      var body = JSON.stringify(payload);
+      var blob = new Blob([body], { type: "application/json" });
+
+      // On localhost, the PowerShell server handles /api/analytics/click.
+      // On CloudFront, only /api/research is routed to Lambda — analytics
+      // paths 404 from S3. Fall back to the raw Lambda URL so feedback
+      // events actually land in CloudWatch.
+      var isLocal = window.location.hostname === "localhost" || window.location.hostname === "127.0.0.1";
+      var analyticsUrl = isLocal
+        ? "/api/analytics/click"
+        : "https://ep6az35owvnis2c6n6wcl7axyy0elrlh.lambda-url.eu-west-2.on.aws/api/analytics/click";
+
+      // Always use fetch for cross-origin analytics. sendBeacon with
+      // Blob+JSON triggers a CORS preflight that sends credentials,
+      // and the Lambda doesn't return Access-Control-Allow-Credentials.
+      // Localhost: use sendBeacon (same-origin, no CORS preflight).
+      if (isLocal) {
         try {
-          navigator.sendBeacon("/api/analytics/click", new Blob([JSON.stringify(payload)], { type: "application/json" }));
-          return;
+          if (navigator.sendBeacon) { navigator.sendBeacon(analyticsUrl, blob); }
+          else {
+            fetch(analyticsUrl, { method: "POST", headers: { "Content-Type": "application/json" }, body: body, keepalive: true }).catch(function () {});
+          }
         } catch (_e) {}
+      } else {
+        fetch(analyticsUrl, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: body,
+          keepalive: true,
+          credentials: "omit"
+        }).catch(function () {});
       }
-      fetch("/api/analytics/click", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(payload),
-        keepalive: true
-      }).catch(function () {});
     } catch (_e) {}
   }
 
@@ -425,18 +446,44 @@
 
       headingRow.appendChild(heading);
 
-      if (flag === "red") {
-        const badge = document.createElement("span");
-        badge.className = "section-flag section-flag--red";
-        badge.title = "Concern — review carefully";
-        badge.textContent = "🔴";
-        headingRow.appendChild(badge);
-      } else if (flag === "green") {
-        const badge = document.createElement("span");
-        badge.className = "section-flag section-flag--green";
-        badge.title = "Positive result";
-        badge.textContent = "🟢";
-        headingRow.appendChild(badge);
+      // Per-section feedback mini-widget (beta)
+      if (ENABLE_SECTION_FEEDBACK) {
+        const secHeading = section.heading || "";
+
+        const mini = document.createElement("span");
+        mini.className = "section-feedback-mini";
+        mini.setAttribute("data-section", secHeading);
+
+        const label = document.createElement("span");
+        label.className = "sfm-label";
+        label.textContent = "Was it useful?";
+
+        const upBtn = document.createElement("button");
+        upBtn.className = "sfm-btn sfm-up";
+        upBtn.type = "button";
+        upBtn.setAttribute("data-rating", "up");
+        upBtn.title = "This section was useful";
+        upBtn.textContent = "👍";
+        upBtn.setAttribute("aria-label", "Thumbs up");
+
+        const downBtn = document.createElement("button");
+        downBtn.className = "sfm-btn sfm-down";
+        downBtn.type = "button";
+        downBtn.setAttribute("data-rating", "down");
+        downBtn.title = "This section needs work";
+        downBtn.textContent = "👎";
+        downBtn.setAttribute("aria-label", "Thumbs down");
+
+        const thanks = document.createElement("span");
+        thanks.className = "sfm-thanks";
+        thanks.textContent = "✓";
+        thanks.hidden = true;
+
+        mini.appendChild(label);
+        mini.appendChild(upBtn);
+        mini.appendChild(downBtn);
+        mini.appendChild(thanks);
+        headingRow.appendChild(mini);
       }
 
       const body = document.createElement("div");
@@ -468,6 +515,7 @@
     appendTextWithLinks(resultSummary, result.summary || "");
     renderScorecard(result.scorecard || []);
     renderSections(result.sections || []);
+    resetFeedbackForm();
 
     // Show section toggle toolbar when there are sections
     if (result.sections && result.sections.length > 0) {
@@ -476,35 +524,6 @@
       updateToggleButton();
     } else {
       sectionsToolbar.hidden = true;
-    }
-
-    if (coffeeCta) {
-      const status = result.status || "";
-      const branch = branchInput.value || "";
-      const utm = new URLSearchParams({
-        utm_source: "school_scanner",
-        utm_medium: "referral",
-        utm_campaign: "donation",
-        utm_content: status ? "answer_" + status : "answer"
-      });
-
-      if (branch) {
-        utm.set("utm_term", branch);
-      }
-
-      const baseUrl = coffeeCta.getAttribute("data-base-url") || coffeeCta.href;
-      try {
-        const url = new URL(baseUrl);
-        url.searchParams.forEach(function (_value, key) {
-          if (utm.has(key)) {
-            utm.delete(key);
-          }
-        });
-        url.search = utm.toString();
-        coffeeCta.href = url.toString();
-      } catch (_error) {
-        // If base URL is invalid, keep existing href.
-      }
     }
 
     if (ENABLE_PAYWALL) {
@@ -608,27 +627,97 @@
     selectBranch(card.getAttribute("data-branch"));
   });
 
-  if (coffeeCta) {
-    coffeeCta.addEventListener("click", function () {
-      trackEvent("cta_click", {
-        branch: branchInput.value || "",
-        placement: coffeeCta.getAttribute("data-placement") || "results"
-      });
+  // ── Per-section thumbs (beta) ────────────────────────────────────────
+
+  answerSections.addEventListener("click", function (e) {
+    if (!ENABLE_SECTION_FEEDBACK) return;
+
+    var btn = e.target.closest(".sfm-btn");
+    if (!btn || btn.classList.contains("sfm-send")) return;
+
+    var mini = btn.closest(".section-feedback-mini");
+    if (!mini) return;
+
+    if (mini.getAttribute("data-submitted") === "true") return;
+    mini.setAttribute("data-submitted", "true");
+
+    var section = mini.getAttribute("data-section") || "";
+    var rating = btn.getAttribute("data-rating") || "";
+    mini.setAttribute("data-rating", rating);
+
+    trackEvent("section_feedback", {
+      branch: branchInput.value || "",
+      section: section,
+      rating: rating
     });
+
+    var sibling = rating === "up"
+      ? mini.querySelector(".sfm-down")
+      : mini.querySelector(".sfm-up");
+    btn.classList.add("is-pressed");
+    if (sibling) sibling.classList.add("is-dimmed");
+
+    setTimeout(function () {
+      var buttons = mini.querySelectorAll(".sfm-btn");
+      buttons.forEach(function (b) { b.hidden = true; });
+      var label = mini.querySelector(".sfm-label");
+      if (label) label.hidden = true;
+      var thanks = mini.querySelector(".sfm-thanks");
+      if (thanks) thanks.hidden = false;
+    }, 400);
+  });
+
+  // ── Bottom feedback form ─────────────────────────────────────────────
+
+  var feedbackSubmitted = false;
+
+  // Init feedback panel visibility (CSS flex overrides HTML hidden attribute)
+  (function () {
+    var fr = document.getElementById("feedback-form-row");
+    var th = document.getElementById("feedback-thanks");
+    if (fr) fr.style.display = "";
+    if (th) th.style.display = "none";
+  })();
+
+  function resetFeedbackForm() {
+    feedbackSubmitted = false;
+    var formRow = document.getElementById("feedback-form-row");
+    var thanks = document.getElementById("feedback-thanks");
+    var textEl = document.getElementById("feedback-text");
+    var emailEl = document.getElementById("feedback-email");
+    if (formRow) formRow.style.display = "";
+    if (thanks) thanks.style.display = "none";
+    if (textEl) textEl.value = "";
+    if (emailEl) emailEl.value = "";
   }
 
-  if (feedbackCta) {
-    feedbackCta.addEventListener("click", function () {
-      trackEvent("feedback_click", {
-        branch: branchInput.value || "",
-        placement: feedbackCta.getAttribute("data-placement") || "results"
-      });
+  // Delegated on document — same reliable pattern as per-section thumbs.
+  document.addEventListener("click", function (e) {
+    var btn = e.target.closest("#feedback-submit");
+    if (!btn) return;
+
+    e.preventDefault();
+    var textEl = document.getElementById("feedback-text");
+    var emailEl = document.getElementById("feedback-email");
+    var text = (textEl ? textEl.value : "").trim().slice(0, 1000);
+    var email = (emailEl ? emailEl.value : "").trim().slice(0, 120);
+
+    trackEvent("feedback_submit", {
+      branch: branchInput.value || "",
+      text: text,
+      email: email
     });
-  }
+
+    var formRow = document.getElementById("feedback-form-row");
+    var thanks = document.getElementById("feedback-thanks");
+    if (formRow) formRow.style.display = "none";
+    if (thanks) thanks.style.display = "";
+  });
 
   form.addEventListener("submit", submitQuestion);
   selectBranch(branchInput.value);
   if (!ENABLE_PAYWALL) {
     premiumPanel.hidden = true;
   }
+
 })();

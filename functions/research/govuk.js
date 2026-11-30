@@ -16,7 +16,7 @@
  */
 
 import { readFileSync } from 'fs';
-import { getSchoolEthnicity } from './local-data.js';
+import { getSchoolEthnicity, findSchoolsNear } from './local-data.js';
 import { getISIInspection, getIndependentFees } from './independent.js';
 
 const FETCH_TIMEOUT_MS      =  8000;  // standard HTML / JSON fetches
@@ -160,9 +160,30 @@ const NATIONAL_AVG = {
   },
 };
 
+// ─── Part A section registry — single source of truth ────────────────────────
+// Every renderer, flag computer, and slim-block builder references these labels.
+// To change a section heading, edit here and nowhere else.
+
+const PART_A = {
+  A1: 'School Identity',
+  A2: 'Inspection Outcomes',
+  A3: 'Academic Performance',
+  A4: 'Intake & Cohort',
+  A5: 'Absence & Engagement',
+  A6: 'Financial Health',
+  A7: 'Area Context',
+  improvement: 'What the School Needs to Improve',  // unnumbered, between A2 and A3
+};
+
+/** "A2. Inspection Outcomes" */
+const pa = (key) => /^A\d/.test(key) ? `${key}. ${PART_A[key]}` : PART_A[key];
+
+/** Flag key for a section — e.g. paFlag('A2') → "A2. Inspection Outcomes" */
+const paFlag = (key) => pa(key);
+
 // ─── Shared data helpers ──────────────────────────────────────────────────────
 
-const _parseNum = v => (v != null && typeof v === 'string') ? parseFloat(v.replace(/[%,£\s]/g, '')) : Number(v);
+const _parseNum = v => (v != null && typeof v === 'string') ? parseFloat(v.replace(/[%,£\s,]/g, '')) : Number(v);
 const _fmtVal = v => { const n = _parseNum(v); return !isNaN(n) ? n.toFixed(1) : null; };
 const _fmtPct = v => { const n = _parseNum(v); return !isNaN(n) ? n.toFixed(1) + '%' : null; };
 const _val = (v, fallback) => v != null ? v : (fallback ?? '—');
@@ -606,6 +627,8 @@ const REGEX_STOP_WORDS = new Set([
   'what','which','who','whom','whose','when','where','how','why',
   'please','tell','told','ask','asked','asking','know','think','thought',
   'wonder','wondering','check','find','look','looking','want','need','like','liked',
+  // comparison words — never part of a school name
+  'vs','versus','compare','comparing','between',
   // prepositions / conjunctions
   'a','an','the','in','on','at','to','for','of','or','and','but','nor',
   'with','from','by','about','into','onto','upon','near','nearby',
@@ -661,10 +684,47 @@ function extractNamesRegex(question) {
       : word.charAt(0).toUpperCase() + word.slice(1)
   );
 
-  const matches2 = [...qNorm.matchAll(pattern)]
+  const matches2 = [...normalised.matchAll(pattern)]
     .map(m => m[1].trim())
     .filter(n => !isDescriptorOnly(n));
-  return [...new Set(matches2)];
+  if (matches2.length) return [...new Set(matches2)];
+
+  // Third pass: comparison-aware. Split on vs/or/compare/between.
+  const comparisonDelim = /\b(?:vs\.?|versus|or|compare|between)\b/i;
+  if (comparisonDelim.test(question)) {
+    const segments = question.split(comparisonDelim);
+    const candidates = [];
+    const NAME_CONNECTORS = new Set(['of', 'the', 'and', '&', 'st', 'saint', 'de', 'la', 'les', 'upon', 'at']);
+    const STOP = new Set(['what','which','where','when','why','how','tell','find','show','give','need','want','looking','help','please','there','their','they','this','that','these','those','does','should','could','would','will','can','may','with','without','more','less','most','for','who','is','a','an','the','in','on','at','to','from','of','by']);
+    for (const seg of segments) {
+      const words = seg.trim().split(/\s+/);
+      let i = 0;
+      while (i < words.length) {
+        const w = words[i];
+        if (!/^[A-Z]/.test(w) || STOP.has(w.toLowerCase())) { i++; continue; }
+        const phrase = [w];
+        let j = i + 1;
+        while (j < words.length) {
+          const nw = words[j]; const lw = nw.toLowerCase();
+          if (NAME_CONNECTORS.has(lw) || /^(St\.?|Saint)$/i.test(nw)) { phrase.push(nw); j++; continue; }
+          if (/^[A-Z]/.test(nw) && !STOP.has(lw) && !NAME_CONNECTORS.has(lw)) { phrase.push(nw); j++; continue; }
+          break;
+        }
+        const name = phrase.join(' ');
+        if (!isDescriptorOnly(name)) candidates.push(name);
+        i = j;
+      }
+    }
+    // Split any candidate on " and " for schools like "Redriff Primary and Alfred Salter"
+    const out = [];
+    for (const c of candidates) {
+      if (/\band\b/i.test(c)) out.push(...c.split(/\s+and\s+/i).filter(p => p.trim()));
+      else out.push(c);
+    }
+    if (out.length >= 2) return [...new Set(out)];
+  }
+
+  return [];
 }
 
 /**
@@ -1069,6 +1129,58 @@ export async function getGIASDetails(urn) {
   return result;
 }
 
+// ─── Branch 3: nearby-school search ─────────────────────────────────────────────
+//
+// Uses the bundled GIAS index (built by scripts/build-gias-index.mjs) for
+// fast proximity search. Falls back to AI web search if the index is missing.
+
+export function fetchSchoolsInArea(lat, lon, radiusMiles = 3, limit = 25) {
+  if (lat == null || lon == null) return [];
+  return findSchoolsNear(lat, lon, radiusMiles, limit);
+}
+
+/**
+ * Renders the full school list as a server-side Part A section for Branch 3.
+ * No AI curation — just all schools within radius, grouped by phase.
+ */
+export function renderPartASchools(schools, postcode, outward) {
+  if (!schools || !schools.length) return null;
+
+  const primary = schools.filter(s => /primary/i.test(s['PhaseOfEducation (name)'] || ''));
+  const secondary = schools.filter(s => /secondary/i.test(s['PhaseOfEducation (name)'] || ''));
+  const allThrough = schools.filter(s => /all-through/i.test(s['PhaseOfEducation (name)'] || ''));
+  const sixthForm = schools.filter(s => /16 plus/i.test(s['PhaseOfEducation (name)'] || ''));
+  const other = schools.filter(s => !primary.includes(s) && !secondary.includes(s) && !allThrough.includes(s) && !sixthForm.includes(s));
+
+  const lines = [];
+  const areaLabel = outward ? `${outward} postcode area` : `within 0.5 miles of ${postcode}`;
+  lines.push(`${schools.length} schools in the ${areaLabel}.\n`);
+
+  const renderGroup = (label, list) => {
+    if (!list.length) return;
+    lines.push(`### ${label} (${list.length})`);
+    lines.push('');
+    for (const s of list) {
+      const name = s['EstablishmentName'] || '?';
+      const type = s['TypeOfEstablishment (name)'] || '';
+      const ages = (s['StatutoryLowAge'] && s['StatutoryHighAge']) ? `ages ${s['StatutoryLowAge']}–${s['StatutoryHighAge']}` : '';
+      const gender = s['Gender (name)'] && !/not applicable/i.test(s['Gender (name)']) ? s['Gender (name)'] : '';
+      const dist = s.distanceMiles != null ? `${s.distanceMiles} mi` : '';
+      const meta = [type, ages, gender, dist].filter(Boolean).join(' · ');
+      lines.push(`- **${name}** (URN ${s.urn})${meta ? ' · ' + meta : ''}`);
+    }
+    lines.push('');
+  };
+
+  renderGroup('Primary', primary);
+  renderGroup('Secondary', secondary);
+  renderGroup('All-through', allThrough);
+  renderGroup('16 Plus', sixthForm);
+  renderGroup('Other', other);
+
+  return { heading: 'A2. Nearby Schools', body: lines.join('\n'), flag: 'none' };
+}
+
 // ─── Area data (postcodes.io → ONS / Land Registry) ──────────────────────────
 
 /**
@@ -1128,6 +1240,7 @@ export async function getAreaData(postcode) {
     region,
     lsoa,
     msoa,
+    lat, lon,  // for proximity search (Branch 3)
     ethnicity:   ethnicityData.status    === 'fulfilled' ? ethnicityData.value    : null,
     pricePaid:   pricePaidData.status    === 'fulfilled' ? pricePaidData.value    : null,
     income:      incomeData.status       === 'fulfilled' ? incomeData.value       : null,
@@ -3622,6 +3735,142 @@ function fmtAreaDataSlim(area) {
   return lines.join('\n');
 }
 
+// ─── Render Part B for Branch 3 (Area Data) ────────────────────────────────────
+//
+// Returns an array of { heading, body, flag } sections for server-rendered
+// area data tables: B1 Area Profile, B2 Crime & Safety, B3 Housing, B4 Connectivity.
+// These are appended after the AI-written Part A sections.
+
+export function renderPartBArea(area) {
+  if (!area) return [];
+  const sections = [];
+  const na = '_Not available_';
+
+  // ── B1. Area Profile ────────────────────────────────────────────────────
+
+  const b1Rows = [];
+
+  // Location
+  b1Rows.push(`| Postcode | ${area.postcode ?? na} |`);
+  b1Rows.push(`| Area | ${area.district ?? na}${area.region ? ', ' + area.region : ''} |`);
+  b1Rows.push(`| MSOA | ${area.msoa ?? na} |`);
+  b1Rows.push(`| LSOA | ${area.lsoa ?? na} |`);
+  b1Rows.push('');
+
+  // Deprivation
+  if (area.imd) {
+    const imd = area.imd;
+    const decileLabel = imd.imdDecile >= 8 ? `${imd.imdDecile} (less deprived)`
+      : imd.imdDecile >= 4 ? `${imd.imdDecile} (mid-range)`
+      : `${imd.imdDecile} (more deprived)`;
+    b1Rows.push('| | Value | England decile |');
+    b1Rows.push('|---|---:|---:|');
+    b1Rows.push(`| IMD score | ${imd.imdScore ?? na} | ${decileLabel} |`);
+    if (imd.imdRank) b1Rows.push(`| IMD rank | ${imd.imdRank} | — |`);
+    if (imd.subDomains) {
+      for (const [name, dec] of Object.entries(imd.subDomains)) {
+        b1Rows.push(`| ${name} deprivation | — | ${dec} |`);
+      }
+    }
+    b1Rows.push('');
+  }
+
+  // Household income
+  const crInc = area.crystalRoof?.income;
+  const onsInc = area.income;
+  if (crInc || onsInc) {
+    b1Rows.push('| Household income | Value |');
+    b1Rows.push('|---|---:|');
+    if (crInc?.meanAnnualHouseholdIncome) b1Rows.push(`| Mean gross annual (Crystal Roof) | ${crInc.meanAnnualHouseholdIncome} |`);
+    if (onsInc?.totalAnnualHouseholdIncome) b1Rows.push(`| Mean gross annual (ONS) | ${onsInc.totalAnnualHouseholdIncome} |`);
+    if (onsInc?.netAnnualHouseholdIncome) b1Rows.push(`| Net annual | ${onsInc.netAnnualHouseholdIncome} |`);
+    if (onsInc?.afterHousingCostsIncome) b1Rows.push(`| Net annual after housing costs | ${onsInc.afterHousingCostsIncome} |`);
+    b1Rows.push('');
+  }
+
+  // Ethnicity
+  if (area.ethnicity && Object.keys(area.ethnicity).length) {
+    const groups = {};
+    for (const [label, pct] of Object.entries(area.ethnicity)) {
+      const broad = label.startsWith('White:') ? 'White'
+        : label.startsWith('Asian')            ? 'Asian'
+        : label.startsWith('Black')            ? 'Black'
+        : label.startsWith('Mixed')            ? 'Mixed'
+        : 'Other';
+      groups[broad] = (groups[broad] ?? 0) + pct;
+    }
+    b1Rows.push('| Ethnicity (Census 2021) | % |');
+    b1Rows.push('|---|---:|');
+    for (const [group, pct] of Object.entries(groups).sort(([,a],[,b]) => b-a)) {
+      b1Rows.push(`| ${group} | ${Math.round(pct)}% |`);
+    }
+    b1Rows.push('');
+  }
+
+  // Qualifications
+  const q = area.crystalRoof?.qualifications;
+  if (q) {
+    b1Rows.push('| Qualifications (Census 2021) | % |');
+    b1Rows.push('|---|---:|');
+    if (q.noQualifications != null) b1Rows.push(`| No qualifications | ${q.noQualifications}% |`);
+    if (q.level4AndAbove != null) b1Rows.push(`| Level 4+ (degree) | ${q.level4AndAbove}% |`);
+    b1Rows.push('');
+  }
+
+  // Occupation
+  const o = area.crystalRoof?.occupation;
+  if (o) {
+    b1Rows.push('| Occupation (Census 2021) | % |');
+    b1Rows.push('|---|---:|');
+    if (o.managerialProfessional != null) b1Rows.push(`| Managerial / professional | ${o.managerialProfessional}% |`);
+    if (o.intermediate != null) b1Rows.push(`| Intermediate | ${o.intermediate}% |`);
+    if (o.routineAndManual != null) b1Rows.push(`| Routine / manual | ${o.routineAndManual}% |`);
+  }
+
+  sections.push({ heading: 'B1. Area Profile', body: b1Rows.join('\n'), flag: 'none' });
+
+  // ── B2. Crime & Safety ───────────────────────────────────────────────────
+  // Not yet pre-fetched — render placeholder so the section exists in the structure.
+  // TODO: wire up Police UK API (data.police.uk) to fill this table.
+  sections.push({
+    heading: 'B2. Crime & Safety',
+    body: '_Crime data is not yet available for this area. We are adding Police UK data soon._',
+    flag: 'none',
+  });
+
+  // ── B3. Housing ──────────────────────────────────────────────────────────
+
+  const b3Rows = [];
+  if (area.pricePaid) {
+    const pp = area.pricePaid;
+    b3Rows.push('| Property type | Median buy price |');
+    b3Rows.push('|---|---:|');
+    b3Rows.push(`| Overall (all types) | ${pp.medianAllTypes ?? na} |`);
+    if (pp.byType) {
+      for (const [type, price] of Object.entries(pp.byType)) {
+        b3Rows.push(`| ${type} | ${price} |`);
+      }
+    }
+    if (pp.totalTransactions) {
+      b3Rows.push('');
+      b3Rows.push(`_${pp.totalTransactions} sales within 800m, last 5 years. Source: Land Registry Price Paid._`);
+    }
+  } else {
+    b3Rows.push('_Not retrieved_');
+  }
+  sections.push({ heading: 'B3. Housing', body: b3Rows.join('\n'), flag: 'none' });
+
+  // ── B4. Connectivity ─────────────────────────────────────────────────────
+  // Not yet pre-fetched — the AI can fill this in via web search.
+  sections.push({
+    heading: 'B4. Connectivity',
+    body: '_Transport links and connectivity are assessed in the AI-written sections above. A server-rendered transport table will be added in a future update._',
+    flag: 'none',
+  });
+
+  return sections;
+}
+
 // ─── Build Branch 1 block (slim — used for prompt injection) ─────────────────
 //
 // Targets ~1,800 tokens vs ~5,700 for the detailed block (-68%).
@@ -3688,9 +3937,22 @@ export function buildSlimBlock(school) {
 **School:** ${idLine}
 **Links:** ${links}
 
-### Academic Results (DfE)
+### ${pa('A2')}
+${fmtOfstedSlim(ofsted, identity?.isIndependent ?? false)}
+
+### ${pa('improvement')}
+${identity?.isIndependent ? (ofsted?.recommendations || ofsted?.nextSteps || '_Independent school — no improvement recommendations available._') : ofsted?.nextSteps ? ofsted.nextSteps : ofsted?.overall ? `_No improvement requirements stated. Ofsted grade: ${ofsted.overall}._` : '_Not retrieved — link to full Ofsted PDF if available._'}
+
+### ${pa('A3')}
 ${fmtAcademicResultsSlim(performance, identity?.phase, identity?.numberOnRoll ?? null, laPerf ?? null, false, identity?.isIndependent ?? false, null, subjectEntries, ks5SubjectEntries)}
-### Financial Benchmarking (FBIT)
+
+### ${pa('A4')}
+${fmtCensusSlim(performance, schoolEthnicity)}
+
+### ${pa('A5')}
+${fmtAbsenceSlim(performance)}
+
+### ${pa('A6')}
 ${fmtFinancial(financial, identity?.isIndependent ?? false)}
 ${fees ? `### School Fees\n- ${Object.entries(fees).filter(([k]) => k !== 'source' && k !== 'raw').map(([k,v]) => {
   if (typeof v === 'object' && v !== null) {
@@ -3703,19 +3965,8 @@ ${fees ? `### School Fees\n- ${Object.entries(fees).filter(([k]) => k !== 'sourc
   }
   return `${k}: ${v}`;
 }).join('\n- ')}` : ''}
-### Inspection Outcomes (Ofsted)
-${fmtOfstedSlim(ofsted, identity?.isIndependent ?? false)}
 
-### A4 — What the School Needs to Improve (verbatim from Ofsted PDF — reproduce exactly in A4 section)
-${identity?.isIndependent ? (ofsted?.recommendations || ofsted?.nextSteps || '_Independent school — no improvement recommendations available._') : ofsted?.nextSteps ? ofsted.nextSteps : ofsted?.overall ? `_No improvement requirements stated. Ofsted grade: ${ofsted.overall}._` : '_Not retrieved — link to full Ofsted PDF if available._'}
-
-### Pupil Census (DfE)
-${fmtCensusSlim(performance, schoolEthnicity)}
-
-### Absence (DfE)
-${fmtAbsenceSlim(performance)}
-
-### Surrounding Area
+### ${pa('A7')}
 ${fmtAreaDataSlim(area)}
 ---`.trim();
 }
@@ -3905,23 +4156,74 @@ function buildComparisonBlock(schools) {
   if (!schools.length) return '';
 
   const names = schools.map(s => s.identity?.officialName ?? s.input);
+  const isState = (s) => _isState(s);
+  const fmt = (v) => _fmtVal(v);
+  const fmtPct = (v) => _fmtPct(v);
 
-  // Each row: [label, accessor fn]
+  const nsRow = (label, varname, unit = '') => {
+    const fn = s => {
+      const v = _nsField(s, varname);
+      if (v != null && String(v).trim() !== '') {
+        return unit === '%' ? fmtPct(v) : unit ? fmt(v) + unit : fmt(v);
+      }
+      return '—';
+    };
+    return [label, fn];
+  };
+
+  // Detect what phases are present
+  const hasKS2 = schools.some(s => Object.keys(s.performance ?? {}).some(k => k.slice(0, 3) === 'KS2'));
+  const hasKS4 = schools.some(s => Object.keys(s.performance ?? {}).some(k => k.slice(0, 3) === 'KS4'));
+  const hasKS5 = schools.some(s => Object.keys(s.performance ?? {}).some(k => k.slice(0, 3) === 'KS5'));
+
   const rows = [
-    ['Type',             s => s.identity?.type                             ?? '—'],
-    ['URN',              s => s.identity?.urn                              ?? '—'],
+    ['Type',             s => s.identity?.type                                ?? '—'],
+    ['URN',              s => s.identity?.urn                                 ?? '—'],
+    ['Phase',            s => s.identity?.phase                               ?? '—'],
     ['Independent',      s => s.identity ? (s.identity.isIndependent ? 'Yes' : 'No') : '—'],
-    ['Ofsted overall',   s => s.identity?.isIndependent ? 'ISI (see web search)' : (s.ofsted?.overall   ?? '—')],
-    ['Ofsted date',      s => s.identity?.isIndependent ? '—'             : (s.ofsted?.date             ?? '—')],
-    ['Progress 8',       s => s.performance?.progress8                    ?? '—'],
-    ['Attainment 8',     s => s.performance?.attainment8                  ?? '—'],
-    ['Grade 5+ Eng+Ma',  s => s.performance?.grade5em                     ?? '—'],
-    ['EBacc entry %',    s => s.performance?.ebacc                        ?? '—'],
-    ['Overall absence',  s => s.performance?.absence                      ?? '—'],
-    ['Income/pupil',     s => s.financial?.incomePerPupil                 ?? '—'],
-    ['Staff costs %',    s => s.financial?.staffCostsPct                  ?? '—'],
-    ['Revenue balance',  s => s.financial?.revenueBalance                 ?? '—'],
+    ['Ofsted / ISI',     s => s.identity?.isIndependent ? (s.ofsted?.overall ?? '—') : (s.ofsted?.overall ?? '—')],
+    ['Inspection date',  s => s.ofsted?.date                                  ?? '—'],
   ];
+
+  if (hasKS2) {
+    rows.push(nsRow('KS2 RWM expected %', 'PTRWM_EXP', '%'));
+    rows.push(nsRow('KS2 RWM higher %', 'PTRWM_HIGH', '%'));
+    rows.push(['Reading progress',  s => { const v = _nsField(s, 'READPROG_23'); const b = _nsField(s, 'READPROG_DESCR_23'); return v != null ? v + ' (' + (b || '—') + ')' : '—'; }]);
+    rows.push(['Maths progress',    s => { const v = _nsField(s, 'MATPROG_23');   const b = _nsField(s, 'MATPROG_DESCR_23');   return v != null ? v + ' (' + (b || '—') + ')' : '—'; }]);
+  }
+
+  if (hasKS4) {
+    rows.push(nsRow('Attainment 8', 'ATT8SCR'));
+    rows.push(['Progress 8', s => isState(s) ? (_nsField(s, 'P8MEA') ?? '—') : '(indep)']);
+    rows.push(nsRow('Grade 5+ Eng & Maths %', 'PTL2BASICS_95', '%'));
+    rows.push(nsRow('Grade 4+ Eng & Maths %', 'PTL2BASICS_94', '%'));
+    rows.push(nsRow('EBacc entry %', 'PTEBACC_E_PTQ_EE', '%'));
+  }
+
+  if (hasKS5) {
+    rows.push(nsRow('A-level avg grade', 'TALLPPEGRD_ALEV_1618'));
+    rows.push(nsRow('A-level progress (VA)', 'VA_INS_ALEV'));
+    rows.push(nsRow('% to higher education', 'TOT_HEPER', '%'));
+  }
+
+  rows.push(['FSM eligible %', s => isState(s) ? (_nsField(s, 'PNUMFSMEVER') ?? '—') + '%' : '(indep — near 0%)']);
+  rows.push(['SEN support %', s => (_nsField(s, 'PSENELK') ?? '—') + '%']);
+  rows.push(['EHC plan %', s => (_nsField(s, 'PSENELSE') ?? '—') + '%']);
+
+  if (schools.some(s => isState(s) && _nsField(s, 'PERCTOT'))) {
+    rows.push(nsRow('Overall absence', 'PERCTOT', '%'));
+    rows.push(nsRow('Persistent absence', 'PPERSABS10', '%'));
+  }
+
+  if (schools.some(s => isState(s) && s.financial)) {
+    rows.push(['Spend per pupil', s => { const n = _parseNum(s.financial?.totalSpendPerPupil); return !isNaN(n) ? '£' + Number(n).toLocaleString() : '—'; }]);
+    rows.push(['In-year balance', s => { const n = _parseNum(s.financial?.inYearBalance); return !isNaN(n) ? '£' + Number(n).toLocaleString() : '—'; }]);
+    rows.push(['QTS %', s => { const n = _parseNum(s.financial?.qualifiedTeachersPct); return !isNaN(n) ? n.toFixed(1) + '%' : '—'; }]);
+  }
+
+  if (schools.some(s => s.area?.imd?.imdDecile != null)) {
+    rows.push(['IMD decile (1=most deprived)', s => s.area?.imd?.imdDecile != null ? s.area.imd.imdDecile + '/10' : '—']);
+  }
 
   const header = `| Metric | ${names.join(' | ')} |`;
   const sep    = `|${Array(names.length + 1).fill('---').join('|')}|`;
@@ -3934,7 +4236,7 @@ function buildComparisonBlock(schools) {
     .map(s => {
       const u = s.identity.urn;
       const n = s.identity.officialName;
-      return `- **${n}**: [GIAS](https://www.get-information-schools.service.gov.uk/Establishments/Establishment/Details/${u}) | [Performance](https://www.compare-school-performance.service.gov.uk/school/${u}) | [Financial](https://financial-benchmarking-and-insights-tool.education.gov.uk/school/${u}) | [Ofsted](https://reports.ofsted.gov.uk/provider/21/${u})`;
+      return `- **${n}**: [GIAS](https://www.get-information-schools.service.gov.uk/Establishments/Establishment/Details/${u}) | [Performance](https://www.compare-school-performance.service.gov.uk/school/${u}) | [Ofsted](https://reports.ofsted.gov.uk/provider/21/${u})`;
     })
     .join('\n');
 
@@ -3944,10 +4246,10 @@ function buildComparisonBlock(schools) {
 
   return `
 ---
-## Pre-Fetched Government Data — Comparison
+## Quick Comparison — Headline Metrics
 
-> Use the figures below directly in your comparison table. Do not re-search populated fields.
-> "—" means not retrieved; search the relevant source for those fields.
+> Use these figures directly. Do not re-search populated fields.
+> "—" means not retrieved.
 ${independentNote}
 ${header}
 ${sep}
@@ -3967,13 +4269,13 @@ ${links || '_No URNs resolved — verify school names and search GIAS manually._
  * Returns an empty string if no school names could be found or all fetches fail.
  */
 export async function fetchGovDataForPrompt(question, branch, apiKey, baseUrl, model) {
-  const detailed = branch === 'prompt_branch_1';
+  const detailed = true;
   const t0 = Date.now();
 
   const names = await extractSchoolNames(question, branch, apiKey, baseUrl, model);
   if (!names.length) {
     glog('govuk_no_names', { branch, question: question.slice(0, 120) });
-    return { block: '', flags: {}, schools: [] };
+    return { block: '', quickTakeBlock: '', flags: {}, schools: [] };
   }
 
   // Extract location hints once from the question — passed to every URN lookup
@@ -3990,7 +4292,6 @@ export async function fetchGovDataForPrompt(question, branch, apiKey, baseUrl, m
       let identity = await lookupSchoolURN(name, locationHints);
 
       // If GIAS can't resolve, try stripping the last word (fast local fix).
-      // AI correction already happened in extractSchoolNames — don't call it again.
       if (!identity?.urn) {
         const words = name.trim().split(/\s+/);
         if (words.length >= 3) {
@@ -4109,14 +4410,16 @@ export async function fetchGovDataForPrompt(question, branch, apiKey, baseUrl, m
     resolved: schools.filter(s => s.identity).length,
   });
 
-  if (!schools.length) return { block: '', flags: {}, schools: [] };
+  if (!schools.length) return { block: '', quickTakeBlock: '', flags: {}, schools: [] };
+
+  const quickTakeBlock = buildComparisonBlock(schools);
 
   const block = '\n\n' + (detailed
     ? schools.map(buildSlimBlock).join('\n\n')
     : buildComparisonBlock(schools) + '\n\n' + schools.map(buildSlimBlock).join('\n\n'));
 
   const flags = (detailed && schools.length === 1) ? computeFlags(schools[0]) : {};
-  return { block, flags, schools };
+  return { block, quickTakeBlock, flags, schools };
 }
 
 // ─── Deterministic flag computation ──────────────────────────────────────────
@@ -4130,12 +4433,12 @@ export function computeFlags(school) {
   const allRows = Object.values(performance ?? {}).flat();
   const vv = (code) => allRows.find(r => r.variable === code)?.value ?? null;
 
-  // A2 — Ofsted overall grade
+  // A2 — Inspection Outcomes
   const overall = (ofsted?.overall ?? '').toLowerCase();
-  if (/outstanding|exceptional/i.test(overall))              flags['A2. Ofsted Inspection Grades'] = 'green';
-  else if (/requires improvement|inadequate/i.test(overall)) flags['A2. Ofsted Inspection Grades'] = 'red';
+  if (/outstanding|exceptional/i.test(overall))              flags[paFlag('A2')] = 'green';
+  else if (/requires improvement|inadequate/i.test(overall)) flags[paFlag('A2')] = 'red';
 
-  // A3 — improvement requirements
+  // Improvement requirements (unnumbered)
   // ISI recommendations in independent schools are suggestions, not mandates → never red
   // State schools: red for formal Ofsted action points OR any sub-grade requiring improvement
   const isISI = /ISI/.test(overall);
@@ -4144,20 +4447,20 @@ export function computeFlags(school) {
     ([k, v]) => k !== 'overall' && typeof v === 'string' && /requires improvement|inadequate/i.test(v)
   );
   if ((ofstedNextSteps || hasRIGrade) && !isISI)
-    flags['A3. What the School Needs to Improve'] = 'red';
+    flags[paFlag('improvement')] = 'red';
   else if (isISI || /outstanding|exceptional/i.test(overall) || (!ofstedNextSteps && !hasRIGrade))
-    flags['A3. What the School Needs to Improve'] = 'green';
+    flags[paFlag('improvement')] = 'green';
 
-  // A4 — pupil census: high FSM or EHC
+  // A4 — Intake & Cohort: high FSM or EHC
   const fsmPct = parseFloat(vv('PNUMFSMEVER') ?? '');
   const ehcPct = parseFloat(vv('PSENELSE') ?? '');
   const isPrimary5 = /primary|junior|infant|middle.*primary/i.test(identity?.phase ?? '');
   if ((!isNaN(fsmPct) && fsmPct > (isPrimary5 ? 35 : 30)) ||
       (!isNaN(ehcPct) && ehcPct > 6)) {
-    flags['A4. Pupil Census'] = 'red';
+    flags[paFlag('A4')] = 'red';
   }
 
-  // A5 — academic performance
+  // A3 — Academic Performance
   const att8 = parseFloat(vv('ATT8SCR') ?? '');
   const p8   = parseFloat(vv('P8MEA') ?? '');
   const rwm  = parseFloat(vv('PTRWM_EXP') ?? '');
@@ -4167,45 +4470,45 @@ export function computeFlags(school) {
     if ((!isNaN(att8) && att8 > nat4.ATT8SCR + 10) ||
         (!isNaN(p8)   && p8 > 0.5) ||
         (!isNaN(rwm)  && rwm > nat2.PTRWM_EXP + 10)) {
-      flags['A5. Academic Performance'] = 'green';
+      flags[paFlag('A3')] = 'green';
     } else if ((!isNaN(att8) && att8 < nat4.ATT8SCR - 10) ||
                (!isNaN(p8)   && p8 < -0.5) ||
                (!isNaN(rwm)  && rwm < nat2.PTRWM_EXP - 10)) {
-      flags['A5. Academic Performance'] = 'red';
+      flags[paFlag('A3')] = 'red';
     }
   } else {
     // KS5-only schools — use VA band
     const ks5Band = parseInt(vv('PROGRESS_BAND_ALEV') ?? '', 10);
-    if (ks5Band === 1)    flags['A5. Academic Performance'] = 'green';
-    else if (ks5Band >= 4) flags['A5. Academic Performance'] = 'red';
+    if (ks5Band === 1)    flags[paFlag('A3')] = 'green';
+    else if (ks5Band >= 4) flags[paFlag('A3')] = 'red';
   }
 
-  // A6 — absence
+  // A5 — Absence & Engagement
   const absVal  = parseFloat(vv('PERCTOT') ?? '');
   const persVal = parseFloat(vv('PPERSABS10') ?? '');
   if (!isNaN(absVal) || !isNaN(persVal)) {
     if ((!isNaN(absVal) && absVal < 5) || (!isNaN(persVal) && persVal < 15))
-      flags['A6. Absence'] = 'green';
+      flags[paFlag('A5')] = 'green';
     else if ((!isNaN(absVal) && absVal > 8.6) || (!isNaN(persVal) && persVal > 23.3))
-      flags['A6. Absence'] = 'red';
+      flags[paFlag('A5')] = 'red';
   }
 
-  // A7 — financial: red if in-year deficit or QTS below comparator
+  // A6 — Financial Health: red if in-year deficit or QTS below comparator
   if (financial) {
     const balStr = String(financial.inYearBalance ?? '').trim();
     const isDeficit = balStr.startsWith('-');
     const qts    = parseFloat(String(financial.qualifiedTeachersPct  ?? '').replace('%', ''));
     const cmpQts = parseFloat(String(financial.comparatorQtsAvgPct   ?? '').replace('%', ''));
     if (isDeficit || (!isNaN(qts) && !isNaN(cmpQts) && qts < cmpQts))
-      flags['A7. Financial Position and Staffing'] = 'red';
+      flags[paFlag('A6')] = 'red';
   }
 
-  // A8 — area: red if IMD 1–3 or mean household income below £35,000
+  // A7 — Area Context: red if IMD 1–3 or mean household income below £35,000
   if (area) {
     const imdDecile = area.imd?.imdDecile;
     const incNum    = parseFloat(String(area.crystalRoof?.income?.meanAnnualHouseholdIncome ?? '').replace(/[£,]/g, ''));
     if ((imdDecile != null && imdDecile <= 3) || (!isNaN(incNum) && incNum < 35000))
-      flags['A8. Area Profile'] = 'red';
+      flags[paFlag('A7')] = 'red';
   }
 
   return flags;
@@ -4262,7 +4565,7 @@ export function renderPartAComparison(schools) {
 
   // A1 — School Identity
   sections.push({
-    heading: 'A1. School Identity',
+    heading: pa('A1'),
     body: '| | ' + names.join(' | ') + ' |\n' +
       '|---|---:|---:|\n' +
       [
@@ -4275,7 +4578,6 @@ export function renderPartAComparison(schools) {
         ['Admissions policy', s => lField(s, 'ADMPOL') ?? '—'],
         ['Address', s => s.identity?.address?.replace(/,?\s*Not recorded/gi, '').replace(/\s{2,}/g, ' ').trim() || '—'],
         ['Pupils on roll', s => nsField(s, 'NOR') ?? '—'],
-        ['Capacity / fill rate', s => { const cap=s.giasDetails?.capacity; const nor=nsField(s,'NOR'); if(!cap||!nor) return '—'; const rate=Math.round(parseInt(nor,10)/parseInt(cap.replace(/,/g,''),10)*100); return cap+' ('+rate+'% full)'; }],
       ].map(([label, fn]) => '| ' + label + ' | ' + schools.map(fn).join(' | ') + ' |').join('\n'),
     flag: 'none',
   });
@@ -4283,7 +4585,7 @@ export function renderPartAComparison(schools) {
   // A2 — Inspection Grades
   if (schools.some(s => !s.identity?.isIndependent)) {
     sections.push({
-      heading: 'A2. Inspection Grades',
+      heading: pa('A2'),
       body: '| | ' + names.join(' | ') + ' |\n' +
         '|---|---:|---:|\n' +
         '| Overall grade | ' + schools.map(s => val(() => s.ofsted?.overall)).join(' | ') + ' |\n' +
@@ -4292,7 +4594,7 @@ export function renderPartAComparison(schools) {
     });
   } else {
     sections.push({
-      heading: 'A2. Inspection Grades',
+      heading: pa('A2'),
       body: '| | ' + names.join(' | ') + ' |\n' +
         '|---|---:|---:|\n' +
         '| Overall (ISI) | ' + schools.map(s => val(() => s.ofsted?.overall)).join(' | ') + ' |\n' +
@@ -4301,47 +4603,370 @@ export function renderPartAComparison(schools) {
     });
   }
 
-  // A3 — Academic Performance
-  const a3Rows = [];
-  if (hasKS2) {
-    a3Rows.push(['KS2 RWM expected %', s => val(() => fmtPct(nsField(s, 'PTRWM_EXP'))), () => nat2.PTRWM_EXP ? nat2.PTRWM_EXP + '%' : '—']);
-    a3Rows.push(['KS2 RWM higher %', s => val(() => fmtPct(nsField(s, 'PTRWM_HIGH'))), () => nat2.PTRWM_HIGH ? nat2.PTRWM_HIGH + '%' : '—']);
-    a3Rows.push(['Reading progress', s => { const v=s.performance?.KS2_23?.find(r=>r.variable==='READPROG_23')?.value; const b=s.performance?.KS2_23?.find(r=>r.variable==='READPROG_23_DESCR_23')?.value; return v ? v+' ('+(b||'—')+')' : '—'; }, '0']);
-    a3Rows.push(['Maths progress', s => { const v=s.performance?.KS2_23?.find(r=>r.variable==='MATPROG_23')?.value; const b=s.performance?.KS2_23?.find(r=>r.variable==='MATPROG_23_DESCR_23')?.value; return v ? v+' ('+(b||'—')+')' : '—'; }, '0']);
-  }
-  if (hasKS4) {
-    a3Rows.push(['Attainment 8', s => val(() => fmt(nsField(s, 'ATT8SCR'))), () => nat4.ATT8SCR != null ? String(nat4.ATT8SCR) : '—']);
-    a3Rows.push(['Progress 8', s => val(() => fmt(nsField(s, 'P8MEA'))), '0']);
-    a3Rows.push(['Grade 5+ Eng & Maths %', s => val(() => fmtPct(nsField(s, 'PTL2BASICS_95'))), () => nat4.PTL2BASICS_95 != null ? nat4.PTL2BASICS_95 + '%' : '—']);
-    a3Rows.push(['Grade 4+ Eng & Maths %', s => val(() => fmtPct(nsField(s, 'PTL2BASICS_94'))), () => nat4.PTL2BASICS_94 != null ? nat4.PTL2BASICS_94 + '%' : '—']);
-    a3Rows.push(['EBacc entry %', s => val(() => fmtPct(nsField(s, 'PTEBACC_E_PTQ_EE'))), () => nat4.PTEBACC_E_PTQ_EE != null ? nat4.PTEBACC_E_PTQ_EE + '%' : '—']);
-    a3Rows.push(['% sustained destination', s => val(() => fmtPct(nsField(s, 'OVERALL_DESTPER'))), '—']);
-  }
-  if (hasKS5) {
-    a3Rows.push(['A-level avg grade', s => val(() => nsField(s, 'TALLPPEGRD_ALEV_1618')), () => nat5.AVG_GRADE ?? '—']);
-    a3Rows.push(['A-level progress (VA)', s => val(() => fmt(nsField(s, 'VA_INS_ALEV'))), '0']);
-    a3Rows.push(['% to higher education', s => val(() => fmtPct(nsField(s, 'TOT_HEPER'))), '—']);
-  }
-  if (a3Rows.length) sections.push({ heading: 'A3. Academic Performance', body: buildTable4('National', a3Rows), flag: 'none' });
+  // A3 — Academic Performance (sub-sections vary by phase)
+  // Sub-section naming matches the wiremock: A3.1. Attainment 8, etc.
 
-  // A4 — Intake & Cohort
-  if (schools.some(s => isState(s))) {
+  const buildTable3 = (rows) => {
+    return '| | ' + names.join(' | ') + ' |\n' +
+      '|---:|---:|---:|\n' +
+      rows.map(([label, fn]) => '| ' + label + ' | ' + schools.map(fn).join(' | ') + ' |').join('\n');
+  };
+
+  // ── KS2 (primary) sub-sections ──────────────────────────────────────────────
+  if (hasKS2) {
+    // A3.1 — Cohort
     sections.push({
-      heading: 'A4. Intake & Cohort',
+      heading: 'A3.1. Cohort',
+      body: buildTable3([
+        ['Eligible cohort', s => val(() => nsField(s, 'TELIG'))],
+        ['% girls', s => val(() => fmtPct(nsField(s, 'PGELIG')))],
+        ['% boys', s => val(() => fmtPct(nsField(s, 'PBELIG')))],
+        ['% disadvantaged', s => val(() => fmtPct(nsField(s, 'PTFSM6CLA1A')))],
+        ['% EAL', s => val(() => fmtPct(nsField(s, 'PTEALGRP2')))],
+      ]),
+      flag: 'none',
+    });
+
+    // A3.2 — Attainment (RWM)
+    sections.push({
+      heading: 'A3.2. Attainment — Reading, Writing & Maths',
       body: buildTable4('National', [
-        ['FSM eligible %', s => isState(s) ? val(() => fmtPct(nsField(s, 'PNUMFSMEVER'))) : '(indep)', () => schools.some(s => (s.identity?.phase ?? '').toLowerCase().includes('secondary')) ? '~20%' : '~25%'],
-        ['EAL %', s => val(() => fmtPct(nsField(s, 'PNUMEAL'))), '—'],
-        ['SEN support %', s => val(() => fmtPct(nsField(s, 'PSENELK'))), '~13%'],
-        ['EHC plan %', s => val(() => fmtPct(nsField(s, 'PSENELSE'))), '~4.5%'],
+        ['% expected standard (RWM)', s => val(() => fmtPct(nsField(s, 'PTRWM_EXP'))), () => nat2.PTRWM_EXP ? nat2.PTRWM_EXP + '%' : '—'],
+        ['% higher standard (RWM)', s => val(() => fmtPct(nsField(s, 'PTRWM_HIGH'))), () => nat2.PTRWM_HIGH ? nat2.PTRWM_HIGH + '%' : '—'],
+      ]),
+      flag: 'none',
+    });
+
+    // A3.3 — Scaled Scores
+    sections.push({
+      heading: 'A3.3. Scaled Scores',
+      body: buildTable4('National', [
+        ['Reading — avg scaled score', s => val(() => fmt(nsField(s, 'READ_AVERAGE'))), '105'],
+        ['Maths — avg scaled score', s => val(() => fmt(nsField(s, 'MAT_AVERAGE'))), '104'],
+        ['GPS — avg scaled score', s => val(() => fmt(nsField(s, 'GPS_AVERAGE'))), '105'],
+      ]),
+      flag: 'none',
+    });
+
+    // A3.4 — Per-subject: Expected Standard
+    sections.push({
+      heading: 'A3.4. Per-subject Attainment — Expected Standard',
+      body: buildTable4('National', [
+        ['Reading', s => val(() => fmtPct(nsField(s, 'PTREAD_EXP'))), () => nat2.PTREAD_EXP ? nat2.PTREAD_EXP + '%' : '—'],
+        ['Writing (TA)', s => val(() => fmtPct(nsField(s, 'PTWRITTA_EXP'))), () => nat2.PTWRITTA_EXP ? nat2.PTWRITTA_EXP + '%' : '—'],
+        ['Maths', s => val(() => fmtPct(nsField(s, 'PTMAT_EXP'))), () => nat2.PTMAT_EXP ? nat2.PTMAT_EXP + '%' : '—'],
+        ['GPS', s => val(() => fmtPct(nsField(s, 'PTGPS_EXP'))), () => nat2.PTGPS_EXP ? nat2.PTGPS_EXP + '%' : '—'],
+        ['Science (TA)', s => val(() => fmtPct(nsField(s, 'PTSCITA_EXP'))), () => nat2.PTSCITA_EXP ? nat2.PTSCITA_EXP + '%' : '—'],
+      ]),
+      flag: 'none',
+    });
+
+    // A3.5 — Per-subject: Higher Standard
+    sections.push({
+      heading: 'A3.5. Per-subject Attainment — Higher Standard',
+      body: buildTable4('National', [
+        ['Reading', s => val(() => fmtPct(nsField(s, 'PTREAD_HIGH'))), () => nat2.PTREAD_HIGH ? nat2.PTREAD_HIGH + '%' : '—'],
+        ['Writing (TA)', s => val(() => fmtPct(nsField(s, 'PTWRITTA_HIGH'))), () => nat2.PTWRITTA_HIGH ? nat2.PTWRITTA_HIGH + '%' : '—'],
+        ['Maths', s => val(() => fmtPct(nsField(s, 'PTMAT_HIGH'))), () => nat2.PTMAT_HIGH ? nat2.PTMAT_HIGH + '%' : '—'],
+        ['GPS', s => val(() => fmtPct(nsField(s, 'PTGPS_HIGH'))), () => nat2.PTGPS_HIGH ? nat2.PTGPS_HIGH + '%' : '—'],
+      ]),
+      flag: 'none',
+    });
+
+    // A3.6 — Cohort Characteristics
+    sections.push({
+      heading: 'A3.6. Cohort Characteristics',
+      body: buildTable3([
+        ['% disadvantaged', s => val(() => fmtPct(nsField(s, 'PTFSM6CLA1A')))],
+        ['% EAL', s => val(() => fmtPct(nsField(s, 'PTEALGRP2')))],
+        ['% non-mobile', s => val(() => fmtPct(nsField(s, 'PTMOBN')))],
+        ['% SEN with EHC plan', s => val(() => fmtPct(nsField(s, 'PSENELE')))],
+        ['% SEN support', s => val(() => fmtPct(nsField(s, 'PSENELK')))],
+      ]),
+      flag: 'none',
+    });
+
+    // A3.7 — Disadvantage Gap
+    sections.push({
+      heading: 'A3.7. Disadvantage Gap',
+      body: buildTable4('National', [
+        ['RWM expected — gap vs national (pp)', s => val(() => fmt(nsField(s, 'DIFFN_RWM_EXP'))), '0'],
+        ['RWM higher — gap vs national (pp)', s => val(() => fmt(nsField(s, 'DIFFN_RWM_HIGH'))), '0'],
+      ]),
+      flag: 'none',
+    });
+
+    // A3.8 — Test Participation
+    const hasPart = schools.some(s => {
+      const v = nsField(s, 'PTREAD_AT');
+      return v != null && String(v).trim() !== '' && String(v).trim() !== '0';
+    });
+    if (hasPart) {
+      sections.push({
+        heading: 'A3.8. Test Participation',
+        body: buildTable3([
+          ['Reading — % absent from test', s => val(() => fmtPct(nsField(s, 'PTREAD_AT')))],
+          ['Maths — % absent from test', s => val(() => fmtPct(nsField(s, 'PTMAT_AT')))],
+          ['GPS — % absent from test', s => val(() => fmtPct(nsField(s, 'PTGPS_AT')))],
+        ]),
+        flag: 'none',
+      });
+    }
+
+    // A3.9 — Progress (KS1 to KS2)
+    sections.push({
+      heading: 'A3.9. Progress — KS1 to KS2',
+      body: buildTable4('National', [
+        ['Reading progress', s => { const v = _nsField(s, 'READPROG_23'); const b = _nsField(s, 'READPROG_DESCR_23'); return v != null ? v + ' (' + (b || '—') + ')' : '—'; }, '0'],
+        ['Writing progress', s => { const v = _nsField(s, 'WRITPROG_23'); const b = _nsField(s, 'WRITPROG_DESCR_23'); return v != null ? v + ' (' + (b || '—') + ')' : '—'; }, '0'],
+        ['Maths progress', s => { const v = _nsField(s, 'MATPROG_23');   const b = _nsField(s, 'MATPROG_DESCR_23'); return v != null ? v + ' (' + (b || '—') + ')' : '—'; }, '0'],
+      ]),
+      flag: 'none',
+    });
+
+    // A3.10 — Results Over Time (KS2)
+    sections.push({
+      heading: 'A3.10. Results Over Time — KS2',
+      body: buildTable4('National', [
+        ['RWM expected 2023', s => val(() => fmtPct(nsField(s, 'PTRWM_EXP_23'))), '60%'],
+        ['RWM expected 2024', s => val(() => fmtPct(nsField(s, 'PTRWM_EXP_24'))), '61%'],
+        ['RWM expected 2025', s => val(() => fmtPct(nsField(s, 'PTRWM_EXP'))), () => nat2.PTRWM_EXP ? nat2.PTRWM_EXP + '%' : '—'],
+        ['RWM higher 2023', s => val(() => fmtPct(nsField(s, 'PTRWM_HIGH_23'))), '8%'],
+        ['RWM higher 2024', s => val(() => fmtPct(nsField(s, 'PTRWM_HIGH_24'))), '8%'],
+        ['RWM higher 2025', s => val(() => fmtPct(nsField(s, 'PTRWM_HIGH'))), () => nat2.PTRWM_HIGH ? nat2.PTRWM_HIGH + '%' : '—'],
       ]),
       flag: 'none',
     });
   }
 
+  // ── KS4 (secondary) sub-sections ────────────────────────────────────────────
+  if (hasKS4) {
+    // A3.1 — Attainment 8
+    sections.push({
+      heading: 'A3.1. Attainment 8',
+      body: buildTable4('National', [
+        ['Attainment 8 score', s => val(() => fmt(nsField(s, 'ATT8SCR'))), () => nat4.ATT8SCR != null ? String(nat4.ATT8SCR) : '—'],
+        ['English element', s => val(() => fmt(nsField(s, 'ATT8SCRENG'))), () => nat4.ATT8_ENG != null ? String(nat4.ATT8_ENG) : '—'],
+        ['Maths element', s => val(() => fmt(nsField(s, 'ATT8SCRMAT'))), () => nat4.ATT8_MAT != null ? String(nat4.ATT8_MAT) : '—'],
+        ['EBacc element', s => val(() => fmt(nsField(s, 'ATT8SCREBAC'))), () => nat4.ATT8_EBACC != null ? String(nat4.ATT8_EBACC) : '—'],
+        ['Open element', s => val(() => fmt(nsField(s, 'ATT8SCROPEN'))), () => nat4.ATT8_OPEN != null ? String(nat4.ATT8_OPEN) : '—'],
+        ['Open — GCSE only', s => val(() => fmt(nsField(s, 'ATT8SCROPENG'))), () => nat4.ATT8_OPENG != null ? String(nat4.ATT8_OPENG) : '—'],
+        ['Open — non-GCSE', s => val(() => fmt(nsField(s, 'ATT8SCROPENNG'))), () => nat4.ATT8_OPENNG != null ? String(nat4.ATT8_OPENNG) : '—'],
+      ]),
+      flag: 'none',
+    });
+
+    // A3.2 — Progress 8 (hidden for independents)
+    const anyState = schools.some(s => isState(s));
+    if (anyState) {
+      sections.push({
+        heading: 'A3.2. Progress 8',
+        body: buildTable4('National', [
+          ['Progress 8 score', s => isState(s) ? val(() => fmt(nsField(s, 'P8MEA'))) : '(indep)', '0'],
+        ]),
+        flag: 'none',
+      });
+    }
+
+    // A3.3 — Cohort Characteristics
+    sections.push({
+      heading: 'A3.3. Cohort Characteristics',
+      body: buildTable3([
+        ['Pupils at end of KS4', s => val(() => nsField(s, 'TPUP'))],
+        ['% disadvantaged', s => val(() => fmtPct(nsField(s, 'PTFSM6CLA1A')))],
+        ['% EAL', s => val(() => fmtPct(nsField(s, 'PTEALGRP2')))],
+        ['% non-mobile', s => val(() => fmtPct(nsField(s, 'PTNMOB')))],
+        ['% SEN with EHC plan', s => val(() => fmtPct(nsField(s, 'PSENE4')))],
+        ['% SEN total', s => val(() => fmtPct(nsField(s, 'PSEN_ALL4')))],
+      ]),
+      flag: 'none',
+    });
+
+    // A3.4 — Grade 5+ and 4+ English & Maths
+    const hasGcse = schools.some(s => {
+      const v = nsField(s, 'PTL2BASICS_95');
+      return v != null && String(v).trim() !== '' && String(v).trim() !== '0.0' && String(v).trim() !== '0';
+    });
+    if (hasGcse) {
+      sections.push({
+        heading: 'A3.4. Grade 5+ and 4+ English & Maths',
+        body: buildTable4('National', [
+          ['% grade 5+ English & maths', s => val(() => fmtPct(nsField(s, 'PTL2BASICS_95'))), () => nat4.PTL2BASICS_95 != null ? nat4.PTL2BASICS_95 + '%' : '—'],
+          ['% grade 4+ English & maths', s => val(() => fmtPct(nsField(s, 'PTL2BASICS_94'))), () => nat4.PTL2BASICS_94 != null ? nat4.PTL2BASICS_94 + '%' : '—'],
+        ]),
+        flag: 'none',
+      });
+    }
+
+    // A3.5 — EBacc Entry by Subject
+    const hasEbacc = schools.some(s => {
+      const v = nsField(s, 'PTEBACC_E_PTQ_EE');
+      return v != null && String(v).trim() !== '' && String(v).trim() !== '0';
+    });
+    if (hasEbacc) {
+      sections.push({
+        heading: 'A3.5. EBacc Entry by Subject',
+        body: buildTable3([
+          ['English', s => val(() => fmtPct(nsField(s, 'PTEBACENG_E_PTQ_EE')))],
+          ['Maths', s => val(() => fmtPct(nsField(s, 'PTEBACMAT_E_PTQ_EE')))],
+          ['Science', s => val(() => fmtPct(nsField(s, 'PTEBAC2SCI_E_PTQ_EE')))],
+          ['Humanities', s => val(() => fmtPct(nsField(s, 'PTEBACHUM_E_PTQ_EE')))],
+          ['Languages', s => val(() => fmtPct(nsField(s, 'PTEBACLAN_E_PTQ_EE')))],
+        ]),
+        flag: 'none',
+      });
+    }
+
+    // A3.6 — Post-16 Destinations (state only)
+    if (anyState) {
+      const hasDest = schools.some(s => isState(s) && nsField(s, 'OVERALL_DESTPER') != null);
+      if (hasDest) {
+        sections.push({
+          heading: 'A3.6. Post-16 Destinations (2023 leavers)',
+          body: buildTable4('National', [
+            ['% sustained education or employment', s => val(() => fmtPct(nsField(s, 'OVERALL_DESTPER'))), '—'],
+            ['% in education', s => val(() => fmtPct(nsField(s, 'EDUCATIONPER'))), '—'],
+            ['% further education', s => val(() => fmtPct(nsField(s, 'FEPER'))), '—'],
+            ['% apprenticeships', s => val(() => fmtPct(nsField(s, 'APPRENPER'))), '—'],
+            ['% not sustained', s => val(() => fmtPct(nsField(s, 'NOT_SUSTAINEDPER'))), '—'],
+          ]),
+          flag: 'none',
+        });
+      }
+    }
+
+    // A3.7 — Entry Volumes
+    sections.push({
+      heading: 'A3.7. Entry Volumes',
+      body: buildTable3([
+        ['Avg KS4 entries per pupil', s => val(() => fmt(nsField(s, 'TAVENT_E_3NG_PTQ_EE')))],
+        ['Avg GCSE entries per pupil', s => val(() => fmt(nsField(s, 'TAVENT_G_PTQ_EE')))],
+        ['% entering multiple languages', s => val(() => fmtPct(nsField(s, 'PTMULTILAN_E')))],
+        ['% entering triple science', s => val(() => fmtPct(nsField(s, 'PTTRIPLESCI_E')))],
+        ['% achieving any qualification', s => val(() => fmtPct(nsField(s, 'PTANYQ_PTQ_EE')))],
+      ]),
+      flag: 'none',
+    });
+
+    // A3.8 — EBacc Subject Achievement (9-4 and 9-5)
+    const hasEbaccAch = schools.some(s => {
+      const v = nsField(s, 'PTEBACENG_95');
+      return v != null && String(v).trim() !== '' && String(v).trim() !== '0';
+    });
+    if (hasEbaccAch) {
+      sections.push({
+        heading: 'A3.8. EBacc Subject Achievement',
+        body: '| Category | ' + names.join(' 9-5 | ') + ' 9-5 | National 9-5 | ' + names.join(' 9-4 | ') + ' 9-4 | National 9-4 |\n' +
+          '|---:|---:|---:|---:|---:|---:|---:|\n' +
+          ['English', 'Maths', 'Science', 'Humanities', 'Languages'].map(sub => {
+            const eng95 = 'EBACC_' + sub.toUpperCase().slice(0,3) + '_95';
+            const eng94 = 'EBACC_' + sub.toUpperCase().slice(0,3) + '_94';
+            const v95 = sub === 'English' ? 'PTEBACENG_95' : sub === 'Maths' ? 'PTEBACMAT_95' : sub === 'Science' ? 'PTEBAC2SCI_95' : sub === 'Humanities' ? 'PTEBACHUM_95' : 'PTEBACLAN_95';
+            const v94 = sub === 'English' ? 'PTEBACENG_94' : sub === 'Maths' ? 'PTEBACMAT_94' : sub === 'Science' ? 'PTEBAC2SCI_94' : sub === 'Humanities' ? 'PTEBACHUM_94' : 'PTEBACLAN_94';
+            return '| ' + sub + ' | ' +
+              schools.map(s => val(() => fmtPct(nsField(s, v95))) ?? '—').join(' | ') + ' | ' +
+              (nat4[eng95] != null ? nat4[eng95] + '%' : '—') + ' | ' +
+              schools.map(s => val(() => fmtPct(nsField(s, v94))) ?? '—').join(' | ') + ' | ' +
+              (nat4[eng94] != null ? nat4[eng94] + '%' : '—') + ' |';
+          }).join('\n'),
+        flag: 'none',
+      });
+    }
+
+    // A3.9 — Results Over Time (KS4)
+    sections.push({
+      heading: 'A3.9. Results Over Time — KS4',
+      body: buildTable4('National', [
+        ['Attainment 8 (2023)', s => val(() => fmt(nsField(s, 'ATT8SCR_PREV2'))), '—'],
+        ['Attainment 8 (2024)', s => val(() => fmt(nsField(s, 'ATT8SCR_PREV'))), '—'],
+        ['Attainment 8 (2025)', s => val(() => fmt(nsField(s, 'ATT8SCR'))), () => nat4.ATT8SCR != null ? String(nat4.ATT8SCR) : '—'],
+      ].concat(anyState ? [
+        ['Progress 8 (2023)', s => val(() => fmt(nsField(s, 'P8MEA_PREV2'))), '0'],
+        ['Progress 8 (2024)', s => val(() => fmt(nsField(s, 'P8MEA_PREV'))), '0'],
+        ['Progress 8 (2025)', s => val(() => fmt(nsField(s, 'P8MEA'))), '0'],
+        ['Grade 5+ EM (2023)', s => val(() => fmtPct(nsField(s, 'PTL2BASICS_95_PREV2'))), '—'],
+        ['Grade 5+ EM (2024)', s => val(() => fmtPct(nsField(s, 'PTL2BASICS_95_PREV'))), '—'],
+        ['Grade 5+ EM (2025)', s => val(() => fmtPct(nsField(s, 'PTL2BASICS_95'))), () => nat4.PTL2BASICS_95 != null ? nat4.PTL2BASICS_95 + '%' : '—'],
+      ] : [])),
+      flag: 'none',
+    });
+
+    // A3.10 — Subjects Entered (KS4)
+    if (schools.some(s => s.subjectEntries && s.subjectEntries.length)) {
+      const topA = (schools[0]?.subjectEntries ?? []).slice(0, 8);
+      const topB = (schools[1]?.subjectEntries ?? []).slice(0, 8);
+      if (topA.length || topB.length) {
+        const allNames = new Set([...topA.map(e => e.subject), ...topB.map(e => e.subject)]);
+        const rows = [...allNames].slice(0, 12).map(sub => {
+          const a = topA.find(e => e.subject === sub);
+          const b = topB.find(e => e.subject === sub);
+          return '| ' + sub + ' | ' +
+            (a ? a.entries + ' entries' + (a.grade7PlusPct != null ? ' (' + a.grade7PlusPct + '% 7+)' : '') : '—') + ' | ' +
+            (b ? b.entries + ' entries' + (b.grade7PlusPct != null ? ' (' + b.grade7PlusPct + '% 7+)' : '') : '—') + ' |';
+        });
+        sections.push({
+          heading: 'A3.10. Subjects Entered — KS4',
+          body: '| Subject | ' + names.join(' | ') + ' |\n' +
+            '|---:|---:|---:|\n' + rows.join('\n'),
+          flag: 'none',
+        });
+      }
+    }
+  }
+
+  // ── KS5 (sixth form) sub-sections ────────────────────────────────────────────
+  if (hasKS5) {
+    // A3.11 — A-level Attainment
+    sections.push({
+      heading: 'A3.11. A-level Attainment',
+      body: buildTable4('National', [
+        ['A-level students', s => val(() => nsField(s, 'TALLPUP_ALEV_1618')), '—'],
+        ['Average A-level grade', s => val(() => nsField(s, 'TALLPPEGRD_ALEV_1618')), () => nat5.AVG_GRADE ?? '—'],
+        ['Average A-level points', s => val(() => fmt(nsField(s, 'TALLPPE_ALEV_1618'))), () => nat5.AVG_PTS != null ? String(nat5.AVG_PTS) : '—'],
+        ['Best 3 A-levels — grade', s => val(() => nsField(s, 'TB3PTSE_GRD')), '—'],
+      ]),
+      flag: 'none',
+    });
+
+    // A3.12 — A-level Progress
+    sections.push({
+      heading: 'A3.12. A-level Progress',
+      body: buildTable4('National', [
+        ['Progress score (VA)', s => val(() => fmt(nsField(s, 'VA_INS_ALEV'))), '0'],
+        ['Progress band', s => val(() => nsField(s, 'PROGRESS_BAND_ALEV')), '—'],
+      ]),
+      flag: 'none',
+    });
+
+    // A3.14 — Facilitating Subjects & Destinations
+    sections.push({
+      heading: 'A3.14. Facilitating Subjects & Destinations',
+      body: buildTable4('National', [
+        ['% AAB in ≥2 facilitating subjects', s => val(() => fmtPct(nsField(s, 'PTAAB_2FAC'))), '—'],
+        ['% achieving advanced maths', s => val(() => fmtPct(nsField(s, 'L3M_PER'))), () => nat5.ADV_MATHS != null ? nat5.ADV_MATHS + '%' : '—'],
+        ['% to higher education', s => val(() => fmtPct(nsField(s, 'TOT_HEPER'))), '—'],
+        ['% to any sustained destination', s => val(() => fmtPct(nsField(s, 'ALL_PROGRESSED'))), '—'],
+      ]),
+      flag: 'none',
+    });
+  }
+
+  // A4 — Intake & Cohort (available for all schools including independents)
+  sections.push({
+    heading: pa('A4'),
+    body: buildTable4('National', [
+      ['FSM eligible %', s => isState(s) ? val(() => fmtPct(nsField(s, 'PNUMFSMEVER'))) : '(indep — near 0%)', () => schools.some(s => (s.identity?.phase ?? '').toLowerCase().includes('secondary')) ? '~20%' : '~25%'],
+      ['EAL %', s => val(() => fmtPct(nsField(s, 'PNUMEAL'))), '—'],
+      ['SEN support %', s => val(() => fmtPct(nsField(s, 'PSENELK'))), '~13%'],
+      ['EHC plan %', s => val(() => fmtPct(nsField(s, 'PSENELSE'))), '~4.5%'],
+    ]),
+    flag: 'none',
+  });
+
   // A5 — Absence
   if (schools.some(s => isState(s) && nsField(s, 'PERCTOT'))) {
     sections.push({
-      heading: 'A5. Absence & Engagement',
+      heading: pa('A5'),
       body: buildTable4('National', [
         ['Overall absence', s => isState(s) ? val(() => fmt(nsField(s, 'PERCTOT'))) + '%' : '(indep)', '6.6%'],
         ['Persistent absence', s => isState(s) ? val(() => fmt(nsField(s, 'PPERSABS10'))) + '%' : '(indep)', '21.3%'],
@@ -4350,10 +4975,10 @@ export function renderPartAComparison(schools) {
     });
   }
 
-  // A6 — Financial Health
+  // A6 — Financial Health (state schools only)
   if (schools.some(s => isState(s) && s.financial)) {
     sections.push({
-      heading: 'A6. Financial Health',
+      heading: pa('A6'),
       body: '| | ' + names.join(' | ') + ' | Comparator |\n' +
         '|---:|---:|---:|---:|\n' +
         '| Spend per pupil | ' + schools.map(s => { const n=_parseNum(s.financial?.totalSpendPerPupil); return !isNaN(n)?'£'+Number(n).toLocaleString():'—'; }).join(' | ') + ' | ' + schools.map(s => { const n=_parseNum(s.financial?.comparatorTotalPerPupil); return !isNaN(n)?'£'+Number(n).toLocaleString():'—'; }).join(' / ') + ' |\n' +
@@ -4364,21 +4989,67 @@ export function renderPartAComparison(schools) {
   }
 
   // A7 — Area Context
-  if (schools.some(s => s.area?.imd?.imdDecile != null || s.area?.crystalRoof?.income?.meanAnnualHouseholdIncome != null)) {
+  if (schools.some(s => s.area?.imd?.imdDecile != null || s.area?.crystalRoof?.income?.meanAnnualHouseholdIncome != null || s.area?.pricePaid?.medianAllTypes != null)) {
     sections.push({
-      heading: 'A7. Area Context',
+      heading: pa('A7'),
       body: '| | ' + names.join(' | ') + ' |\n' +
         '|---|---:|---:|\n' +
         '| IMD decile (1=most deprived) | ' + schools.map(s => val(() => s.area?.imd?.imdDecile + '/10')).join(' | ') + ' |\n' +
-        '| Mean household income | ' + schools.map(s => { const v=s.area?.crystalRoof?.income?.meanAnnualHouseholdIncome; if(v!=null)return '£'+Number(v).toLocaleString(); const v2=s.area?.income?.netAnnualHouseholdIncome; return v2!=null?'£'+Number(v2).toLocaleString():'—'; }).join(' | ') + ' |\n' +
+        '| Mean household income | ' + schools.map(s => { const v=s.area?.crystalRoof?.income?.meanAnnualHouseholdIncome; const n=_parseNum(v); if(!isNaN(n))return '£'+n.toLocaleString(); const v2=s.area?.income?.netAnnualHouseholdIncome; const n2=_parseNum(v2); return !isNaN(n2)?'£'+n2.toLocaleString():'—'; }).join(' | ') + ' |\n' +
+        '| Median property price | ' + schools.map(s => { const v=s.area?.pricePaid?.medianAllTypes; const n=_parseNum(v); return !isNaN(n)?'£'+n.toLocaleString():'—'; }).join(' | ') + ' |\n' +
         '| % degree-level quals (area) | ' + schools.map(s => val(() => fmtPct(s.area?.crystalRoof?.qualifications?.level4AndAbove))).join(' | ') + ' |',
       flag: 'none',
     });
   }
 
-  
+  // Parent View (unnumbered, server-rendered — after A7, before Part B)
+  const hasPV = schools.some(s => s.ofsted?.parentView);
+  if (hasPV) {
+    const yr = schools.find(s => s.ofsted?.parentView?.academicYear)?.ofsted?.parentView?.academicYear || '';
+    const yrSuffix = yr ? ` (${yr})` : '';
+    const pvRows = [];
+    const pvRow = (label, key, threshold) => {
+      const vals = schools.map(s => {
+        const pv = s.ofsted?.parentView;
+        if (!pv || pv[key] == null) return '—';
+        const v = pv[key];
+        const warn = threshold && v < threshold ? ' ⚠️' : '';
+        const suffix = key === 'totalResponses' ? '' : '%';
+        return v + suffix + warn;
+      });
+      if (vals.every(v => v === '—')) return;
+      pvRows.push('| ' + label + ' | ' + vals.join(' | ') + ' |');
+    };
+    pvRow('Total responses', 'totalResponses', null);
+    pvRow('Would recommend this school', 'wouldRecommend', 80);
+    pvRow('My child is happy here', 'childHappy', null);
+    pvRow('My child feels safe', 'childSafe', 88);
+    pvRow('Pupils are well behaved', 'wellBehaved', null);
+    pvRow('Bullying dealt with well', 'bullyingHandled', 70);
+    pvRow('School communicates well', 'communication', null);
+    pvRow('Concerns dealt with properly', 'concernsHandled', 75);
+    pvRow('Acts in child\'s best interests', 'bestInterests', null);
+    pvRow('Right support to learn', 'rightSupport', null);
+    pvRow('SEND support', 'sendSupport', null);
+
+    sections.push({
+      heading: 'A8. Parent View' + yrSuffix,
+      body: '| | ' + names.join(' | ') + ' |\n' +
+        '|---|---:|---:|\n' + pvRows.join('\n') +
+        '\n\n⚠️ = below threshold (Would recommend <80%, Child feels safe <88%, Bullying <70%, Concerns <75%). Fewer than 20 responses = too thin to rely on.',
+      flag: 'none',
+    });
+  }
+
   // ── Append deterministic analysis to each table ──────────────────────────
-  for (const s of sections) {
+  // Pre-scan: find the last A3.x sub-section so we only append the analysis there
+  let lastA3Idx = -1;
+  for (let i = sections.length - 1; i >= 0; i--) {
+    if (/^A3\.\d+\./.test(sections[i].heading || '')) { lastA3Idx = i; break; }
+  }
+
+  for (let i = 0; i < sections.length; i++) {
+    const s = sections[i];
     const h = s.heading || '';
     let analysis = '';
 
@@ -4402,7 +5073,8 @@ export function renderPartAComparison(schools) {
       }
     }
 
-    if (h.startsWith('A3.')) {
+    // Only append A3 analysis to the last sub-section (before A3 Observations)
+    if (i === lastA3Idx) {
       // Compare Attainment 8 (secondary) or KS2 RWM (primary)
       const getVal = (s, v) => { const r = _nsField(s, v); return r != null ? parseFloat(String(r).replace(/%/g,'')) : null; };
       const a8a = getVal(schools[0], 'ATT8SCR'), a8b = getVal(schools[1], 'ATT8SCR');
@@ -4461,6 +5133,8 @@ export function renderPartAComparison(schools) {
           analysis += ' ' + (pwinner ? pwinner + ' also leads on persistent absence (' + Math.min(paa,pab).toFixed(1) + '% vs ' + Math.max(paa,pab).toFixed(1) + '%).'
             : 'Persistent absence equal.');
         }
+      } else if (schools.every(s => !isState(s))) {
+        analysis = 'Absence data not reported — independent schools do not report absence to DfE.';
       }
     }
 
@@ -4472,6 +5146,8 @@ export function renderPartAComparison(schools) {
         else if (spendB < 0 && spendA >= 0) analysis = names[1] + ' is running a deficit while ' + names[0] + ' is in surplus.';
         else if (spendA < 0 && spendB < 0) analysis = 'Both schools running deficits.';
         else analysis = 'Both schools in surplus.';
+      } else if (schools.every(s => !isState(s))) {
+        analysis = 'Financial benchmarking not available — independent schools do not report to FBIT.';
       }
     }
 
@@ -4537,11 +5213,11 @@ export function renderPartA(school, flags = {}) {
     lines.push('');
     lines.push(`This is ${d(identity?.officialName)}${identity?.la ? ` in ${identity.la}` : ''}, the subject of this report.`);
 
-    sections.push({ heading: 'A1. School Identity', body: lines.join('\n'), flag: 'none' });
+    sections.push({ heading: pa('A1'), body: lines.join('\n'), flag: 'none' });
   }
 
   // ────────────────────────────────────────────────────────────────────────────
-  // A2. Ofsted Inspection Grades
+  // A2. Inspection Outcomes
   // ────────────────────────────────────────────────────────────────────────────
   {
     let body;
@@ -4634,7 +5310,7 @@ export function renderPartA(school, flags = {}) {
 
       body = lines.join('\n');
     }
-    sections.push({ heading: 'A2. Ofsted Inspection Grades', body, flag: flags['A2. Ofsted Inspection Grades'] ?? 'none' });
+    sections.push({ heading: 'A2. Inspection Outcomes', body, flag: flags['A2. Inspection Outcomes'] ?? 'none' });
   }
 
   // ────────────────────────────────────────────────────────────────────────────
@@ -4655,11 +5331,19 @@ export function renderPartA(school, flags = {}) {
     } else {
       body = `_Not retrieved.${ofsted?.reportUrl ? ` [View full report](${ofsted.reportUrl})` : ''}_`;
     }
-    sections.push({ heading: 'A3. What the School Needs to Improve', body, flag: flags['A3. What the School Needs to Improve'] ?? 'none' });
+    sections.push({ heading: pa('improvement'), body, flag: flags[paFlag('improvement')] ?? 'none' });
   }
 
   // ────────────────────────────────────────────────────────────────────────────
-  // A4. Pupil Census  (was A5)
+  // A3. Academic Performance
+  // ────────────────────────────────────────────────────────────────────────────
+  {
+    const body = fmtAcademicResultsSlim(performance, identity?.phase, null, laPerf ?? null, true, identity?.isIndependent ?? false, null, subjectEntries, ks5SubjectEntries);
+    sections.push({ heading: pa('A3'), body, flag: flags[paFlag('A3')] ?? 'none' });
+  }
+
+  // ────────────────────────────────────────────────────────────────────────────
+  // A4. Intake & Cohort
   // ────────────────────────────────────────────────────────────────────────────
   {
     const nor  = v('NOR');
@@ -4695,21 +5379,11 @@ export function renderPartA(school, flags = {}) {
       }
     }
 
-    sections.push({ heading: 'A4. Pupil Census', body: lines.join('\n'), flag: flags['A4. Pupil Census'] ?? 'none' });
+    sections.push({ heading: pa('A4'), body: lines.join('\n'), flag: flags[paFlag('A4')] ?? 'none' });
   }
 
   // ────────────────────────────────────────────────────────────────────────────
-  // A5. Academic Performance  (was A6)
-  // ────────────────────────────────────────────────────────────────────────────
-  {
-    // tablesOnly=true: stop before the census/absence/raw-variable dump —
-    // those sections are already rendered in A4, A6, and the slim block.
-    const body = fmtAcademicResultsSlim(performance, identity?.phase, null, laPerf ?? null, true, identity?.isIndependent ?? false, null, subjectEntries, ks5SubjectEntries);
-    sections.push({ heading: 'A5. Academic Performance', body, flag: flags['A5. Academic Performance'] ?? 'none' });
-  }
-
-  // ────────────────────────────────────────────────────────────────────────────
-  // A6. Absence  (was A7)
+  // A5. Absence & Engagement
   // ────────────────────────────────────────────────────────────────────────────
   {
     const abs  = v('PERCTOT');
@@ -4721,11 +5395,11 @@ export function renderPartA(school, flags = {}) {
       `| Persistent absence (missed 10%+ of sessions) | ${d(pers)} | 21.3% |`,
     ];
 
-    sections.push({ heading: 'A6. Absence', body: lines.join('\n'), flag: flags['A6. Absence'] ?? 'none' });
+    sections.push({ heading: pa('A5'), body: lines.join('\n'), flag: flags[paFlag('A5')] ?? 'none' });
   }
 
   // ────────────────────────────────────────────────────────────────────────────
-  // A7. Financial Position and Staffing  (was A8)
+  // A6. Financial Health
   // ────────────────────────────────────────────────────────────────────────────
   {
     let body;
@@ -4746,11 +5420,11 @@ export function renderPartA(school, flags = {}) {
 
       body = lines.join('\n');
     }
-    sections.push({ heading: 'A7. Financial Position and Staffing', body, flag: flags['A7. Financial Position and Staffing'] ?? 'none' });
+    sections.push({ heading: pa('A6'), body, flag: flags[paFlag('A6')] ?? 'none' });
   }
 
   // ────────────────────────────────────────────────────────────────────────────
-  // A8. Area Profile  (was A9)
+  // A7. Area Context
   // ────────────────────────────────────────────────────────────────────────────
   {
     let body;
@@ -4793,7 +5467,7 @@ export function renderPartA(school, flags = {}) {
 
       body = lines.join('\n');
     }
-    sections.push({ heading: 'A8. Area Profile', body, flag: flags['A8. Area Profile'] ?? 'none' });
+    sections.push({ heading: pa('A7'), body, flag: flags[paFlag('A7')] ?? 'none' });
   }
 
   // A9. What It's Like to Be a Pupil is generated entirely by the AI

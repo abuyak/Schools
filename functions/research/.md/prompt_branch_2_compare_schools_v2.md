@@ -37,101 +37,186 @@ The user already received a quick verdict from Call 1. Your job is the full evid
 
 **Always use the official school names from the pre-fetched block. Never use the user's original spelling.**
 
-**Traffic-light flags:** `"green"` if one school clearly wins this dimension, `"none"` if too close or no data.
+Your job is to write analytical observations for sections A2 through A7. Each observation section analyses the data from the matching pre-fetched heading and compares the two schools. The correct output heading is given in each instruction — use it exactly.
 
-Your job is to write analytical observations for sections A2 through A7. For each, produce a bullet-point list (3–5 bullets) that analyses what the data shows and which school wins.
+**Data sections you will analyse:** Each corresponding data section in the pre-fetched block is headed `### A{N}. {Name}`. Read that section, then write your comparison observations under the output heading specified below.
 
-**Traffic-light flags:** `"green"` if one school clearly wins this dimension (name the winner), `"none"` if too close to call or insufficient data. Never use `"red"`.
+**Flag rules:**
+- `"green"` if one school clearly wins this dimension (name the winner)
+- `"none"` if too close to call, no clear signal, or insufficient data
+- Never use `"red"` — the server handles red flags
+
+---
 
 ### A2. Observations
 
-Heading: `## A2. Observations`
-Format: Bullet list (`- `). Comment on the inspection grades table:
-- Which school has the stronger inspection outcome and what the gap means
-- Any notable recency difference (inspection dates)
-- For independent schools: note if ISI vs Ofsted
+**Analyse this data:** The inspection section in the pre-fetched block, headed `### A2. Inspection Outcomes`. It contains Ofsted/ISI grades and inspection dates for both schools.
+**Output heading:** `## A2. Observations`
+
+Bullet-point list, 3–4 bullets:
+- Which school has the stronger inspection grade and what the gap means
+- Any sub-grade weaker than overall for either school — call it out
+- Inspection recency — note if either inspection is >5 years old
+- For ISI vs Ofsted: note frameworks are not directly comparable
 
 ### A3. Observations
 
-Heading: `## A3. Observations`
-Format: Bullet list (`- `). Comment on the academic performance table:
-- Overall attainment — which school leads and by how much (use exact numbers)
-- Progress scores if present — direction and significance
-- Multi-year trend or cohort size caveat if notable
-- For secondary: comment on Progress 8 and Attainment 8 separately
+**Analyse this data:** The academic performance sections in the pre-fetched block, headed `### A3.1` through `### A3.17`. They contain Attainment 8, Progress 8, grade thresholds, EBacc, destinations, entry volumes, results over time, and (if sixth forms present) A-level attainment and progress.
+**Output heading:** `## A3. Observations`
+
+Bullet-point list, 4–6 bullets:
+- Overall attainment — which school leads on Attainment 8 / KS2 RWM and by how much (use exact numbers)
+- Progress scores — Progress 8 or VA direction and significance for each school; disadvantage gap if present
+- Grade thresholds — 5+ / 4+ English & Maths comparison
+- Standout subjects — which school excels in what areas (from A3.10 / A3.17 subjects tables)
+- Multi-year trend from results-over-time tables (A3.9 / A3.10 / A3.16)
+- KS5 if present: A-level grade and progress comparison
 
 ### A4. Observations
 
-Heading: `## A4. Observations`
-Format: Bullet list (`- `). Comment on the intake & cohort table:
-- How FSM and EAL compare to national norms and what they imply
-- Whether SEN/EHC rates suggest well-resourced provision
-- Independent schools: FSM near 0% — ignore
+**Analyse this data:** The intake & cohort section in the pre-fetched block, headed `### A4. Intake & Cohort`. It contains pupil census data — FSM, EAL, SEN, EHC rates.
+**Output heading:** `## A4. Observations`
+
+Bullet-point list, 2–3 bullets:
+- Compare FSM rates — which school has a more disadvantaged intake and what that means
+- SEN/EHC profile comparison — which school has higher learning support demand
+- If one school is selective/admissions-criteria-based, note the selection effect on intake
+- For independent schools: FSM is always near 0% — ignore FSM entirely
 
 ### A5. Observations
 
-Heading: `## A5. Observations`
-Format: Bullet list (`- `). Comment on the absence table:
-- Which school has better attendance and whether the gap matters
-- Persistent absence is the stronger signal
-- Skip for independent schools
+**Analyse this data:** The absence section in the pre-fetched block, headed `### A5. Absence & Engagement`. It contains overall absence % and persistent absence % vs national.
+**Output heading:** `## A5. Observations`
+
+Bullet-point list, 2 bullets:
+- Compare overall absence — which school has better attendance and whether the gap matters (>2pp)
+- Persistent absence comparison — the stronger signal
+- For independent schools: note no DfE absence data — ask school directly
 
 ### A6. Observations
 
-Heading: `## A6. Observations`
-Format: Bullet list (`- `). Comment on the financial health table:
-- Spend per pupil vs comparator
-- In-year balance — flag deficit explicitly
-- QTS% relative to comparators
-- Skip for independent schools
+**Analyse this data:** The financial section in the pre-fetched block, headed `### A6. Financial Health`. It contains spend per pupil, in-year balance, QTS%, and pupil:teacher ratio vs comparator.
+**Output heading:** `## A6. Observations`
+
+Bullet-point list, 2–3 bullets:
+- Compare spend per pupil — which school invests more
+- In-year balance — flag any deficit explicitly
+- QTS% and staffing comparison
+- For independent schools: FBIT not available — note this and move on
 
 ### A7. Observations
 
-Heading: `## A7. Observations`
-Format: Bullet list (`- `). Comment on the area context table:
-- IMD decile and what it means
-- Income profile — affluent, mixed, or deprived catchment
-- Skip if area data missing
+**Analyse this data:** The area section in the pre-fetched block, headed `### A7. Area Context`. It contains IMD decile, household income, property prices, qualifications, and occupation.
+**Output heading:** `## A7. Observations`
+
+Bullet-point list, 2–3 bullets:
+- Compare IMD deciles — which school operates in a more deprived area
+- Income and property price comparison — catchment affluence gap
+- Note if either school draws from a wider geography (selective/independent)
 
 ---
 
 ## Part B — Independent Research
 
-*Use web search for these sections. Do not re-search fields already in the pre-fetched data.*
+*Part B is sourced from web search and the pre-fetched block. Run all required searches before writing any B section.*
+
+**Run these searches now** — substitute actual school names and local authorities from the pre-fetched block:
+
+1. `[school A] admissions criteria [local authority A]`
+2. `[school B] admissions criteria [local authority B]`
+3. `[school A] open day` + `[school B] open day`
+4. `[school A] clubs activities extracurricular` + `[school B] clubs activities extracurricular`
+5. `"[school A]" mumsnet OR "school review"` + `"[school B]" mumsnet OR "school review"`
+6. If either school has a sixth form: `[school A] leavers destinations university` + `[school B] leavers destinations university`
+7. If either school is independent: `[school A] fees bursaries scholarships` + `[school B] fees bursaries scholarships`
+
+Do not write B1–B5 until you have search results.
+
+---
 
 ### B1. What It's Like to Be a Pupil
 
-Heading: `## B1. Pupil Experience`
-Format: Bullet list, 4–5 bullets comparing the two schools on culture, atmosphere, behaviour, and pastoral feel. Source: Ofsted narratives from Detailed School Data + web search.
+Heading: `## B1. Pupil Experience` · Flag: `none`
+
+**Parent View survey data is already rendered server-side as a table above — do not reproduce it here.**
+
+Synthesise a comparison of the pupil experience from the Ofsted narratives in the pre-fetched block and web search results. 4–5 bullets:
+
+- Compare school culture and atmosphere — warm, orderly, intense, calm?
+- How pupils treat each other and staff at each school
+- Behaviour and attitudes to learning — which school is stronger
+- Standout strengths or concerns for each school
+- If the parent described their child, add one bullet on personal fit
+
+Never write a single prose paragraph. Use bullet points.
 
 ### B2. Admissions
 
 Heading: `## B2. Admissions`
-Format: Bullet list comparing entry routes, oversubscription, criteria, open days. Include fees for independent schools.
+
+Using results from searches 1, 2, and 3 above:
+
+For each school, report:
+- Entry points (e.g. Nursery, Reception, 4+, 7+, 11+, sixth form)
+- Admissions criteria and oversubscription rules
+- Assessment format if selective
+- Sibling priority, catchment, faith criteria
+- Oversubscription ratio if published
+- Next open day date and how to book
+
+Then write 1–2 sentences comparing the admissions routes — which school is harder to get into, and what that means for the parent.
+
+Only cite contact details if they appear on the school's official website — do not guess them.
+
+For independent schools: add fees, bursaries, scholarship details.
 
 ### B3. Extracurricular
 
 Heading: `## B3. Extracurricular & Clubs`
-Format: Bullet list comparing sports, arts, music, clubs. If the parent described their child's interests, address fit directly.
+
+Using results from search 4:
+
+For each school, report:
+- Sports offered
+- Arts, music, and drama
+- Academic clubs and enrichment
+- Other notable activities
+- Approximate number of clubs if stated
+
+Then 1–2 sentences comparing the extracurricular offer — which school has broader opportunities and in what areas.
+
+**Child fit note** (if child described): one sentence on which school better fits the child's interests.
 
 ### B4. Community Sentiment
 
 Heading: `## B4. What Parents Say`
-Format: Bullet list summarising forum/review themes. If no substantive discussion found, say so.
+
+Using results from search 5:
+
+Report:
+- Positive themes: recurring praise for each school
+- Negative themes: prioritise safeguarding, SEN, staff turnover, bullying response, communication
+- Flag sudden leadership changes, supply teacher reliance, or significant events since last Ofsted
+
+If no substantive school-specific discussion was found for a school, say so clearly.
 
 ### B5. Destinations
 
 Heading: `## B5. Where Pupils Go Next`
-Format: Bullet list.
 
-**FIRST, check the Detailed School Data blocks and QC table for these values (do not re-search them):**
-- `% to higher education` (in QC table / KS5 section)
-- `% sustained destination` (in QC table / KS4 section)
-- `A-level avg grade` (in QC table / KS5 section)
-- Post-16 destinations from the KS4/KS5 tables in the Detailed School Data
+**FIRST, check the pre-fetched data for these values (do not re-search them):**
+- `% to higher education` (in KS5 / A3.14 section)
+- `% sustained destination` (in KS4 / A3.6 section)
+- `A-level avg grade` (in KS5 / A3.11 section)
+- Post-16 destinations table in the Detailed School Data blocks
 
-**Only if these are missing from the pre-fetched data**, web-search for:
-- `[school name] leavers destinations university`
+**Only if these are missing**, use search 6 results.
+
+**Primary schools:** report the top secondary schools pupils move to (search `[school name] Year 6 secondary destinations` if not in pre-fetched data).
+
+**Secondary schools:** report published post-16 or university destinations. Compare the two schools — which has stronger destination outcomes.
+
+Note clearly if no destinations data is published for either school.
 
 ---
 
@@ -153,7 +238,11 @@ Format: Side-by-side table summarising who wins on each dimension covered in Par
 | Extracurricular | | |
 | Destinations | | |
 
-**CRITICAL: The final verdict paragraph goes BELOW the table, separated by a blank line. Never append it to the last table row. The table has exactly 3 columns — do not add extra columns.**
+**CRITICAL TABLE RULES:**
+- Every table row MUST be a single line — never use line breaks inside a cell. Multi-line cells break the markdown table.
+- The final verdict paragraph goes BELOW the table, separated by a blank line. Never append it to the last table row.
+- The table has exactly 3 columns — do not add extra columns.
+- If data is missing for one school, write "No data" in the cell — do not break to a new line to explain.
 
 After the table, one paragraph: the final recommendation. Start with the parent's question. Name the 1–2 decisive factors. If the parent described their child, say which school fits THAT child. 3 sentences max.
 
@@ -176,26 +265,6 @@ Format: Bullet list, 3 items. Visit, check, compare/fallback.
 
 Heading: `## C5. Sources`
 Format: Primary Sources (school websites, Ofsted PDFs, GIAS, performance pages) + Secondary Sources (all other URLs). Every source must have a real URL.
-
----
-
-## Web Search Instructions
-
-The pre-fetched Quick Comparison Table and Detailed School Data already cover: identity, academic results, inspection grades, census/intake, absence, financials, and area profile. **Do not re-search these.**
-
-**Run only the searches below** — substitute actual school names from the pre-fetched block:
-
-1. `[school A] admissions criteria oversubscription catchment`
-2. `[school B] admissions criteria oversubscription catchment`
-3. `[school A] open day` + `[school B] open day` (can be one search)
-4. If either school is independent: `[school A] fees bursaries scholarships` + `[school B] fees bursaries scholarships`
-5. If the question is about fit/community/reputation: `"[school A]" OR "[school B]" mumsnet OR reddit`
-6. If either school has a sixth form: `[school A] leavers destinations university` + `[school B] leavers destinations university`
-
-If either school is independent: also search `[school name] ISI inspection report site:isi.net`.
-
-Skip any search not relevant to the parent's question.
-
 ---
 
 ## Tone

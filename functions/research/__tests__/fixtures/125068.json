@@ -2,7 +2,7 @@
   "_meta": {
     "urn": 125068,
     "label": "state-junior",
-    "capturedAt": "2026-05-06T00:32:54.547Z",
+    "capturedAt": "2026-10-09T21:39:35.098Z",
     "note": "KS2 only — no KS1 or KS4"
   },
   "input": "Earlswood Junior School",
@@ -193,15 +193,15 @@
         "description": "Percentage of pupils eligible for FSM at any time during the past 6 years"
       }
     ],
-    "ABS_24": [
+    "ABS_25": [
       {
         "variable": "PERCTOT",
-        "value": "5.9",
+        "value": "5.15",
         "description": "Percentage of overall absence"
       },
       {
         "variable": "PPERSABS10",
-        "value": "14",
+        "value": "13.15",
         "description": "Percentage of enrolments who are persistent absentees"
       }
     ],
@@ -896,6 +896,8 @@
     "region": "South East",
     "lsoa": "E01030573",
     "msoa": "E02006388",
+    "lat": 51.228675,
+    "lon": -0.162264,
     "ethnicity": {
       "White: English, Welsh, Scottish, Northern Irish or British": 76.8,
       "White: Irish": 1.4,
@@ -919,14 +921,14 @@
     "pricePaid": {
       "radiusM": 800,
       "yearsBack": 5,
-      "totalTransactions": 313,
+      "totalTransactions": 377,
       "postcodesQueried": 100,
-      "medianAllTypes": "£433,000",
+      "medianAllTypes": "£425,000",
       "byType": {
-        "Terraced": "£422,500",
-        "Semi-detached": "£520,000",
-        "Detached": "£655,000",
-        "Flat / Maisonette": "£266,000"
+        "Terraced": "£430,000",
+        "Semi-detached": "£510,000",
+        "Flat / Maisonette": "£257,500",
+        "Detached": "£575,000"
       },
       "source": "HM Land Registry Price Paid Data"
     },

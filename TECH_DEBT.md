@@ -407,3 +407,336 @@ averages. Filter codes need mapping to human-readable dimensions.
 1. KS5 LA data is fetched for the school's LA and displayed alongside England values
 2. Minimum: average grade, average points, progress VA, AAB, retention LA values
 3. Multi-year support (like KS4 results over time)
+
+---
+
+## TD-017 · Branch 2 table headers — first column has no title
+
+**Severity:** Low — visual inconsistency with branch 1  
+**File:** `functions/research/govuk.js` → `renderPartAComparison()`
+
+**Problem:**
+Branch 2 side-by-side comparison tables have no title for the first column (the category/label column). Branch 1 tables use "Category" as the first column header. The comparison tables leave it blank, which looks inconsistent.
+
+Example — branch 1:
+```
+| Category | Value | National |
+|---|---|---|
+| Attainment 8 | 55.6 | 46.2 |
+```
+
+Branch 2 (current):
+```
+|  | School A | School B | National |
+|---|---|---|---|
+| Attainment 8 | 55.6 | 48.1 | 46.2 |
+```
+
+**Fix:** Add a first-column label (e.g. "Category" or "Metric") to all `buildTable3` and `buildTable4` calls in `renderPartAComparison()`.
+
+**Done when:** Every branch 2 comparison table has a non-empty first-column header.
+
+---
+
+## TD-018 · Branch 1 — add A8 Parent View section
+
+**Severity:** Medium — valuable parent data missing from single-school reports  
+**File:** `functions/research/govuk.js` → `renderPartA()`
+
+**Problem:**
+Branch 2 (comparison) has a server-rendered A8 Parent View section with table data (% would recommend, % child happy, etc.). Branch 1 (single school) does not — the Parent View data is fetched but not rendered as Part A. The AI is expected to incorporate it into B1, but this is inconsistent: we pre-fetch the data and have it available, yet don't show it server-side.
+
+Branch 1 should render A8 Parent View after A7, following the same pattern as branch 2:
+- Single-school table (not side-by-side)
+- Include national average if available
+- ⚠️ threshold markers
+- Footer explaining thresholds
+
+**Done when:** Branch 1 Part A includes an A8 Parent View section with the same table format as branch 2 (single-column instead of side-by-side).
+
+---
+
+## TD-019 · Branch 1 — "What the School Needs to Improve" should be A2-prefixed
+
+**Severity:** Low — breaks A-section numbering convention  
+**File:** `functions/research/govuk.js` → `renderPartA()` → section ordering
+
+**Problem:**
+Branch 1 Part A sections follow a clean A1–A7 numbering scheme. But the Ofsted "What the school needs to improve" section sits between A2 (Inspection Outcomes) and A3 (Academic Performance) without an A-prefix — it's just a plain heading. This breaks the A-section structure and makes the section ordering logic (`interleaveVerdicts`, `enforceObservations`) blind to it.
+
+Currently the section order is:
+```
+A1. School Identity
+A2. Inspection Outcomes
+What the School Needs to Improve    ← no prefix
+A3. Academic Performance
+...
+```
+
+**Fix:** Rename to `A2.1 What the School Needs to Improve` or `A2. Areas for Improvement` — something that nests under A2. Update `PART_A` constant and any section-matching code. The wiremock should define the exact heading.
+
+**Done when:** The Ofsted improvement section has an A-prefix consistent with the A2 parent.
+
+---
+
+## TD-020 · Branch 1 — Part B delimiter missing for KS5-only schools
+
+**Severity:** Medium — inconsistent section structure across school types  
+**File:** `functions/research/index.js` → `tagPartLabels()`
+
+**Problem:**
+`tagPartLabels()` tags the first section of each part (A1 → Part A, B1 → Part B, C1 → Part C) with a `_partLabel` that the UI renders as a divider row. For KS2 and KS4 schools this works correctly. But for KS5-only schools (e.g. Reigate College), the B1 section heading may not be "B1. Pupil Experience" — or the AI may omit B1 entirely, causing no Part B divider to render.
+
+Need to verify: is the AI not outputting B1, or is `tagPartLabels` failing to match it? The fix depends on root cause:
+- If AI omits B1: prompt needs to require it for KS5 schools too
+- If heading mismatch: `tagPartLabels` needs to be more flexible
+
+**Done when:** KS5-only school reports show the "Part B — Independent Research" divider consistently.
+
+---
+
+## TD-021 · Branch 2 — per-school colour coding instead of red/green flags
+
+**Severity:** Medium — current red/green conflates "winner" with "warning"  
+**File:** `functions/research/govuk.js` → `computeFlags()`, `renderPartAComparison()`, branch 2 prompt
+
+**Problem:**
+Branch 2 currently uses the same red/green flag system as branch 1. But in a comparison context, red/green is misleading:
+- Green means "one school wins this dimension" — but the parent can't tell WHICH school
+- Red means "red flag for this school" — but in comparison, both might have red flags
+- There's no way to see at a glance which school leads overall
+
+The user wants a two-colour per-school system:
+- **Blue dot** — School A wins this section
+- **Yellow dot** — School B wins this section
+- **Neutral/grey** — too close to call
+
+Plus a colour-coding legend/explanation above A1:
+> The Latymer School (🔵 blue dot) vs Fortismere School (🟡 yellow dot)
+
+This affects:
+1. `computeFlags()` — needs `schoolNames` parameter, returns school-specific flags
+2. `renderPartAComparison()` — sections need per-school flag markers
+3. Branch 2 prompt — AI observation flags need to name the winning school
+4. UI — needs to render blue/yellow dots and the legend
+
+**Done when:** Branch 2 output uses blue/yellow per-school indicators, a colour legend appears above A1, and the flag system clearly attributes wins to the correct school.
+
+---
+
+## TD-022 · Branch 1 — A7 median property price needs flats vs houses breakdown
+
+**Severity:** Medium — blended median hides important catchment signal  
+**File:** `functions/research/govuk.js` → `getAreaData()` / `fmtAreaDataSlim()`
+
+**Problem:**
+The A7 Area Context section currently shows a single median property price for the school's postcode area. This blended figure mixes flats, terraced houses, semi-detached, and detached — obscuring the real affordability signal. A parent deciding whether they can afford to live in a school's catchment needs to see:
+
+- Median flat price (entry-level affordability)
+- Median house price (family-home affordability)
+- Ideally: terraced vs semi-detached vs detached breakdown
+
+The ONS/Land Registry price data already breaks down by property type. We're just not surfacing it.
+
+**Fix:**
+1. In `getAreaData()`, fetch or extract property-type breakdown from the price data source
+2. In `fmtAreaDataSlim()`, render a mini sub-table under A7:
+   ```
+   | Property type | Median price |
+   |---|---:|
+   | Flat | £320,000 |
+   | Terraced | £485,000 |
+   | Semi-detached | £610,000 |
+   | Detached | £890,000 |
+   | Overall | £525,000 |
+   ```
+3. If only overall median is available, note this in the slim block so the AI doesn't fabricate breakdowns
+
+**Done when:** A7 shows property-type price breakdown (at minimum: flats vs houses) alongside the blended median.
+
+---
+
+## TD-023 · Branch 3 — B2 Crime & Safety: wire up Police UK API
+
+**Severity:** Medium — area safety is a top-3 parent concern  
+**File:** `functions/research/govuk.js` → `renderPartBArea()` → B2 section
+
+**Problem:**
+Branch 3's B2 Crime & Safety section currently renders a placeholder: "_Crime data is not yet available for this area._" But parents consistently ask about area safety — it's one of the most important non-school factors in a relocation decision. The Police UK API (`data.police.uk/api`) provides street-level crime data by latitude/longitude, broken down by category, with multi-year history.
+
+**Data available from Police UK API:**
+- `crimes-street/all-crime?lat=X&lng=Y` — all crimes within 1 mile, last month
+- `crimes-at-location?location_id=X` — crimes at a specific location
+- `crime-last-updated` — data freshness timestamp
+- Categories: violent-crime, burglary, anti-social-behaviour, vehicle-crime, etc.
+
+**Fix:**
+1. Write `fetchPoliceUKCrime(lat, lon)` — calls Police UK API for crimes within 1 mile radius, aggregates by category
+2. Compute rates per 1,000 residents (need population from LSOA/IMD data which is already available)
+3. For multi-year trend: use the API's historical data or compare with previous year snapshots
+4. Render B2 table: `| Crime type | Rate per 1,000 | England avg | Trend |`
+5. Fall back to placeholder only if the API is unreachable
+
+**Done when:** B2 shows real crime statistics with 5-year trend arrows for any UK postcode.
+
+---
+
+## TD-024 · Branch 3 — B4 Connectivity: transport link lookup
+
+**Severity:** Medium — commute practicality is a key area-assessment dimension  
+**File:** `functions/research/govuk.js` → `renderPartBArea()` → B4 section
+
+**Problem:**
+Branch 3's B4 Connectivity section currently renders: "_Transport links and connectivity are assessed in the AI-written sections above._" This pushes a deterministic data point to the AI, which may fabricate distances or miss stations. A server-side transport lookup would provide reliable nearest-station/walking-time data.
+
+**Data sources:**
+- **London**: TfL Unified API — nearest tube/rail/bus stops, walking time
+- **Rest of UK**: Google Maps Distance Matrix API or OpenStreetMap Overpass API
+- The postcode lat/lon is already resolved by `getAreaData()`
+
+**Fix:**
+1. Write `fetchTransportLinks(lat, lon)` — queries TfL API for London postcodes, falls back to OSM Overpass for rest of UK
+2. Determine nearest: tube/metro station, national rail station, bus stop, major road
+3. Compute walking distance/time (Haversine for distance, ~3mph walking pace for time)
+4. Compute drive time to nearest airport (Google Maps Distance Matrix or fixed estimate)
+5. Render B4 table: `| Transport | Nearest | Distance | Travel time |`
+
+**Done when:** B4 shows a populated transport table for London postcodes (TfL API); other regions show at minimum nearest rail station from OSM.
+
+---
+
+## TD-025 · Branch 3 — B3 Housing: rental price data
+
+**Severity:** Low — buy prices from Land Registry already shown; rental data would complete the picture  
+**File:** `functions/research/govuk.js` → `renderPartBArea()` → B3 section
+
+**Problem:**
+Branch 3's B3 Housing table shows median buy prices by property type (from Land Registry Price Paid data, already pre-fetched). But it does not include rental costs. For parents deciding whether to move to an area, both buy AND rent prices matter — especially for families who plan to rent first, buy later.
+
+**Fix:**
+1. Evaluate data sources: Rightmove API (commercial, may not be free), Zoopla API (commercial), ONS rental price index (free, but MSOA-level and quarterly)
+2. If a free/affordable API is found, write `fetchRentalPrices(postcode)` or extract from area-level ONS data
+3. Add a "Median rent (pcm)" column to the B3 table alongside buy prices
+4. If no API is available, note this in the prompt so the AI knows to web-search for rental prices
+
+**Done when:** B3 table has a rental price column, OR the prompt explicitly instructs the AI to fill rental costs via web search.
+
+---
+
+## TD-026 · Branch 3 — inject Ofsted grades into pre-fetched school list
+
+**Severity:** High — AI can't rank schools by quality without web-searching every one  
+**File:** `functions/research/index.js` → Branch 3 handler  
+**Depends on:** TD-007 (bundled Ofsted index)
+
+**Problem:**
+Branch 3 injects the top 15 closest schools into the prompt with name, URN, type, phase, and distance. But it doesn't include Ofsted grades. The AI must web-search each school individually to determine quality — and it only searches the closest 5-6, missing outstanding schools slightly further away (e.g. Redriff Primary at 0.95 mi with Outstanding vs Southwark Park at 0.16 mi with Good).
+
+When TD-007 is complete (bundled Ofsted outcomes by URN), each injected school can include its Ofsted grade inline: `Redriff Primary (URN 137648) · Primary · 0.95 mi · Outstanding`. The AI can then rank by quality without any web searches.
+
+**Fix (after TD-007):**
+1. In the Branch 3 handler, after `fetchSchoolsInArea()`, look up each school's Ofsted grade via `getOfstedGrades(urn)` from local-data.js
+2. Include the grade in the injected list: `- School Name (URN) · Phase · 0.5 mi · Outstanding`
+3. Remove the "web-search all schools" instruction — the AI can pick the best directly from the list
+4. Cut the list to top 8-10 schools (since quality data makes the shorter list sufficient)
+
+**Done when:** Redriff Primary appears in Branch 3 results for "SE16 Rotherhithe" without requiring the AI to web-search every school.
+
+---
+
+## Product Backlog (from SchoolScanner-Backlog.docx v1.0, May 2026)
+
+Items imported from `docs/requirements/SchoolScanner-Backlog.docx`. Priority/Effort/Phase as defined in that document. Items already covered by TD entries above are cross-referenced.
+
+### Core Product — Branches
+
+| ID | Title | Priority | Effort | Phase | Notes |
+|---|---|---|---|---|---|
+| B-01 | Branch 2: Compare Schools — side-by-side, delta analysis, ranked verdict | High | M | Phase 1 | In progress (feat/wiremock-part-a-spec) |
+| B-02 | Branch 3: Check an Area — postcode → top schools ranked by distance + fit | High | L | Phase 1 | |
+| B-03 | Branch 4: Plan Backup Options — reserve list, admissions deadlines, Plan B | Medium | M | Phase 1 | |
+| B-04 | Update Branch 2–4 prompts to match Branch 1 quality | Critical | S | Phase 1 | Branch 2 prompt v2 done; 3 & 4 remain |
+
+### Context & Personalisation
+
+| ID | Title | Priority | Effort | Phase | Notes |
+|---|---|---|---|---|---|
+| C-01 | Context text boxes — child age, personality, postcode, preferences (free-text) | High | S | Phase 1 | |
+| C-02 | Context persistence across branch switches within session (no accounts) | Medium | S | Phase 1 | |
+| C-03 | Structured onboarding form — multi-step, requires accounts | Low | L | Phase 4 | |
+| C-04 | Multi-child profiles — save/switch profiles, requires accounts | Low | L | Phase 4 | |
+| C-05 | Commute calculator — work postcode + TfL/Google Maps API integration | Medium | M | Phase 3 | |
+
+### UX & Interface
+
+| ID | Title | Priority | Effort | Phase | Notes |
+|---|---|---|---|---|---|
+| U-01 | Feedback widget — thumbs up/down + optional text, anonymous, no account | ✅ **Done** | — | — | Inline widget in `web/app.js`. Tied to analytics: `trackEvent("feedback_submit")` → `POST /api/analytics/click` (local server → JSONL) and `POST /api/feedback` (Lambda → CloudWatch). Dashboard counts `feedbackSubmits`. |
+| U-02 | Loading state with progress — show what tool is doing during generation | High | S | Phase 1 | |
+| U-03 | Blurred paywall gate — Part B/C blurred, not hidden, clear unlock CTA | High | M | Phase 2 | |
+| U-04 | Source list cleanup — curate 6–8 links, hide secondary behind toggle | High | S | Phase 1 | |
+| U-05 | Remove Buy Me a Coffee — replace with B2B-aligned CTA | ✅ **Done** | — | — | Removed alongside U-01. Support panel replaced by inline feedback widget. |
+| U-06 | Input hint placement — move guidance above/inside input box | Medium | XS | Phase 1 | |
+| U-07 | Mobile responsiveness audit — tables, traffic lights on breakpoints | Medium | S | Phase 2 | |
+| U-08 | Email capture widget — Tally.so embed on homepage, no auth needed | High | XS | Phase 1 | |
+
+### Monetisation & Auth
+
+| ID | Title | Priority | Effort | Phase | Notes |
+|---|---|---|---|---|---|
+| M-01 | Stripe bundle payments — Taster (£1), Starter (£9), Family (£24) | High | L | Phase 2 | |
+| M-02 | Agency subscription billing — Starter (£99), Pro (£249), monthly cap | High | L | Phase 2 | |
+| M-03 | Search credit system — track, deduct, display remaining credits | High | M | Phase 2 | |
+| M-04 | Credit rollover — unused agency credits roll over up to 1 month | Medium | S | Phase 2 | |
+| M-05 | User accounts — email/password auth, credit persistence, profiles | High | L | Phase 2 | |
+| M-06 | GDPR compliance — privacy policy, cookie consent, data retention | Critical | M | Phase 2 | |
+
+### B2B & White-Label
+
+| ID | Title | Priority | Effort | Phase | Notes |
+|---|---|---|---|---|---|
+| W-01 | PDF export — branded school report PDF, essential B2B deliverable | High | M | Phase 3 | |
+| W-02 | White-label branding (basic) — Agency Pro logo + brand colour on PDF/report | High | M | Phase 3 | |
+| W-03 | White-label domain — agencies serve reports on own subdomain | Medium | L | Phase 4 | |
+| W-04 | Bulk report mode — upload CSV of school names, get combined PDF | Medium | L | Phase 4 | |
+| W-05 | Agency dashboard — usage stats, credits, team seats, report history | Medium | L | Phase 3 | |
+| W-06 | API access — programmatic querying + embed in agency tools | Low | XL | Phase 4 | |
+
+### Internationalisation
+
+| ID | Title | Priority | Effort | Phase | Notes |
+|---|---|---|---|---|---|
+| I-01 | Mandarin language support — UI + report output in Simplified Chinese | High | L | Phase 4 | |
+| I-02 | Mandarin input handling — Chinese-character school names → UK records | Medium | M | Phase 4 | |
+| I-03 | WeChat sharing/integration — report sharing, mini-programme if traction | Low | XL | Phase 4 | |
+| I-04 | Russian language support — UI + report output in Russian | Low | L | Phase 4 | |
+
+### SEO & Marketing Infrastructure
+
+| ID | Title | Priority | Effort | Phase | Notes |
+|---|---|---|---|---|---|
+| S-01 | School landing page pipeline — /schools/[slug], lite public report + CTA | High | M | Phase 2 | |
+| S-02 | Area landing page pipeline — /area/[postcode], "Best schools in SE15" SEO | High | M | Phase 2 | |
+| S-03 | Sitemap generation — auto from school + area pages, Google Search Console | Medium | S | Phase 2 | |
+| S-04 | Marketing Agent: SEO module — batch SEO content from CSV, integrate with deploy | Medium | S | Phase 2 | |
+| S-05 | Marketing Agent: B2B module — firm research + outreach emails, test 10 targets | High | XS | Phase 2 | |
+| S-06 | Google Analytics / PostHog — searches, branch selections, paywall, conversions | High | S | Phase 1 | |
+
+### Infrastructure & Data
+
+| ID | Title | Priority | Effort | Phase | Notes |
+|---|---|---|---|---|---|
+| D-01 | API cost instrumentation — log tokens + estimated cost per report | Critical | S | Phase 1 | |
+| D-02 | Rate limiting — N searches per IP per day on free tier | High | S | Phase 2 | |
+| D-03 | Data freshness monitoring — alert on Ofsted/GIAS/DfE structure changes | Medium | M | Phase 2 | |
+| D-04 | AWS scaling review — CloudFront + backend config for traffic spikes | Medium | S | Phase 2 | |
+| D-05 | School data cache — cache parsed gov data per school, TTL 7 days | High | M | Phase 2 | See also TD-003, TD-004, TD-007 |
+| D-06 | Error handling & fallbacks — graceful degradation, partial report not error page | High | S | Phase 1 | See also TD-005 |
+
+### Summary Counts
+
+- **Critical:** 5 (B-04, U-01, U-05, M-06, D-01)
+- **High:** 21
+- **Medium:** 14
+- **Low:** 5
+- **Total:** 45 product backlog items + 21 tech debt entries = 66 tracked items
