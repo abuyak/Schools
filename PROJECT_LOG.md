@@ -49,19 +49,22 @@ Branches 2–4 use a single call: full branch prompt + pre-fetched data + web se
 
 ## Architecture
 
-Two parallel server implementations sharing one contract:
+**One implementation: the AWS Lambda.** (`functions/research/`): Node.js 22 behind a
+Function URL, health endpoint on API Gateway, frontend a single page in `web/app.js`,
+deployed with AWS SAM (stack `schoolscanner`, eu-west-2) to S3 + CloudFront.
 
-- **Local dev server** (`server/`): PowerShell HTTP server (`TcpListener`).
-  Modules for HTTP/routing, encrypted config (Windows DPAPI), live retrieval,
-  analytics.
-- **Production** (`functions/research/`): Node.js 22 Lambda behind a Function URL
-  (health endpoint on API Gateway). Frontend is a single page in `web/app.js`.
+The PowerShell dev server (`server/`, `deploy.ps1`) is **retired and unused** — the owner
+confirmed they deployed via SAM all along. The Pester tests were removed on 2026-11-30;
+`server/` and `deploy.ps1` are still in the tree pending a cleanup (note `deploy.ps1`
+runs `sam deploy` without `sam build`).
 
 ## Data
 
-Fetched live at request time: GIAS school register, Ofsted reports, DfE
-performance tables, school financial benchmarking, census/CrystalRoof area
-profiles, ONS income, Land Registry prices.
+Fetched live at request time: GIAS school register, Ofsted reports, **DfE school-level
+performance via the Explore Education Statistics (EES) API** (since 2026-11-30; the old
+compare-school-performance CSV was retired — see `ees-school.js`, TECH_DEBT TD-027),
+school financial benchmarking, census/CrystalRoof area profiles, ONS income, Land
+Registry prices.
 
 Bundled at deploy time (download CSV → build script → JSON in
 `functions/research/sources/`): DfE ethnicity index, KS4/KS5 subject entries,
@@ -85,22 +88,72 @@ hardcoded in `govuk.js` (`NATIONAL_AVG`), refreshed annually.
 
 ## Testing & deploy
 
-- `npm test` in `functions/research` — Jest. **Note:** a full local run also
-  re-captures fixtures live (`capture-fixtures.mjs` runs on import); CI runs a
-  subset (`handler|govuk-logging|govuk-fixtures|name-resolution`) to avoid it.
-- CI (GitHub Actions): Jest → SAM build/deploy → S3/CloudFront → smoke
-  tests, on push to `master`.
+- `npm test` in `functions/research` — Jest. **Note:** a full local run also picks up
+  `capture-fixtures.mjs` (Jest treats `.mjs` under `__tests__/` as a test) and re-captures
+  fixtures live; CI therefore runs an explicit subset
+  (`handler|govuk-logging|govuk-fixtures|name-resolution|response-pipeline|govuk-coverage|ees-school`,
+  380 tests). Moving the script out of `__tests__/` is an open item.
+- `npm run test:contract` — **live** upstream contract tests (EES API data sets, indicator ids,
+  data returned for test schools, GIAS details; a redirect counts as failure). Excluded from
+  plain `npm test`. CI job `contract` runs on every push/PR and daily; it does not gate deploys.
+- `npm run test:smoke` — real call to the deployed Lambda (costs a few cents).
+- **Deploy path:** push/merge to `master` → CI: Jest → SAM build/deploy → S3/CloudFront →
+  smoke. Every push to `master` deploys, including docs-only ones. Manual `sam build &&
+  sam deploy` / `deploy.ps1` is possible but leaves no trace in git or GitHub — record any
+  manual deploy in the Deployment history table below.
+- Node `fetch` ignores `HTTPS_PROXY`; behind a proxy (e.g. cloud sandboxes) run with
+  `NODE_USE_ENV_PROXY=1`. Not needed in CI or the Lambda.
 
 ## Current focus
 
-**Branch 3 (check an area) v2** — school-first ordering with server-rendered
-Part A (school list from the bundled GIAS index, Ofsted grades injected) and
-Part B (area profile). Outward-only postcodes (e.g. "SE16") are resolved via
-postcodes.io. See the change log below.
+1. **Verify the 2026-11-30 deploy** (spot-checks of Caterham, a state secondary, a primary,
+   Branch 2) and finish the Part A data repoint: map the pupil census (A4: FSM/EAL/SEN) and
+   decide on absence — see TECH_DEBT TD-027.
+2. **Test pyramid** (agreed plan, not started): acceptance (end-to-end per branch with
+   recorded gov HTTP + a scripted fake model), component (wiremock-spec compliance; evals —
+   **on demand only**, not scheduled), contract (gov endpoints — started; model-response
+   shapes), unit. First steps: move `capture-fixtures.mjs` out of `__tests__/`, build the
+   record/replay harness.
+3. **Branch 3 (check an area) v2** — school-first ordering with server-rendered Part A
+   (school list from the bundled GIAS index, Ofsted grades injected) and Part B (area
+   profile); Part B Police UK / transport / rental data (TD-023/024/025) still open.
+4. Repo hygiene: `main` (stale, data files only) vs `master`; delete merged branches;
+   retire `server/` + `deploy.ps1`; add a version stamp (git SHA in `/health` and footer).
+
+## Deployment history
+
+Reconstructed from GitHub Actions runs; manual deploys cannot be seen from git and are
+inferred from behaviour. **Add a row for every deploy.**
+
+| When (UTC) | How | What | Result |
+|---|---|---|---|
+| 2026-05-06 | CI | `master` (series ending `83cfa52`) | success |
+| 2026-05-19 08:25 | CI | `master` `b76e581` (after three red runs that morning) | success |
+| 2026-05-19 → 2026-11-30 | manual (inferred, unconfirmed) | a newer branch (Branch 3 was live and the feedback widget existed, neither of which was on `master`) | unknown commit |
+| 2026-11-30 (PR #58) | CI | `master` `3ba1d2a` — wiremock branch (71 commits) + audit fix + Pester retired. First CI deploy since 2026-05-19; the AWS OIDC role was still valid. Run 46528218778 | success |
+| 2026-11-30 23:36–23:38 (PR #59) | CI | `master` `2f647e2` — EES API repoint + contract tests. Run 46538035940 | Jest, contract, deploy: success; smoke: success |
 
 ---
 
 ## Change Log
+
+### 2026-11-30 — merges and deploys (PR #58, PR #59); decisions
+
+- **PR #58** (wiremock branch → `master`, merge commit `3ba1d2a`): 71 commits from
+  2026-05-19 → 2026-10-09 plus two commits added on 2026-11-30 (`npm audit fix`, Pester
+  retired). CI first failed on the audit gate (not this PR's: lockfile identical to `master`,
+  dev-only advisories published since May) and on 2 stale Pester tests (this PR's: June UI
+  work). Both fixed, then merged; the CI deploy succeeded.
+- **PR #59** (EES API repoint, merge commit `2f647e2`): see the next entry. CI green
+  (380 offline tests + 15 live contract tests), merged, deployed by CI.
+- **Decisions:** LLM evals are **on demand only** (no scheduled runs); the contract job does
+  **not** gate deploys; scaling/bundling the performance data is deliberately deferred.
+- **Learned:** the live site had been deployed by hand from a branch, so "what's deployed"
+  could not be read from git; the Deployment history table above now records it. A silent
+  failure (redirect → HTML → quietly discarded) is why the outage was invisible for weeks;
+  hence the always-logged events and the contract tests.
+- Merging docs-only changes redeploys production (CI deploys on every push to `master`);
+  consider `paths-ignore` for `*.md`.
 
 ### 2026-11-30 — Part A performance data repointed to the EES API (incident fix)
 
@@ -167,7 +220,7 @@ Open items: guard `capture-fixtures.mjs` against running under Jest · unit test
 for the `renderPartASchools` labels · untracked `docs/requirements/` business
 docs and stray `tests/async_test.txt`.
 
-### 2026-10-09 — recent history before this log (Branch 3 v2 arc)
+### 2026-06-24 → 2026-06-25 — Branch 3 v2 arc (reconstructed from git; first logged under 2026-10-09, dates are the commit dates)
 
 - `3ff5b8b4` simplify Branch 3 postcode resolution + fix syntax error
 - `c4dd4a45` exact outward-code matching (SE16 no longer matches SE1)
@@ -177,3 +230,45 @@ docs and stray `tests/async_test.txt`.
 - `b18c6643` TD-008 done: bundled GIAS index + Branch 3 proximity search
 - `6cf80fb2` Branch 3 v2: school-first ordering + server-rendered Part B
 - `d42d1b4a` Branch 3 wiremock v1 + backup current prompt
+
+### 2026-06-23 — feedback widget, pipeline tests (reconstructed from git)
+
+- Per-section feedback widget (U-01) with optional email/comment, pressed state and abuse
+  prevention; `POST /api/feedback`, analytics + CloudWatch dashboard table; "Buy me a coffee"
+  removed (U-05, `bf69489`). 71 pipeline contract tests and 7 feedback-route handler tests.
+  Several debugging commits (sendBeacon vs fetch, `hidden` attribute) suggest these were iterated
+  against a live deployment — the manual deploys noted in the Deployment history.
+
+### 2026-05-29 → 2026-06-01 — Branch 2 fixes (reconstructed from git)
+
+- Branch 2 hallucination fixes and bare Part B sections (`4910096`); server-rendered Parent View
+  comparison section (`a437035`).
+
+### 2026-05-19 → 2026-05-22 — Part A server-rendering and wiremock alignment (reconstructed from git)
+
+- "Prompt 2 working version": server-rendered Part A tables, unified name resolution, 22K data
+  injection (`a2158ff`); slim block aligned to the Part A wiremock A1–A8 (`8609f42`);
+  `renderPartA`/`computeFlags` headings aligned (`72dab68`); `enforceObservations` added and
+  fixed over 2026-05-21; C1 table normaliser and its structural contract tests (`a1fe150`,
+  `e220ace`); BC prompt observations rewritten (`8a7ec65`). Branch 2 tests/mocks fixed
+  (`b76e581`, last CI deploy before 2026-11-30).
+
+### 2026-05-01 → 2026-05-06 — KS4/KS5 subject data (reconstructed from git)
+
+- KS4/KS5 subject tables with grade percentages, SEN section, scalable EES CSV pipeline
+  (bundled `sources/*subject-entries*.json`). Repeated CI deploys on 2026-05-06.
+
+### 2026-04-09 → 2026-04-30 — foundations, prompts, ISI support (reconstructed from git)
+
+- 2026-04-09: hardened live research flow + API docs (`codex/secure-research-config`);
+  2026-04-12: architecture diagram; 2026-04-18: server-side Ofsted PDF parsing;
+  2026-04-20: SAM `CodeUri` per function.
+- 2026-04-22: Branch 1 prompt v2 (full A/B/C structure, FBIT census CSV fix, QTS data; PR #2).
+- 2026-04-28: location-aware school lookup (#3); default model `gpt-5.4-mini` (#4); independent
+  school ISI inspection support (#5) and ~50 follow-up PRs through 2026-04-30 (#6–#57):
+  Ofsted sub-grades from the graded PDF, Parent View historical fallback (TD-009),
+  deterministic verdict flags, source extraction, KS2/KS4/KS5 tables, DfE variable mapping docs.
+
+### 2025-06-14 — initial uploads
+
+- Data files only (`main`): `202405 468 data.xlsx` (+ CSV/PDF exports) and `Oxford 20-23.xlsx`.
