@@ -39,6 +39,7 @@ cd functions/research
 npm test                                    # all unit tests
 npm test -- --testPathPatterns='handler'    # handler tests only
 npm run test:smoke                          # deployed Lambda smoke tests (needs LAMBDA_URL env var)
+npm run test:contract                       # LIVE upstream contract tests (EES API, GIAS) — needs network; excluded from plain `npm test`
 ```
 
 **Manual CLI test tools:**

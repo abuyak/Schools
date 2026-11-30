@@ -8,11 +8,16 @@
     "test": "node --experimental-vm-modules node_modules/jest/bin/jest.js",
     "test:live": "node --experimental-vm-modules node_modules/jest/bin/jest.js --testPathPatterns=live",
     "test:smoke": "node --experimental-vm-modules node_modules/jest/bin/jest.js --testPathPatterns=smoke --testTimeout=120000",
-    "capture-fixtures": "node __tests__/capture-fixtures.mjs"
+    "capture-fixtures": "node __tests__/capture-fixtures.mjs",
+    "test:contract": "node --experimental-vm-modules node_modules/jest/bin/jest.js --testPathIgnorePatterns=/node_modules/ --testPathPatterns=contract --testTimeout=60000"
   },
   "jest": {
     "testEnvironment": "node",
-    "transform": {}
+    "transform": {},
+    "testPathIgnorePatterns": [
+      "/node_modules/",
+      "/__tests__/contract/"
+    ]
   },
   "devDependencies": {
     "jest": "^30.3.0"
