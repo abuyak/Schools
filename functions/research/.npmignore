@@ -6,3 +6,6 @@ venv/
 __tests__/
 
 # Developer docs only — NOT .md/ (prompt files are read at runtime by the Lambda)
+
+# Build/maintenance scripts (need network, not used at runtime)
+scripts/

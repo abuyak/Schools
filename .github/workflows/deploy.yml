@@ -5,6 +5,9 @@ on:
     branches: [master]
   pull_request:
     branches: [master]
+  schedule:
+    - cron: '17 6 * * *'   # daily: catch upstream endpoints changing with no commit (contract job)
+  workflow_dispatch:
 
 permissions:
   id-token: write   # needed for OIDC auth to AWS
@@ -39,7 +42,32 @@ jobs:
         working-directory: functions/research
 
       - name: Run Jest unit tests
-        run: npm test -- --testPathPatterns='handler|govuk-logging|govuk-fixtures|name-resolution'
+        run: npm test -- --testPathPatterns='handler|govuk-logging|govuk-fixtures|name-resolution|response-pipeline|govuk-coverage|ees-school'
+        working-directory: functions/research
+
+  contract:
+    name: Upstream contract tests (live)
+    runs-on: ubuntu-latest
+    # Calls the real DfE/GIAS endpoints from a GitHub runner (a datacenter IP, like the
+    # Lambda). Deliberately NOT in deploy's `needs`: an upstream outage should be visible
+    # (red job, daily schedule) without blocking an unrelated hotfix. To make it a hard
+    # gate, add `contract` to deploy's needs.
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Node.js (same major as the Lambda runtime)
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+          cache-dependency-path: functions/research/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+        working-directory: functions/research
+
+      - name: Run contract tests
+        run: npm run test:contract
         working-directory: functions/research
 
   deploy:

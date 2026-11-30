@@ -16,6 +16,7 @@
  */
 
 import { readFileSync } from 'fs';
+import { getEesSchoolPerformance } from './ees-school.js';
 import { getSchoolEthnicity, findSchoolsNear } from './local-data.js';
 import { getISIInspection, getIndependentFees } from './independent.js';
 
@@ -61,7 +62,11 @@ const GLOG_ALWAYS = new Set([
   'govuk_parentview_empty',        // Parent View — no data in any recent year
   'govuk_pdf_import_fail',   // pdf-parse not bundled → narrative missing
   'govuk_pdf_empty',         // PDF fetched but parse returned no text
-  'govuk_perf_fail',         // DfE CSV download failed → performance missing
+  'govuk_perf_fail',         // EES school-level data request failed → performance missing
+  'govuk_perf_no_data',      // school has no exam-data rows in the data sets we queried
+  'govuk_perf_ok',           // exam data built (namespaces + per-data-set status)
+  'govuk_gias_detail_fail',  // GIAS detail page failed → age range/admissions/religion missing
+  'govuk_gias_detail_empty', // GIAS detail page fetched but nothing parsed
   'govuk_fin_census_fail',   // FBIT census ZIP failed → staffing/QTS missing
   'govuk_area_postcode_fail',// postcodes.io failed → area section missing
 ]);
@@ -2091,101 +2096,38 @@ async function fetchParentView(urn) {
  * Attempts to retrieve performance metrics from the compare-school-performance
  * download endpoint. Falls back to scraping the school profile page.
  */
-export async function getPerformanceData(urn) {
-  // Fetch both the primary/secondary download AND the 16-18 download in parallel.
-  // The default URL returns KS2/KS4 for state schools; post-16 data is on a separate endpoint.
-  const [mainText, post16Text] = await Promise.all([
-    safeFetchText(`${COMPARE_PERF}/download-school-data?urn=${urn}`, { Accept: 'text/csv,text/html,*/*' }),
-    safeFetchText(`${COMPARE_PERF}/download-school-data?urn=${urn}&type=16to18`, { Accept: 'text/csv,text/html,*/*' }),
-  ]);
-
-  if (!mainText && !post16Text) { glog('govuk_perf_fail', { urn }); return null; }
-
-  // Detect if we got HTML instead of CSV (e.g. Cloudflare challenge page).
-  // The vertical DfE CSV always starts with "No," as the first field.
-  const looksLikeCsv = (t) => /^\s*No\s*,/i.test(t?.slice(0, 20) ?? '');
-  if (mainText   && !looksLikeCsv(mainText))   glog('govuk_perf_not_csv',   { urn, bytes: mainText.length,   preview: mainText.slice(0, 120).replace(/\s+/g, ' ') });
-  if (post16Text && !looksLikeCsv(post16Text)) glog('govuk_perf_not_csv16', { urn, bytes: post16Text.length, preview: post16Text.slice(0, 120).replace(/\s+/g, ' ') });
-
-  const main   = (mainText   && looksLikeCsv(mainText))   ? parsePerformanceCsv(mainText)   : null;
-  const post16 = (post16Text && looksLikeCsv(post16Text)) ? parsePerformanceCsv(post16Text) : null;
-
-  // Merge: post-16 namespaces are added to the main result (KS5_25, KS5_STUDEST_25, etc.)
-  const merged = { ...(main ?? {}), ...(post16 ?? {}) };
-
-  if (Object.keys(merged).length) {
-    glog('govuk_perf_ok', { urn, namespaces: Object.keys(merged) });
-    return merged;
-  }
-
-  glog('govuk_perf_no_data', { urn });
-  return null;
-}
-
-function parseCsvRow(line) {
-  const vals = [];
-  let inQuote = false, cur = '';
-  for (const ch of line) {
-    if (ch === '"') { inQuote = !inQuote; continue; }
-    if (ch === ',' && !inQuote) { vals.push(cur.trim()); cur = ''; continue; }
-    cur += ch;
-  }
-  vals.push(cur.trim());
-  return vals;
-}
-
 /**
- * The DfE download-school-data CSV is a vertical/long format:
- *   No, Namespace, Variable, Value, Description
+ * School-level performance data (KS2/KS4/KS5 results + identity "L" fields), returned in
+ * the legacy shape { namespace: [{variable, value, description}] } so every renderer
+ * keeps working.
  *
- * Returns ALL non-suppressed rows grouped by namespace so the AI model
- * can interpret whatever data is present for this school type — rather
- * than hardcoding field names that may not exist (e.g. KS2 for a nursery,
- * KS4 for a primary).
+ * The data now comes from the DfE Explore Education Statistics API (see ees-school.js).
+ * The old CSV host (compare-school-performance.service.gov.uk) was retired and
+ * redirects to a search page, so it is no longer used.
  *
- * Returns: { namespace: [ { variable, value, description } ] }
+ * Always-logged outcomes (these explain a blank Part A, so they must never be silent):
+ *   govuk_perf_fail     a data-set request failed (network/HTTP)
+ *   govuk_perf_no_data  the school has no exam-data rows in any data set we queried
+ *   govuk_perf_ok       at least one namespace was built
  */
-function parsePerformanceCsv(csv) {
-  if (!csv?.trim()) return null;
-  const lines = csv.split('\n').filter(l => l.trim());
-  if (lines.length < 2) return null;
+export async function getPerformanceData(urn, religiousCharacter = null) {
+  const { namespaces, status } = await getEesSchoolPerformance(urn, {
+    fetchJson: (url) => safeFetchJson(url),
+    religiousCharacter,
+  });
 
-  // Confirm vertical format (first header cell is "No")
-  const firstRow = parseCsvRow(lines[0]);
-  if (firstRow[0]?.toLowerCase() !== 'no') return null;
-
-  // Sentinel values DfE uses when data is unavailable or suppressed
-  const SUPPRESS = new Set(['NA', 'NE', 'SUPP', 'NP', '', 'LOW', 'LOWCOV']);
-
-  // Pure admin/identifier fields — not useful in the prompt block
-  const SKIP_VARS = new Set([
-    'URN', 'LA', 'LEA', 'ESTAB', 'LAESTAB', 'URN_AC',
-    'RECTYPE', 'ALPHAIND', 'EDITION', 'YEAR',
-    'ADDRESS1', 'ADDRESS2', 'ADDRESS3', 'TOWN', 'TELNUM',
-    'PCON_CODE', 'PCON_NAME', 'ICLOSE', 'TAB15', 'TAB1618',
-    'SCHNAME', 'LANAME',
-  ]);
-
-  // Keep useful L-namespace identity fields (PCODE needed for area lookups)
-  const L_KEEP = new Set(['PCODE', 'GENDER', 'ADMPOL', 'RELCHAR', 'AGELOW', 'AGEHIGH', 'ISPRIMARY', 'ISSECONDARY', 'ISPOST16']);
-
-  const byNamespace = {};
-
-  for (const line of lines.slice(1)) {
-    const parts = parseCsvRow(line);
-    if (parts.length < 4) continue;
-    const [, namespace, variable, value, ...rest] = parts;
-    if (!namespace || !variable) continue;
-    if (namespace === 'L' && !L_KEEP.has(variable)) continue;
-    if (SKIP_VARS.has(variable)) continue;
-    if (SUPPRESS.has(value) || !value?.trim()) continue;
-
-    const description = rest.join(',').trim();
-    if (!byNamespace[namespace]) byNamespace[namespace] = [];
-    byNamespace[namespace].push({ variable, value, description });
+  for (const [dataset, st] of Object.entries(status)) {
+    if (st === 'fail') glog('govuk_perf_fail', { urn, dataset });
   }
 
-  return Object.keys(byNamespace).length ? byNamespace : null;
+  const examNamespaces = Object.keys(namespaces).filter(k => k !== 'L');
+  if (!examNamespaces.length) {
+    glog('govuk_perf_no_data', { urn, status });
+    // Keep the identity (L) rows if we have them: they feed A1 and need no network.
+    return Object.keys(namespaces).length ? namespaces : null;
+  }
+  glog('govuk_perf_ok', { urn, namespaces: examNamespaces, status });
+  return namespaces;
 }
 
 // ─── Financial benchmarking data ──────────────────────────────────────────────
@@ -4326,6 +4268,12 @@ export async function fetchGovDataForPrompt(question, branch, apiKey, baseUrl, m
         getGIASDetails(urn),
       ]);
 
+      // RELCHAR (religious character) lives on the GIAS detail page, which is fetched in
+      // parallel with performance, so merge it into the identity (L) rows here.
+      if (performance && giasDetails?.religiousCharacter && !(performance.L ?? []).some(r => r.variable === 'RELCHAR')) {
+        (performance.L ??= []).push({ variable: 'RELCHAR', value: giasDetails.religiousCharacter, description: 'Religious character' });
+      }
+
       // Phase 2b: Independent school fees (needs giasDetails from the parallel batch above)
       let feesResult = null;
       if (identity.isIndependent && detailed) {
@@ -4396,7 +4344,7 @@ export async function fetchGovDataForPrompt(question, branch, apiKey, baseUrl, m
       ofstedGrade:     s.ofsted?.overall          ?? null,
       pdfParsed,                                  // → A3 narrative + A4 next steps
       parentView:      !!s.ofsted?.parentView,    // → B1 Parent View
-      performance:     !!s.performance,           // → Academic Results / A6
+      performance:     !!(s.performance && Object.keys(s.performance).some(k => k !== 'L')), // → Academic Results / A6 (exam data only; L rows are local)
       financial:       !!s.financial,             // → Financial / A8
       area:            !!s.area,                  // → Area Profile / A9
       schoolEthnicity: !!s.schoolEthnicity,       // → Pupil Census / A5
