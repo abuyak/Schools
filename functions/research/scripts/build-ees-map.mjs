@@ -75,6 +75,23 @@ async function findDataSet(pubPrefix, title) {
   return ds;
 }
 
+/**
+ * The old CSV stored values as TEXT ("75.0%", "17.6", "9"), and downstream code relies on that
+ * text (e.g. suppressing the literal "0.0%"). The API returns bare numbers ("75"). So we record,
+ * per variable, how the old text looked:
+ *   u: '%'  every old string ended in %
+ *   dp: n   every old string had exactly n decimals (otherwise omitted → shortest form, e.g. 17.6, 9)
+ */
+function textFormat(strings = []) {
+  const m = strings.map(x => /^-?\d+(?:\.(\d+))?(%)?$/.exec(x.trim())).filter(Boolean);
+  if (!m.length || m.length !== strings.length) return {};
+  const out = {};
+  if (m.every(x => x[2])) out.u = '%';
+  const dps = new Set(m.map(x => (x[1] ?? '').length));
+  if (dps.size === 1) out.dp = [...dps][0];
+  return out;
+}
+
 const num = (x) => {
   const n = Number(String(x ?? '').replace('%', '').trim());
   return String(x ?? '').trim() === '' || Number.isNaN(n) ? null : Math.round(n * 1e4) / 1e4;
@@ -91,6 +108,7 @@ async function buildOne(cfg) {
 
   let candidates = null;           // oldVar -> Set of "column|{filters}" keys
   const oldDesc = {};
+  const oldStrings = {};           // oldVar -> every old CSV string seen (to learn its text format)
   const tested = new Set();
 
   for (const urn of cfg.schools) {
@@ -109,7 +127,11 @@ async function buildOne(cfg) {
     const byValue = new Map();
     for (const r of rows) {
       const p = pIndex(r.timePeriod.period);
-      const f = Object.fromEntries(Object.values(r.filters).map(id => filt[id]).filter(([, o]) => o !== 'Total'));
+      // Canonical key order: the API returns filters in arbitrary order, and the same combination
+      // serialised two ways would silently fail to match across schools (non-deterministic map).
+      const f = Object.fromEntries(
+        Object.values(r.filters).map(id => filt[id]).filter(([, o]) => o !== 'Total').sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)),
+      );
       for (const [id, v] of Object.entries(r.values)) {
         const n = num(v); if (n === null) continue;
         const key = JSON.stringify({ c: ind[id].column, f, p });
@@ -121,6 +143,7 @@ async function buildOne(cfg) {
     if (!candidates) candidates = new Map();
     for (const row of old) {
       oldDesc[row.variable] = row.description;
+      (oldStrings[row.variable] ??= []).push(String(row.value));
       const n = num(row.value);
       if (n === null || [0, 1, 100].includes(n)) continue;
       const hits = byValue.get(n) ?? new Set();
@@ -140,7 +163,8 @@ async function buildOne(cfg) {
     const best = parsed[0];
     const unique = parsed.length === 1 || (parsed.length > 1 && Object.keys(parsed[0].f).length < Object.keys(parsed[1].f).length);
     if (parsed.length && unique) {
-      vars[v] = { c: best.c, ...(Object.keys(best.f).length ? { f: best.f } : {}), ...(best.p ? { p: best.p } : {}), d: oldDesc[v] };
+      vars[v] = { c: best.c, ...(Object.keys(best.f).length ? { f: best.f } : {}), ...(best.p ? { p: best.p } : {}),
+                  ...textFormat(oldStrings[v]), d: oldDesc[v] };
     } else if (parsed.length) ambiguous.push(v);
     else unmatched.push(v);
   }

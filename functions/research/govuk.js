@@ -16,7 +16,7 @@
  */
 
 import { readFileSync } from 'fs';
-import { getEesSchoolPerformance } from './ees-school.js';
+import { getEesSchoolPerformance, getEesLookup, KS4_LA_COLUMNS } from './ees-school.js';
 import { getSchoolEthnicity, findSchoolsNear } from './local-data.js';
 import { getISIInspection, getIndependentFees } from './independent.js';
 
@@ -65,6 +65,7 @@ const GLOG_ALWAYS = new Set([
   'govuk_perf_fail',         // EES school-level data request failed → performance missing
   'govuk_perf_no_data',      // school has no exam-data rows in the data sets we queried
   'govuk_perf_ok',           // exam data built (namespaces + per-data-set status)
+  'govuk_ks4_la_fail',       // KS4 local-authority comparison missing → LA column shows "—"
   'govuk_gias_detail_fail',  // GIAS detail page failed → age range/admissions/religion missing
   'govuk_gias_detail_empty', // GIAS detail page fetched but nothing parsed
   'govuk_fin_census_fail',   // FBIT census ZIP failed → staffing/QTS missing
@@ -1730,32 +1731,23 @@ export async function getLAPerformanceKS4(laCode) {
   if (!laCode) return null;
 
   const EES_BASE = 'https://api.education.gov.uk/statistics/v1';
-  // Build base params (everything except time period)
-  const baseParams = new URLSearchParams({
-    'locations.in':  `LA|code|${laCode}`,
-    'pageSize':      '10',
-  });
-  baseParams.append('filters.in', 'uRBo4');
-  baseParams.append('filters.in', 'bVOtT');
-  const INDICATORS = [
-    'S9YVx','OvpCL','kxGhs','HPhzL','UZ5RF','4c9UZ','u2bo4','CpmId',
-    'R8uka','bBrtT','yxmaB','DOiQe','ea0uS','5USdi',
-    'XdlfK','5kQdi','tfREm','TawPJ','cDF31',
-    'YTyHK','BVh7J','zecFQ','qHPjG','a1GLP',
-    'ISTBz','6gYrf','0yZT5','iG76X','LibWj',
-    'olpmX','dh70Z','75TXo','SUzVx','VRg5X','GJQgr','rO8Nj',
-  ];
+
+  // IDs are resolved from the data set's metadata by COLUMN NAME (see ees-school.js): the
+  // hardcoded IDs this used to rely on broke silently when DfE re-issued the data set.
+  const lookup = await getEesLookup(EES_KS4_LA_DATASET, (u) => safeFetchJson(u));
+  if (!lookup) { glog('govuk_ks4_la_fail', { laCode, reason: 'meta' }); return null; }
+
+  const KEYS = Object.keys(KS4_LA_COLUMNS).filter(k => lookup.idByColumn[KS4_LA_COLUMNS[k]]);
+  const INDICATORS = KEYS.map(k => lookup.idByColumn[KS4_LA_COLUMNS[k]]);
+
+  // "Total" of every filter group → exactly one all-pupils row per year.
+  const baseParams = new URLSearchParams({ 'locations.in': `LA|code|${laCode}`, pageSize: '10' });
+  for (const id of lookup.totalFilterIds) baseParams.append('filters.in', id);
   for (const ind of INDICATORS) baseParams.append('indicators', ind);
 
   const clean = (v) => (v && v !== 'z' && v !== 'x' && v !== 'c') ? String(v) : null;
-  const KEYS = ['att8','p8','grade5Em','grade4Em','ebaccEntry','ebaccAPS','ebacc5','ebacc4',
-    'att8Eng','att8Mat','att8Ebacc','att8Open','att8OpenG','att8OpenNg',
-    'eng95','mat95','sci95','hum95','lan95',
-    'eng94','mat94','sci94','hum94','lan94',
-    'eng1','mat1','sci1','hum1','lan1',
-    'destOver','destEdu','ebEeng','ebEmat','ebEsci','ebEhum','ebElan'];
 
-  // Fetch 3 years: 2022/23, 2023/24, 2024/25
+  // 3 years: 2022/23, 2023/24, 2024/25 (kept for parity with the previous output)
   const YEARS = ['2022/2023|AY', '2023/2024|AY', '2024/2025|AY'];
   const YEAR_KEYS = ['yr23', 'yr24', 'yr25'];
 
@@ -1767,22 +1759,21 @@ export async function getLAPerformanceKS4(laCode) {
     const data = await safeFetchJson(url).catch(() => null);
     if (!data?.results?.length) continue;
     const vals = data.results[0].values ?? {};
-    const yrKey = YEAR_KEYS[yi];
     for (let ki = 0; ki < KEYS.length; ki++) {
       const val = clean(vals[INDICATORS[ki]]);
       if (val != null) {
         allResults[KEYS[ki]] = allResults[KEYS[ki]] || {};
-        allResults[KEYS[ki]][yrKey] = val;
+        allResults[KEYS[ki]][YEAR_KEYS[yi]] = val;
       }
     }
   }
 
   if (!Object.keys(allResults).length) {
-    glog('govuk_ks4_la_fail', { laCode });
+    glog('govuk_ks4_la_fail', { laCode, reason: 'no_rows' });
     return null;
   }
 
-  glog('govuk_ks4_la_ok', { laCode, metrics: Object.keys(allResults).length, years: Object.values(allResults)[0] ? Object.keys(Object.values(allResults)[0]).length : 0 });
+  glog('govuk_ks4_la_ok', { laCode, metrics: Object.keys(allResults).length });
   return allResults;
 }
 

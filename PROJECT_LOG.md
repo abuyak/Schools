@@ -137,6 +137,31 @@ inferred from behaviour. **Add a row for every deploy.**
 
 ## Change Log
 
+### 2026-11-30 (evening) — follow-up fixes after the live Caterham check (PR #60)
+
+The first live Caterham report after the PR #59 deploy showed A1/A3 populated, but also three defects:
+- **Text format regression (mine).** The old CSV carried text like `"75.0%"`; the API returns bare numbers
+  (`"75"`). Tables lost their `%`, and — more importantly — downstream code that compares strings
+  (the "0.0%" suppression) stopped working, so the Quick Take claimed "0.0% in English and maths" for an
+  independent school (its pupils sit IGCSEs, which DfE counts as 0). Fix: the generator records each variable's
+  old text format (`u`, `dp`) and the adapter renders it exactly; the parity test now compares exact
+  strings (it compared numbers before, so it could not see this). Verified: no "0.0%" English & maths in the block.
+- **Generator was non-deterministic.** Filter keys were serialised in whatever order the API sent them, so
+  the same filter combination could fail to match across schools; two runs gave 105 vs 88 KS5 mappings.
+  Canonicalised and verified identical over 5 runs. Side effect: KS2 coverage rose from 27 to 73 mapped
+  variables (renderer-used 17 → 25 of 48), so the map deployed in PR #59 was the weaker one.
+- **KS4 "Local Authority" column blank.** DfE re-issued the KS4 LA data set (v2.0.1, 2026-10-28): 8 of the
+  36 hardcoded indicator ids and one filter id vanished, and the query now needs the Total option of 15
+  filter groups. `getLAPerformanceKS4` now resolves ids by column name at runtime and passes every Total.
+  Found while verifying: the old EBacc-entry LA numbers were misaligned (see TD-027), so those rows are
+  now "—" instead of a plausible-looking wrong number.
+- Tests: 388 offline (adds LA replay of real responses incl. a simulated id re-issue, format regression
+  tests) and 19 live contract tests (adds KS4 LA columns/values and KS2/KS5 LA plausibility). The contract
+  suite previously did not cover the LA data sets — that is how the KS4 LA break was missed.
+- **Not fixed / noticed:** the AI's A7 observations quoted "mean household income £38,600" while the table
+  shows "—" (the data block had none) — a possible hallucination that a wiremock-compliance test should
+  catch ("every figure in AI prose traces to the data block"). The pupil census (A4) and absence remain TD-027.
+
 ### 2026-11-30 — merges and deploys (PR #58, PR #59); decisions
 
 - **PR #58** (wiremock branch → `master`, merge commit `3ba1d2a`): 71 commits from
