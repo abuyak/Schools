@@ -88,8 +88,7 @@ hardcoded in `govuk.js` (`NATIONAL_AVG`), refreshed annually.
 - `npm test` in `functions/research` — Jest. **Note:** a full local run also
   re-captures fixtures live (`capture-fixtures.mjs` runs on import); CI runs a
   subset (`handler|govuk-logging|govuk-fixtures|name-resolution`) to avoid it.
-- Pester tests for the PowerShell server: `.\tests\Run-Tests.ps1`.
-- CI (GitHub Actions): Jest → Pester → SAM build/deploy → S3/CloudFront → smoke
+- CI (GitHub Actions): Jest → SAM build/deploy → S3/CloudFront → smoke
   tests, on push to `master`.
 
 ## Current focus
@@ -102,6 +101,20 @@ postcodes.io. See the change log below.
 ---
 
 ## Change Log
+
+### 2026-11-30 — pre-merge hygiene (PR #58 into master)
+
+- Retired the Pester tests (`tests/`) and the Windows `test-pester` CI job; the
+  `deploy` job now depends on Jest only. Two Pester tests were failing (stale since
+  the June frontend/feedback work) and the PowerShell server is no longer used.
+  `server/` and `deploy.ps1` are still in the tree, pending a separate cleanup.
+- `npm audit fix` (lockfile only): clears 3 high advisories in dev tooling
+  (`brace-expansion`, `browserslist`, `js-yaml`) that were failing the CI audit gate.
+  Production dependencies had 0 vulnerabilities.
+- Deployment history: CI last deployed `master` at `b76e581` on 2026-05-19. This
+  branch (71 commits ahead) appears to have been deployed manually since; the exact
+  deployed commit is unconfirmed (no version stamp yet).
+- Tests: 335/335 offline Jest tests pass on Node 22 (CI runs a 245-test subset).
 
 ### 2026-10-09 — session review; log file created
 

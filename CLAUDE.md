@@ -41,11 +41,6 @@ npm test -- --testPathPatterns='handler'    # handler tests only
 npm run test:smoke                          # deployed Lambda smoke tests (needs LAMBDA_URL env var)
 ```
 
-**Server tests — Pester (PowerShell):**
-```powershell
-powershell -ExecutionPolicy Bypass -File .\tests\Run-Tests.ps1
-```
-
 **Manual CLI test tools:**
 ```bash
 node test-govuk.mjs "Fortismere School"              # test gov.uk data fetching
@@ -150,7 +145,7 @@ National averages are hardcoded in `NATIONAL_AVG` in `govuk.js`, updated annuall
 
 ### CI/CD
 
-GitHub Actions (`.github/workflows/deploy.yml`): Jest unit tests (Ubuntu) → Pester tests (Windows) → SAM build/deploy → S3/CloudFront deploy → smoke tests. Only deploys on push to `master`. OIDC auth to AWS.
+GitHub Actions (`.github/workflows/deploy.yml`): Jest unit tests (Ubuntu) → SAM build/deploy → S3/CloudFront deploy → smoke tests. Only deploys on push to `master`. OIDC auth to AWS.
 
 Annual data refresh reminder opens a GitHub Issue each 1 June to update bundled DfE datasets and national averages.
 
