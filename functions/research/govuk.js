@@ -648,7 +648,7 @@ const REGEX_STOP_WORDS = new Set([
   'local','area','child','kid','son','daughter','us','them',
 ]);
 
-function extractNamesRegex(question) {
+export function extractNamesRegex(question) {
   const pattern =
     /\b([A-Z][a-zA-Z'-]+(?:\s+(?:of|the|and|&|St\.?|Saint|de|la|les|upon|at)?\s*[A-Z][a-zA-Z'-]+){0,6}\s+(?:School|College|Academy|Grammar|Primary|Secondary|Prep|Preparatory|Infant|Junior|Senior|High|Upper|Lower|Middle|Foundation|Free\s+School|Sixth\s+Form|Nursery|Convent))\b/g;
 
@@ -791,6 +791,29 @@ async function extractNamesAI(question, branch, apiKey, baseUrl, model) {
  * names for a comparison query.
  */
 /**
+ * "Compare Redriff Primary and Alfred Salter Primary" matches as ONE name because the regex lets "and" join
+ * capitalised words (needed for "Brighton and Hove High School"). In a COMPARISON that single name is really two
+ * schools, so split it on " and " before a capital. Only called for comparisons, so single-school names that
+ * contain "and" are untouched.
+ */
+export function splitComparisonNames(names) {
+  if (names.length !== 1) return names;
+  const parts = names[0].split(/\s+and\s+(?=[A-Z])/).map(p => p.trim()).filter(Boolean);
+  return parts.length >= 2 ? parts : names;
+}
+
+/** Normalises extracted school names (strips "Compare"/"Vs", trailing postcodes, stray capitals, "Colledge"). */
+export function cleanSchoolNames(names) {
+  return names
+    .map(n => n.replace(/^(Compare|Versus|Vs\.?)\s+/i, '').trim())
+    .map(n => n.replace(/\s+[A-Z]{1,2}\d{1,2}[A-Z]?(\s*\d[A-Z]{2})?$/i, '').trim())
+    .map(n => n.replace(/'([A-Z])/g, (_, ch) => "'" + ch.toLowerCase()))
+    .map(n => n.replace(/\B[A-Z]\B/g, ch => ch.toLowerCase()))
+    .map(n => n.replace(/\b[Cc]olledge\b/g, 'College'))  // common misspelling
+    .filter(Boolean);
+}
+
+/**
  * Builds a search phrase from the distinctive words in a question — words that
  * are neither stop-words nor school-type descriptors. Used as a fallback when
  * regex name extraction finds nothing, so GIAS token-based search can match
@@ -820,17 +843,11 @@ function extractSearchPhrase(question) {
     .join(' ');
 }
 
-async function extractSchoolNames(question, branch, apiKey, baseUrl, model) {
-  const regexNames = extractNamesRegex(question);
+export async function extractSchoolNames(question, branch, apiKey, baseUrl, model) {
   const isComparison = branch === 'prompt_branch_2';
+  const regexNames = isComparison ? splitComparisonNames(extractNamesRegex(question)) : extractNamesRegex(question);
 
-  const cleanNames = (names) => names
-    .map(n => n.replace(/^(Compare|Versus|Vs\.?)\s+/i, '').trim())
-    .map(n => n.replace(/\s+[A-Z]{1,2}\d{1,2}[A-Z]?(\s*\d[A-Z]{2})?$/i, '').trim())
-    .map(n => n.replace(/'([A-Z])/g, (_, ch) => "'" + ch.toLowerCase()))
-    .map(n => n.replace(/\B[A-Z]\B/g, ch => ch.toLowerCase()))
-    .map(n => n.replace(/\b[Cc]olledge\b/g, 'College'))  // common misspelling
-    .filter(Boolean);
+  const cleanNames = cleanSchoolNames;
 
   // Regex is sufficient when it found results and this isn't a comparison
   if (regexNames.length >= 1 && !isComparison) return cleanNames(regexNames);
@@ -1130,6 +1147,11 @@ export async function getGIASDetails(urn) {
       if (key && !result[key]) result[key] = value;
     }
   }
+
+  // GIAS renders the website as a link whose accessible text ends "(opens in new tab)"; once tags are stripped that
+  // text is part of the value, and the independent-fees scraper then requested "http://school.org/ (opens in new
+  // tab)/fees" — a garbage URL — so fee lookups from the school's own site silently found nothing.
+  if (result.website) result.website = result.website.replace(/\s*\(opens in new tab\)/gi, '').trim();
 
   if (!Object.keys(result).length) { glog('govuk_gias_detail_empty', { urn }); return null; }
   glog('govuk_gias_detail_ok', { urn, fields: Object.keys(result) });

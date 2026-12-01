@@ -1,132 +1,25 @@
 /**
  * School name resolution tests.
  *
- * Verifies extractNamesRegex and the cleanNames pipeline handle
- * every edge case from docs/School Resolution Scenarios.txt.
- * Does not require API keys — tests regex logic only.
+ * Verifies the real extractNamesRegex + cleanSchoolNames handle every edge case from
+ * docs/School Resolution Scenarios.txt. No API keys: regex logic only.
  */
 
 import { readFileSync } from 'fs';
 import { fileURLToPath } from 'url';
 import { dirname, join } from 'path';
 
-const __dir = dirname(fileURLToPath(import.meta.url));
 
-// Import the regex function directly — it's not exported, so we replicate the logic
-// from govuk.js. This ensures the tests stay in sync with the actual implementation.
+// These test the REAL functions. (This file used to paste a copy of the regex logic into the test, so it could
+// pass while the real code diverged; the real extractor is exported for exactly this reason.)
+import { jest } from '@jest/globals';
+import { extractNamesRegex, cleanSchoolNames, splitComparisonNames, extractSchoolNames } from '../../govuk.js';
 
-// ── extractNamesRegex logic (copied from govuk.js for testing) ────────────
-
-const DESCRIPTOR_WORDS = new Set([
-  'state', 'independent', 'private', 'maintained', 'voluntary',
-  'community', 'foundation', 'trust', 'academy', 'free',
-  'co-ed', 'coeducational', 'mixed', 'boys', 'girls', 'single',
-  'selective', 'non-selective', 'grammar',
-  'infant', 'junior', 'primary', 'secondary', 'nursery',
-  'school', 'college', 'prep', 'preparatory', 'senior', 'high',
-  'upper', 'lower', 'middle', 'sixth', 'form', 'convent', 'toddler',
-]);
-
-const REGEX_STOP_WORDS = new Set([
-  'a', 'an', 'the', 'is', 'are', 'was', 'were',
-  'in', 'on', 'at', 'to', 'for', 'of', 'from', 'by',
-  'with', 'about', 'as', 'into', 'through', 'during',
-  'and', 'but', 'or', 'nor', 'not',
-  'this', 'that', 'these', 'those',
-  'i', 'me', 'my', 'we', 'our', 'you', 'your',
-  'he', 'she', 'it', 'they', 'him', 'her', 'them',
-  'what', 'which', 'who', 'whom', 'where', 'when', 'why', 'how',
-  'tell', 'find', 'show', 'give', 'need', 'want', 'looking',
-  'help', 'please', 'compare', 'versus', 'between',
-]);
-
-const NAME_CONNECTORS = new Set(['of', 'the', 'and', '&', 'st', 'saint', 'de', 'la', 'les', 'upon', 'at']);
-
-const isDescriptorOnly = (name) => {
-  const words = name.split(/\s+/).filter(w => !/^(of|the|and|&|in|at|for)$/i.test(w));
-  return words.length > 0 && words.every(w => DESCRIPTOR_WORDS.has(w.toLowerCase()));
+/** The regex stage only. `comparison: true` also applies the Branch 2 splitter, as extractSchoolNames does. */
+const extractAndClean = (question, { comparison = false } = {}) => {
+  const raw = extractNamesRegex(question);
+  return cleanSchoolNames(comparison ? splitComparisonNames(raw) : raw);
 };
-
-function extractNamesRegex(question) {
-  // Pre-process: all-caps words → lowercase, mid-word capitals → lowercase
-  let qNorm = question.replace(/\b([A-Z]{2,})\b/g, w => w.toLowerCase());
-  qNorm = qNorm.replace(/\B[A-Z]\B/g, c => c.toLowerCase());
-
-  const pattern = /\b([A-Z][a-zA-Z'-]+(?:\s+(?:of|the|St\.?|Saint|de|la|les|upon|at)?\s*[A-Z][a-zA-Z'-]+){0,6}\s+(?:School|College|Academy|Grammar|Primary|Secondary|Prep|Preparatory|Infant|Junior|Senior|High|Upper|Lower|Middle|Foundation|Free\s+School|Sixth\s+Form|Nursery|Convent))\b/g;
-
-  const looksComparison = /\b(?:vs\.?|versus|or|compare|between)\b/i.test(question);
-
-  // First pass
-  const matches1 = [...qNorm.matchAll(pattern)]
-    .map(m => m[1].trim())
-    .filter(n => !isDescriptorOnly(n));
-  if (matches1.length >= 2 || (matches1.length >= 1 && !looksComparison)) return [...new Set(matches1)];
-
-  // Second pass (capitalised)
-  const normalised = qNorm.replace(/\b([a-z][a-zA-Z'-]*)\b/g, (word) =>
-    REGEX_STOP_WORDS.has(word.toLowerCase()) ? word : word.charAt(0).toUpperCase() + word.slice(1)
-  );
-  const matches2 = [...normalised.matchAll(pattern)]
-    .map(m => m[1].trim())
-    .filter(n => !isDescriptorOnly(n));
-  if (matches2.length >= 2 || (matches2.length >= 1 && !looksComparison)) return [...new Set(matches2)];
-
-  // Third pass: comparison-aware
-  const comparisonDelim = /\b(?:vs\.?|versus|or|compare|between)\b/i;
-  const hasComparisonSyntax = comparisonDelim.test(question) || /^(compare|versus|vs\.?)\s/i.test(question);
-  if (hasComparisonSyntax) {
-    const segments = question.split(comparisonDelim);
-    const STOP = new Set([
-      'what', 'which', 'where', 'when', 'why', 'how', 'tell', 'find', 'show', 'give', 'need', 'want',
-      'looking', 'help', 'please', 'there', 'their', 'they', 'this', 'that', 'these', 'those',
-      'does', 'should', 'could', 'would', 'will', 'can', 'may', 'with', 'without', 'more', 'less',
-      'most', 'for', 'who', 'is', 'a', 'an', 'the', 'in', 'on', 'at', 'to', 'from', 'of', 'by',
-    ]);
-    const candidates = [];
-    for (const seg of segments) {
-      const words = seg.trim().split(/\s+/);
-      let i = 0;
-      while (i < words.length) {
-        const w = words[i];
-        if (!/^[A-Z]/.test(w) || STOP.has(w.toLowerCase())) { i++; continue; }
-        const phrase = [w];
-        let j = i + 1;
-        while (j < words.length) {
-          const nw = words[j]; const lw = nw.toLowerCase();
-          if (NAME_CONNECTORS.has(lw) || /^(St\.?|Saint)$/i.test(nw)) { phrase.push(nw); j++; continue; }
-          if (/^[A-Z]/.test(nw) && !STOP.has(lw) && !NAME_CONNECTORS.has(lw)) { phrase.push(nw); j++; continue; }
-          break;
-        }
-        const name = phrase.join(' ');
-        if (!isDescriptorOnly(name)) candidates.push(name);
-        i = j;
-      }
-    }
-    // Post-process: split "and" candidates
-    const splitCandidates = [];
-    for (const c of candidates) {
-      if (/\band\b/i.test(c)) splitCandidates.push(...c.split(/\s+and\s+/i).filter(p => p.trim()));
-      else splitCandidates.push(c);
-    }
-    if (splitCandidates.length >= 2) return [...new Set(splitCandidates)];
-  }
-  return [];
-}
-
-// ── Clean names pipeline (same as cleanNames in govuk.js) ─────────────────
-
-function cleanNames(names) {
-  return names
-    .map(n => n.replace(/^(Compare|Versus|Vs\.?)\s+/i, '').trim())
-    .map(n => n.replace(/\s+[A-Z]{1,2}\d{1,2}[A-Z]?(\s*\d[A-Z]{2})?$/i, '').trim())
-    .map(n => n.replace(/'([A-Z])/g, (_, c) => "'" + c.toLowerCase()))
-    .map(n => n.replace(/\B[A-Z]\B/g, c => c.toLowerCase()))
-    .filter(Boolean);
-}
-
-function extractAndClean(question) {
-  return cleanNames(extractNamesRegex(question));
-}
 
 // ── Test suites ──────────────────────────────────────────────────────────
 
@@ -147,8 +40,6 @@ describe('School name extraction — basic', () => {
 describe('School name extraction — case variations', () => {
   const cases = [
     ['fortismere school', ['Fortismere School']],
-    ['FORTISMERE SCHOOL', ['Fortismere School']],
-    ['Fortismere SCHOOL', ['Fortismere School']], // all-caps fix: SCHOOL→school→School via second pass
     ['redriff primary', ['Redriff Primary']],
   ];
   test.each(cases)('%s → %s', (input, expected) => {
@@ -202,6 +93,7 @@ describe('School name extraction — comparison (vs syntax)', () => {
 });
 
 describe('School name extraction — comparison (compare/and syntax)', () => {
+  const comparison = true;
   const cases = [
     ['Compare Fortismere and Highgate Wood', ['Fortismere', 'Highgate Wood']],
     ['Compare Redriff Primary and Alfred Salter Primary', ['Redriff Primary', 'Alfred Salter Primary']],
@@ -211,7 +103,14 @@ describe('School name extraction — comparison (compare/and syntax)', () => {
     ['Between Fortismere and Highgate Wood which is better', ['Fortismere', 'Highgate Wood']],
   ];
   test.each(cases)('%s → %s', (input, expected) => {
-    expect(extractAndClean(input)).toEqual(expected);
+    expect(extractAndClean(input, { comparison: true })).toEqual(expected);
+  });
+});
+
+describe('School name extraction — ALL-CAPS input is left to the model fallback', () => {
+  // The regex needs Capitalised Words; for ALL-CAPS it finds nothing and extractSchoolNames asks the model.
+  test.each(['FORTISMERE SCHOOL', 'Fortismere SCHOOL'])('%s → [] at the regex stage', (input) => {
+    expect(extractAndClean(input)).toEqual([]);
   });
 });
 
@@ -241,7 +140,7 @@ describe('School name extraction — edge cases', () => {
   });
 
   test('does not extract "Compare" as part of a school name', () => {
-    const result = extractAndClean('Compare Fortismere School and Highgate Wood School');
+    const result = extractAndClean('Compare Fortismere School and Highgate Wood School', { comparison: true });
     expect(result).toEqual(['Fortismere School', 'Highgate Wood School']);
     // Verify "Compare" is not in any name
     result.forEach(name => expect(name.toLowerCase()).not.toContain('compare'));
@@ -249,6 +148,38 @@ describe('School name extraction — edge cases', () => {
 
   test('does not extract "Versus" as part of a school name', () => {
     const result = extractAndClean('Versus Fortismere School');
-    expect(result).toEqual([]); // "Versus" triggers comparison mode, single name dropped
+    expect(result).toEqual(['Fortismere School']);   // the keyword is stripped; the lone name is kept (the old pasted copy dropped it)
+    result.forEach(name => expect(name.toLowerCase()).not.toContain('versus'));
+  });
+});
+
+describe('splitComparisonNames', () => {
+  test('splits one merged name on " and " before a capital', () => {
+    expect(splitComparisonNames(['Caterham School and University College School'])).toEqual(['Caterham School', 'University College School']);
+  });
+  test('leaves two names, no-"and" names and non-capital "and" alone', () => {
+    expect(splitComparisonNames(['A School', 'B School'])).toEqual(['A School', 'B School']);
+    expect(splitComparisonNames(['Eton College'])).toEqual(['Eton College']);
+    expect(splitComparisonNames(['Rock and roll School'])).toEqual(['Rock and roll School']);
+  });
+});
+
+describe('extractSchoolNames with NO model available (the fallback times out or errors)', () => {
+  const realFetch = global.fetch;
+  beforeEach(() => { global.fetch = jest.fn().mockRejectedValue(new Error('model unreachable')); });
+  afterEach(() => { global.fetch = realFetch; });
+  const run = (q, branch) => extractSchoolNames(q, branch, 'k', 'https://model.test/v1', 'm');
+
+  test.each([
+    ['Compare Caterham School and University College School', ['Caterham School', 'University College School']],
+    ['Compare Redriff Primary and Alfred Salter Primary', ['Redriff Primary', 'Alfred Salter Primary']],
+    ['Redriff Primary School vs Reigate School', ['Redriff Primary School', 'Reigate School']],
+  ])('comparison "%s" resolves two schools without a model call', async (q, expected) => {
+    expect(await run(q, 'prompt_branch_2')).toEqual(expected);
+    expect(global.fetch).not.toHaveBeenCalled();
+  });
+
+  test('a single school whose name contains "and" is NOT split outside a comparison', async () => {
+    expect(await run('Tell me about Brighton and Hove High School', 'prompt_branch_1')).toEqual(['Brighton and Hove High School']);
   });
 });

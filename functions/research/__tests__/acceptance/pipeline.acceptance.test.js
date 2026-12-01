@@ -1,0 +1,135 @@
+/**
+ * ACCEPTANCE — a whole request, end to end, per branch and school type (seams 1 → 8 in docs/architecture.html).
+ *
+ *   handler → govuk.js (real code, recorded government HTTP) → scripted model → response pipeline → JSON
+ *
+ * What this proves: the wiring and the page structure — the right sources were called, the right data reached the
+ * tables, the two model calls happened in the right order, and the merged page follows the wiremock spec.
+ * What it does NOT prove: the quality of any model-written text (that is the on-demand eval).
+ *
+ * Cassettes: __tests__/fixtures/http/. Re-record with `npm run record-cassettes` and review the diff.
+ * HM Land Registry is stubbed as 403 (it rejects non-UK IPs), so property prices are not covered here.
+ */
+import { runScenario } from '../support/run-scenario.js';
+import { loadSectionOrder, checkAgainstSpec, headingId } from '../support/wiremock-spec.js';
+
+const spec2 = loadSectionOrder('output-wiremock-branch-2-v2.md');
+const spec3 = loadSectionOrder('output-wiremock-branch-3-v1.md');
+const UNNUMBERED = new Set(['Primary Sources', 'Secondary Sources']);
+
+// A scenario parses ~2 MB of recorded pages and a PDF, so it takes a few seconds. Run each at most once per file,
+// and never overlap two (they swap the global fetch).
+const SLOW = 120_000;
+const memo = new Map();
+const run = (name) => { if (!memo.has(name)) memo.set(name, runScenario(name)); return memo.get(name); };
+
+const clean = (r) => ({ unknown: [], wrongOwner: [], outOfOrder: [], ...r });
+const get = (body, re) => (body.sections ?? []).find(s => re.test(s.heading));
+
+/** What each recorded scenario must produce. Flags come from the real `govuk_manifest` log line. */
+const MATRIX = [
+  { name: 'b1-redriff-primary', spec: spec2, alias: { A3: 'A3.1' }, calls: ['call1', 'call2'],
+    manifest: [{ identity: true, ofsted: true, parentView: true, performance: true, financial: true, area: true }],
+    a1: [/Redriff Primary/, /137648/, /ages 3–11/], a3Has: ['Key Stage 2'], a3Not: ['Key Stage 4', 'Key Stage 5'] },
+  { name: 'b1-reigate-secondary', spec: spec2, alias: { A3: 'A3.1' }, calls: ['call1', 'call2'],
+    manifest: [{ identity: true, ofsted: true, parentView: true, performance: true, financial: true, area: true }],
+    a1: [/Reigate School/, /145217/, /ages 11–16/], a3Has: ['Key Stage 4', 'Attainment 8'], a3Not: ['Key Stage 2'] },
+  { name: 'b1-caterham-independent', spec: spec2, alias: { A3: 'A3.1' }, calls: ['call1', 'call2'],
+    manifest: [{ identity: true, ofsted: true, parentView: false, performance: true, financial: false, area: true }],
+    a1: [/Caterham School/, /125427/, /ages 10–19/, /Selective/, /Christian/], a3Has: ['Key Stage 4'], a3Not: ['Key Stage 2'] },
+  { name: 'b2-caterham-vs-ucs', spec: spec2, alias: {}, calls: ['call1', 'call2'],
+    manifest: [{ identity: true, performance: true, parentView: false, financial: false }, { identity: true, performance: true, parentView: false, financial: false }],
+    a1: [/Caterham School/, /University College School/, /125427/, /100065/] },
+  { name: 'b2-redriff-vs-reigate', spec: spec2, alias: {}, calls: ['call1', 'call2'],
+    manifest: [{ identity: true, performance: true, parentView: true, financial: true }, { identity: true, performance: true, parentView: true, financial: true }],
+    a1: [/Redriff Primary/, /Reigate School/, /137648/, /145217/] },
+  { name: 'b3-se16-area', spec: spec3, alias: {}, calls: ['call2'], manifest: [], a1: null },
+  { name: 'b4-southwark-backup', spec: null, alias: {}, calls: ['call2'], manifest: [], a1: null },
+];
+
+describe.each(MATRIX)('$name', (m) => {
+  let r;
+  beforeAll(async () => { r = await run(m.name); }, SLOW);
+
+  test('completes with the header from model call 1 (single-call branches: from the one call)', () => {
+    expect(r.statusCode).toBe(200);
+    expect(r.body.status).toBe('completed');
+    expect(r.body).toMatchObject({ title: 'Scripted title', summary: 'Scripted summary.' });
+    expect(r.body.scorecard).toHaveLength(2);
+    expect(r.body.scorecard[0]).toMatchObject({ dimension: 'Inspection', rating: 'strong' });
+  });
+
+  test(`makes the model calls in order: ${m.calls.join(' → ')}`, () => {
+    expect(r.modelCalls).toEqual(m.calls);
+  });
+
+  test('calls no government URL that the cassette lacks (no new, untested dependency)', () => {
+    expect(r.unmatched).toEqual([]);
+  });
+
+  if (m.manifest.length) {
+    test('govuk_manifest shows which sources returned data (the log that exposed the Part A outage)', () => {
+      expect(r.manifests).toHaveLength(m.manifest.length);
+      m.manifest.forEach((want, i) => expect(r.manifests[i]).toMatchObject(want));
+    });
+  }
+
+  if (m.a1) {
+    test('A1 identity table carries the resolved school(s)', () => {
+      const a1 = get(r.body, /^A1\./);
+      for (const re of m.a1) expect(a1.body).toMatch(re);
+    });
+  }
+
+  if (m.a3Has) {
+    test('A3 shows the right key stage(s), and only those', () => {
+      const a3 = get(r.body, /^A3\. Academic/);
+      for (const t of m.a3Has) expect(a3.body).toContain(t);
+      for (const t of m.a3Not) expect(a3.body).not.toContain(t);
+    });
+  }
+
+  if (m.spec) {
+    test('the merged page follows the wiremock spec: known sections, in spec order', () => {
+      const numbered = r.body.sections.filter(s => !UNNUMBERED.has(s.heading));
+      const alias = m.name.startsWith('b2-') ? (id) => (/^A3\.\d+$/.test(id) ? 'A3.1' : undefined) : m.alias;
+      expect(clean(checkAgainstSpec(numbered, m.spec, { alias }))).toEqual({ unknown: [], wrongOwner: [], outOfOrder: [] });
+      expect(r.body.sections.filter(s => !headingId(s.heading) && !UNNUMBERED.has(s.heading)).map(s => s.heading)).toEqual([]);
+    });
+  }
+});
+
+describe('Part dividers (rendered by the front end from _partLabel)', () => {
+  test.each(['b1-redriff-primary', 'b2-caterham-vs-ucs'])('%s: one divider each for Parts A, B and C, on A1, B1 and C1', async (name) => {
+    const { body } = await run(name);
+    const labelled = body.sections.filter(s => s._partLabel);
+    expect(labelled.map(s => s._partLabel)).toEqual(['Part A — Official Record', 'Part B — Independent Research', 'Part C — Verdict & Synthesis']);
+    expect(labelled.map(s => s.heading.slice(0, 2))).toEqual(['A1', 'B1', 'C1']);
+  });
+
+  // KNOWN DEFECT (TECH_DEBT TD-029): the Branch 3 handler labels the AI's A1 "Part A — Official Record" and then
+  // labels the server-rendered A2 the same, so the divider is drawn twice in a row. Remove `.failing` when fixed.
+  test.failing('Branch 3 draws the Part A divider once', async () => {
+    const { body } = await run('b3-se16-area');
+    expect(body.sections.filter(s => s._partLabel === 'Part A — Official Record')).toHaveLength(1);
+  });
+});
+
+describe('Branch 2 phase dividers survive the whole pipeline', () => {
+  test('Caterham vs UCS: Secondary (KS4) then Sixth form (KS5), once each', async () => {
+    const { body } = await run('b2-caterham-vs-ucs');
+    expect(body.sections.filter(s => s._phaseLabel).map(s => s._phaseLabel)).toEqual(['Secondary — Key Stage 4 (GCSE)', 'Sixth form — Key Stage 5 (A-level)']);
+  });
+  test('Redriff vs Reigate (mixed phase): Primary, then Secondary', async () => {
+    const { body } = await run('b2-redriff-vs-reigate');
+    expect(body.sections.filter(s => s._phaseLabel).map(s => s._phaseLabel)).toEqual(['Primary — Key Stage 2', 'Secondary — Key Stage 4 (GCSE)']);
+  });
+});
+
+describe('Branch 2 writes an observation under every table (spec: "data table, then its observation")', () => {
+  test('A2, A3, A4, A7 each have an Observations section after their tables', async () => {
+    const { body } = await run('b2-caterham-vs-ucs');
+    const ids = body.sections.map(s => headingId(s.heading));
+    for (const id of ['A2.obs', 'A3.obs', 'A4.obs', 'A7.obs']) expect(ids).toContain(id);
+  });
+});

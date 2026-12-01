@@ -1,0 +1,60 @@
+/**
+ * A scripted stand-in for the OpenAI Responses API (seams 5 and 6).
+ *
+ * It is deliberately NOT smart. It returns fixed, well-formed JSON of the right shape, so acceptance tests prove
+ * our wiring (prompts assembled, calls made in the right order, output merged with the server tables, page
+ * structure) and never the quality of real writing; that is what the on-demand evals are for.
+ *
+ * Call 1 (Quick Take) is recognised by `tool_choice: 'none'`; call 2 is the one with the web_search tool; a school-name
+ * extraction call (only made when the regex finds too few names) is recognised by its instructions.
+ */
+
+const ok = (obj) => new Response(JSON.stringify({ output_text: JSON.stringify(obj), output: [], usage: { input_tokens: 100, output_tokens: 50 } }), { status: 200, headers: { 'content-type': 'application/json' } });
+const err = (status, text = 'error') => new Response(JSON.stringify({ error: { message: text } }), { status, headers: { 'content-type': 'application/json' } });
+
+const SCORECARD = [
+  { dimension: 'Inspection', rating: 'strong', note: 'Top inspection grade.' },
+  { dimension: 'Attainment', rating: 'good', note: 'Results above the local average.' },
+];
+
+/** Sections the AI writes, per branch, in spec order (docs/mocks/output-wiremock-branch-*.md). */
+export const AI_SECTIONS = {
+  prompt_branch_1: ['A2. Observations', 'A3. Observations', 'B1. Pupil Experience', 'B2. Admissions', 'B3. Extracurricular & Clubs', 'B4. Community Sentiment', 'B5. Destinations', 'C1. School Character', 'C2. Pros and Cons', 'C3. Next Steps', 'C4. Sources'],
+  prompt_branch_2: ['A2. Observations', 'A3. Observations', 'A4. Observations', 'A5. Observations', 'A6. Observations', 'A7. Observations', 'B1. Pupil Experience', 'B2. Admissions', 'B3. Extracurricular & Clubs', 'B4. What Parents Say', 'B5. Where Pupils Go Next', 'C1. Head-to-Head Verdict', 'C2. Which Child Thrives Where', 'C3. Tradeoffs', 'C4. Best Next Move', 'C5. Sources'],
+  prompt_branch_3: ['A1. Direct Answer', 'A3. Quick Comparison Grid', 'A4. Area Strengths & Weaknesses', 'C1. Area Scorecard', 'C2. Tradeoffs & Risks', 'C3. Best Next Moves', 'C4. Sources'],
+  prompt_branch_4: ['1. Strategy', '2. Backup Routes', '3. Deadlines', 'Sources'],
+};
+
+const sectionsFor = (branch) => (AI_SECTIONS[branch] ?? AI_SECTIONS.prompt_branch_4).map(heading => ({ heading, body: `- Scripted text for ${heading}.`, flag: 'none' }));
+
+/**
+ * @param {{branch:string, quickTake?:object|'malformed'|number, analysis?:object|'malformed'|number}} script
+ *   quickTake / analysis: an object overrides the default JSON; 'malformed' returns text that is not JSON;
+ *   a number returns that HTTP status (e.g. 429, 500).
+ * @returns {(payload:object)=>Response} for installHttp({ model })
+ */
+export function fakeModel({ branch, names, quickTake, analysis } = {}) {
+  const calls = [];
+  const respond = (override, dflt) => {
+    if (typeof override === 'number') return err(override);
+    if (override === 'malformed') return new Response(JSON.stringify({ output_text: 'this is { not json', output: [] }), { status: 200 });
+    return ok(override ?? dflt);
+  };
+  const fn = (payload) => {
+    // govuk.js asks the model for school names only when the regex finds too few ("Extract ... school name(s) ...")
+    if (typeof payload?.instructions === 'string' && /^Extract (all )?school name/i.test(payload.instructions)) {
+      calls.push('names');
+      return ok(names ?? []);
+    }
+    const isQuickTake = payload?.tool_choice === 'none';
+    calls.push(isQuickTake ? 'call1' : 'call2');
+    if (isQuickTake) return respond(quickTake, { title: 'Scripted title', summary: 'Scripted summary.', scorecard: SCORECARD });
+    // Branches 3 and 4 make a single call that returns everything
+    const single = branch === 'prompt_branch_3' || branch === 'prompt_branch_4';
+    return respond(analysis, single
+      ? { title: 'Scripted title', summary: 'Scripted summary.', scorecard: SCORECARD, sections: sectionsFor(branch) }
+      : { sections: sectionsFor(branch) });
+  };
+  fn.calls = calls;
+  return fn;
+}

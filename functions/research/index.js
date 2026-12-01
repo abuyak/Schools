@@ -665,8 +665,12 @@ export function interleaveVerdicts(partASections, call2Sections) {
       result.splice(insertAfterIdx + 1, 0, verdict);
       offset++;
     } else {
-      // No matching data section found — append before B sections
-      result.push(verdict);
+      // No matching data section (e.g. A5 absence / A6 finance for independent schools, which publish neither).
+      // Keep the observation in numeric position, before the first section with a higher A-number. It used to be
+      // appended after the last Part A section, so "A5. Observations" and "A6. Observations" dangled after A7.
+      const n = parseInt(prefix.slice(1), 10);
+      const at = result.findIndex(sec => { const m = sec.heading?.match(/^A(\d+)/i); return m && parseInt(m[1], 10) > n; });
+      if (at >= 0) result.splice(at, 0, verdict); else result.push(verdict);
     }
   }
 

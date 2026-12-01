@@ -1076,3 +1076,28 @@ describe('full pipeline — section delimiters (Part A/B/C)', () => {
     ]);
   });
 });
+
+// ── interleaveVerdicts: observations whose table does not exist ─────────────────────────────────────────────
+// Regression (seen in production, Caterham vs UCS): independent schools have no A5 absence or A6 finance table, but the
+// AI still writes "A5. Observations" / "A6. Observations". They were appended after the last Part A section, so the page
+// read A7 table, A7 observations, A5 observations, A6 observations.
+describe('interleaveVerdicts keeps observations without a table in numeric position', () => {
+  const H = (...hs) => hs.map(heading => ({ heading, body: '' }));
+  const heads = (xs) => xs.map(x => x.heading);
+
+  test('A5 and A6 observations sit before the A7 table when there are no A5/A6 tables', () => {
+    const partA = H('A1. School Identity', 'A2. Inspection Outcomes', 'A3.1. Attainment 8', 'A4. Intake & Cohort', 'A7. Area Context');
+    const ai = H('A2. Observations', 'A3. Observations', 'A4. Observations', 'A5. Observations', 'A6. Observations', 'A7. Observations', 'B1. Pupil Experience');
+    expect(heads(interleaveVerdicts(partA, ai))).toEqual([
+      'A1. School Identity', 'A2. Inspection Outcomes', 'A2. Observations', 'A3.1. Attainment 8', 'A3. Observations',
+      'A4. Intake & Cohort', 'A4. Observations', 'A5. Observations', 'A6. Observations', 'A7. Area Context', 'A7. Observations',
+      'B1. Pupil Experience',
+    ]);
+  });
+
+  test('an observation with a table still goes straight after it; orphans after the last table are appended', () => {
+    const partA = H('A1. School Identity', 'A5. Absence & Engagement');
+    const ai = H('A5. Observations', 'A8. Observations');
+    expect(heads(interleaveVerdicts(partA, ai))).toEqual(['A1. School Identity', 'A5. Absence & Engagement', 'A5. Observations', 'A8. Observations']);
+  });
+});
