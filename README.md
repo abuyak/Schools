@@ -86,10 +86,11 @@ Run from `functions/research`:
 
 ```bash
 npm ci
-npm test                  # offline: unit + component + acceptance (520 tests, ~44 s). This is what CI runs.
+npm test                  # offline: unit + component + acceptance (527 tests, ~45 s). This is what CI runs.
 npm run test:unit         # one layer
 npm run test:component
 npm run test:acceptance
+npm run test:browser      # the real front end in Chromium, fed the backend's real output (needs `npx playwright install chromium`)
 npm run test:contract     # LIVE: checks every government source is up and still parses (needs network)
 npm run record-cassettes  # re-record the acceptance scenarios' government traffic
 OPENAI_API_KEY=... npm run eval -- b1-redriff-primary   # on demand: the real model on frozen data
@@ -100,6 +101,7 @@ OPENAI_API_KEY=... npm run eval -- b1-redriff-primary   # on demand: the real mo
 | Unit | `__tests__/unit/` | pure functions: name resolution, the response pipeline, the grounding checker |
 | Component | `__tests__/component/` | one component on recorded data or mocks: handler, table renderers, wiremock compliance, Parent View, GIAS, EES adapter, analytics-to-dashboard contract |
 | Acceptance | `__tests__/acceptance/` | a whole request per branch and school type: real handler + `govuk.js`, recorded government HTTP, scripted model |
+| Browser | `__tests__/browser/` | the real `web/` page in Chromium; the Lambda is replaced by the backend's real (recorded) output, so it also checks that the page draws what the backend actually produces: dividers, tables, scorecard, errors, collapse, feedback, hostile text, a 375 px phone |
 | Contract | `__tests__/contract/` | live: every upstream endpoint available and returning data for a known school |
 | Live | `__tests__/live/` | paid or infrastructure-dependent: `sam local`, the deployed Lambda |
 

@@ -144,6 +144,20 @@ inferred from behaviour. **Add a row for every deploy.**
 
 ## Change Log
 
+### 2026-12-01 — browser test layer (seam 8); two defects it found
+
+- New `__tests__/browser/` (31 tests, `npm run test:browser`): Playwright + Chromium load the real `web/` page; the Lambda
+  URL is intercepted and answered with the backend's real output from the acceptance harness (Branches 1–3, a partial
+  report, the 429 reply) plus synthetic replies (504, offline, non-JSON, hostile text, empty). Covers Part and phase
+  dividers, tables, scorecard, status messages, collapse/expand, thumbs and feedback analytics events, XSS/`javascript:`
+  links, `utm_source` stripping, and a 375 px phone (no sideways scroll). Page is loaded under a non-local hostname so it
+  takes the production analytics path. New CI job `test-browser`, and deploy now waits for it.
+- Defects found and fixed: (1) Branch 1 **A4 Intake & Cohort drew a header-only table** when no pupil metrics were
+  retrieved (`govuk.js`; now omitted, with a "no data" line if nothing at all); (2) a stray **"Collapse all" button on
+  error and empty answers**: `display:flex` beat the `hidden` attribute (`web/styles.css`).
+- New acceptance guard in every scenario: no table is a bare header (fails 3 scenarios without the A4 fix).
+- Offline `npm test` is now 527 tests. Commit hashes: see the PR.
+
 ### 2026-12-01 — test suite rebuilt as a pyramid (PR #62); eight defects found and four fixed
 
 Driven by `docs/architecture.html` (the nine seams). Layout: `__tests__/unit` (pure functions), `component` (one

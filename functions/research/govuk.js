@@ -5397,21 +5397,20 @@ export function renderPartA(school, flags = {}) {
     const senK = v('PSENELK');
     const senE = v('PSENELSE');
 
-    const lines = [
-      '| Metric | School | National avg |',
-      '|---|---:|---:|',
-    ];
-    if (nor)  lines.push(`| Pupils on roll | ${nor} | ~280 primary / ~1,000 secondary |`);
-    if (fsm)  lines.push(`| Free School Meals (FSM) eligible — last 6 years | ${fsm} | ~25% primary / ~20% secondary |`);
-    if (eal)  lines.push(`| English as Additional Language (EAL) pupils | ${eal} | — |`);
-    if (senK) lines.push(`| Special Educational Needs (SEN) support | ${senK} | ~13% |`);
-    if (senE) lines.push(`| Education, Health and Care (EHC) plans | ${senE} | ~4.5% |`);
+    // Metric rows first; the header is added only if there is at least one row (an empty table is just a header).
+    const rows = [];
+    if (nor)  rows.push(`| Pupils on roll | ${nor} | ~280 primary / ~1,000 secondary |`);
+    if (fsm)  rows.push(`| Free School Meals (FSM) eligible — last 6 years | ${fsm} | ~25% primary / ~20% secondary |`);
+    if (eal)  rows.push(`| English as Additional Language (EAL) pupils | ${eal} | — |`);
+    if (senK) rows.push(`| Special Educational Needs (SEN) support | ${senK} | ~13% |`);
+    if (senE) rows.push(`| Education, Health and Care (EHC) plans | ${senE} | ~4.5% |`);
+    const lines = rows.length ? ['| Metric | School | National avg |', '|---|---:|---:|', ...rows] : [];
 
     if (schoolEthnicity) {
       const eth = schoolEthnicity;
       const totalPct = (eth.w || 0) + (eth.m || 0) + (eth.a || 0) + (eth.b || 0) + (eth.c || 0) + (eth.o || 0) + (eth.ns || 0);
       if (totalPct > 0) {
-        lines.push('');
+        if (lines.length) lines.push('');
         lines.push('| Ethnic group | % of pupils |');
         lines.push('|---|---:|');
         if (eth.w  != null) lines.push(`| White | ${eth.w}% |`);
@@ -5424,6 +5423,7 @@ export function renderPartA(school, flags = {}) {
       }
     }
 
+    if (!lines.length) lines.push('_No intake or cohort data was retrieved for this school._');
     sections.push({ heading: pa('A4'), body: lines.join('\n'), flag: flags[paFlag('A4')] ?? 'none' });
   }
 

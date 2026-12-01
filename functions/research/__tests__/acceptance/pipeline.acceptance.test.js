@@ -67,6 +67,18 @@ describe.each(MATRIX)('$name', (m) => {
     expect(r.unmatched).toEqual([]);
   });
 
+  test('no table is a bare header: every table has at least one data row', () => {
+    const bare = [];
+    for (const sec of r.body.sections) {
+      const lines = (sec.body ?? '').split('\n').map(l => l.trim());
+      lines.forEach((l, i) => {
+        const isHeader = /^\|.+\|$/.test(l) && /^\|[\s|:-]+\|$/.test(lines[i + 1] ?? '') && !/^\|[\s|:-]+\|$/.test(l);
+        if (isHeader && !/^\|.+\|$/.test(lines[i + 2] ?? '') ) bare.push(`${sec.heading}: ${l}`);
+      });
+    }
+    expect(bare).toEqual([]);
+  });
+
   if (m.manifest.length) {
     test('govuk_manifest shows which sources returned data (the log that exposed the Part A outage)', () => {
       expect(r.manifests).toHaveLength(m.manifest.length);

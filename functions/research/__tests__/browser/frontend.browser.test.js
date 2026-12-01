@@ -1,0 +1,361 @@
+/**
+ * BROWSER — the real front end (web/index.html + app.js + styles.css) in a real browser (Chromium), seam 8 in
+ * docs/architecture.html: "response to browser".
+ *
+ * The page is real. The Lambda is replaced by the test, and what it answers is, wherever possible, the REAL output of
+ * the whole backend pipeline (the acceptance harness: real handler + real govuk.js on recorded government pages +
+ * scripted model). So this also proves the contract between the two halves: the JSON the backend really produces is
+ * something the page really draws.
+ *
+ * Run:  npm run test:browser          (needs Chromium: `npx playwright install chromium`, or CHROMIUM_PATH=/path/to/chrome)
+ * Not part of `npm test` (which stays browser-free and offline); CI runs it as its own job, and deploy waits for it.
+ */
+import { runScenario } from '../support/run-scenario.js';
+import { startStaticServer, launch, openSite, ask } from '../support/site.js';
+
+const SLOW = 120_000;
+const Q = { b1: 'Is Redriff Primary School actually good?', b2: 'Caterham School vs University College School' };
+
+let server, browser;
+const real = {};   // name -> the backend's real JSON response
+
+beforeAll(async () => {
+  // Sequential on purpose: each scenario swaps the global fetch while it runs.
+  for (const name of ['b1-redriff-primary', 'b2-caterham-vs-ucs', 'b3-se16-area']) real[name] = (await runScenario(name)).body;
+  real['b1-partial'] = (await runScenario('b1-redriff-primary', { model: { analysis: 500 } })).body;
+  real['b1-rate-limited'] = (await runScenario('b1-redriff-primary', { model: { quickTake: 429 } })).body;
+  server = await startStaticServer();
+  browser = await launch();
+}, SLOW);
+
+afterAll(async () => { await browser?.close(); await server?.close(); });
+
+/** Opens the site, asks, and waits for the answer card. */
+async function answered({ branch, name, status = 200, viewport }) {
+  const site = await openSite({ browser, port: server.port, viewport, respond: () => ({ status, body: real[name] }) });
+  await ask(site.page, { branch, question: branch === 'prompt_branch_2' ? Q.b2 : Q.b1 });
+  await site.page.waitForSelector('#result-card:not([hidden])');
+  return site;
+}
+
+const headings = (page) => page.$$eval('#answer-sections .answer-section h4', hs => hs.map(h => h.textContent));
+/** Number of markdown tables in the backend's sections (a table = a run of lines starting with "|"). */
+const tablesIn = (sections) => sections.reduce((n, s) => n + (s.body ?? '').split('\n').filter((l, i, a) => /^\s*\|/.test(l) && !(i && /^\s*\|/.test(a[i - 1]))).length, 0);
+
+describe('Branch 1 — the backend\'s real response, drawn', () => {
+  let site;
+  beforeAll(async () => { site = await answered({ branch: 'prompt_branch_1', name: 'b1-redriff-primary' }); }, SLOW);
+  afterAll(() => site?.close());
+
+  test('sends the chosen branch and the question typed', () => {
+    expect(site.requests).toEqual([{ branch: 'prompt_branch_1', question: Q.b1 }]);
+  });
+
+  test('shows the header: title, summary, and the traffic-light scorecard with its rating colours', async () => {
+    expect(await site.page.textContent('#result-title')).toBe('Scripted title');
+    expect(await site.page.textContent('#result-summary')).toBe('Scripted summary.');
+    const rows = await site.page.$$eval('#scorecard .scorecard-row', rs => rs.map(r => ({
+      dim: r.querySelector('.scorecard-dimension').textContent,
+      badge: r.querySelector('.scorecard-badge').className,
+      text: r.querySelector('.scorecard-badge').textContent,
+    })));
+    expect(rows).toHaveLength(real['b1-redriff-primary'].scorecard.length);
+    expect(rows[0]).toMatchObject({ dim: 'Inspection', text: 'Strong' });
+    expect(rows[0].badge).toContain('rating-strong');
+    expect(await site.page.isVisible('#scorecard')).toBe(true);
+  });
+
+  test('draws every section the backend sent, in the same order', async () => {
+    expect(await headings(site.page)).toEqual(real['b1-redriff-primary'].sections.map(s => s.heading));
+  });
+
+  test('draws Part A, B and C dividers, each directly above A1, B1, C1', async () => {
+    const dividers = await site.page.$$eval('#answer-sections .part-divider', ds => ds.map(d => ({
+      label: d.textContent, next: d.nextElementSibling?.querySelector('h4')?.textContent.slice(0, 2),
+    })));
+    expect(dividers).toEqual([
+      { label: 'Part A — Official Record', next: 'A1' },
+      { label: 'Part B — Independent Research', next: 'B1' },
+      { label: 'Part C — Verdict & Synthesis', next: 'C1' },
+    ]);
+  });
+
+  test('turns every markdown table into a real <table> and leaves no raw pipes or separators on screen', async () => {
+    const want = tablesIn(real['b1-redriff-primary'].sections);
+    expect(want).toBeGreaterThanOrEqual(5);
+    expect(await site.page.$$eval('#answer-sections table.md-table', t => t.length)).toBe(want);   // none dropped, none invented
+    const text = await site.page.innerText('#answer-sections');
+    expect(text).not.toMatch(/\|\s*-{3,}/);                       // "| --- |" separator rows
+    expect(await site.page.$$eval('#answer-sections table.md-table', ts => ts.every(t => t.querySelectorAll('thead th').length > 0 && t.querySelectorAll('tbody tr').length > 0))).toBe(true);
+  });
+
+  test('shows no leaked JavaScript values (undefined, NaN, [object …]) anywhere in the answer', async () => {
+    const text = await site.page.innerText('#result-card');
+    expect(text).not.toMatch(/\bundefined\b|\bNaN\b|\[object |\bnull\b/);
+  });
+
+  test('says "Answer ready." and leaves the submit button usable', async () => {
+    expect(await site.page.textContent('#form-status')).toBe('Answer ready.');
+    expect(await site.page.isDisabled('#submit-button')).toBe(false);
+  });
+
+  test('the paywall panel is not shown (it is switched off until the paywall is built)', async () => {
+    expect(await site.page.isVisible('#premium-panel')).toBe(false);
+  });
+
+  test('reports the funnel to analytics: branch_selected → question_submitted → result_rendered', async () => {
+    const names = site.analytics.map(e => e.event);
+    expect(names).toEqual(expect.arrayContaining(['branch_selected', 'question_submitted', 'result_rendered']));
+    expect(names.indexOf('question_submitted')).toBeLessThan(names.indexOf('result_rendered'));
+    const rendered = site.analytics.find(e => e.event === 'result_rendered');
+    expect(rendered).toMatchObject({ branch: 'prompt_branch_1' });
+    expect(typeof rendered.ms).toBe('number');
+  });
+
+  test('no uncaught JavaScript errors', () => { expect(site.pageErrors).toEqual([]); });
+});
+
+describe('Branch 2 — comparison: the KS2/KS4/KS5 dividers the wiremock asked for', () => {
+  let site;
+  beforeAll(async () => { site = await answered({ branch: 'prompt_branch_2', name: 'b2-caterham-vs-ucs' }); }, SLOW);
+  afterAll(() => site?.close());
+
+  test('draws "Secondary — Key Stage 4" then "Sixth form — Key Stage 5", each directly above its first table', async () => {
+    const dividers = await site.page.$$eval('#answer-sections .phase-divider', ds => ds.map(d => ({
+      label: d.textContent, next: d.nextElementSibling?.querySelector('h4')?.textContent,
+    })));
+    expect(dividers.map(d => d.label)).toEqual(['Secondary — Key Stage 4 (GCSE)', 'Sixth form — Key Stage 5 (A-level)']);
+    expect(dividers[0].next).toMatch(/^A3\./);
+    expect(dividers[1].next).toMatch(/^A3\./);
+  });
+
+  test('the dividers sit between the KS4 and KS5 tables, in page order (not bunched at the start or end)', async () => {
+    const order = await site.page.$$eval('#answer-sections > *', els => els.map(e => (e.classList.contains('phase-divider') ? 'PHASE' : e.classList.contains('part-divider') ? 'PART' : 'sec')));
+    const phases = order.map((k, i) => (k === 'PHASE' ? i : -1)).filter(i => i >= 0);
+    expect(phases[1] - phases[0]).toBeGreaterThan(1);              // at least one section between the two
+    expect(order.length - phases[1]).toBeGreaterThan(1);           // and at least one after the second
+  });
+
+  test('every section still draws (KS5 included), and the three Parts are labelled once each', async () => {
+    expect(await headings(site.page)).toEqual(real['b2-caterham-vs-ucs'].sections.map(s => s.heading));
+    expect(await site.page.$$eval('#answer-sections .part-divider', d => d.length)).toBe(3);
+  });
+});
+
+describe('Branch 3 — area report', () => {
+  test('draws every section the backend sent', async () => {
+    const site = await answered({ branch: 'prompt_branch_3', name: 'b3-se16-area' });
+    try {
+      expect(await headings(site.page)).toEqual(real['b3-se16-area'].sections.map(s => s.heading));
+      expect(site.pageErrors).toEqual([]);
+    } finally { await site.close(); }
+  }, SLOW);
+});
+
+describe('when the backend degrades, the page says so and keeps what it has', () => {
+  test('a PARTIAL report (call 2 failed) still draws the header and the Part A tables', async () => {
+    const site = await answered({ branch: 'prompt_branch_1', name: 'b1-partial' });
+    try {
+      expect(real['b1-partial'].status).toBe('partial');
+      expect(await site.page.textContent('#result-title')).toBe('Scripted title');
+      expect(await site.page.$$eval('#answer-sections table.md-table', t => t.length)).toBeGreaterThanOrEqual(5);
+      expect(site.pageErrors).toEqual([]);
+    } finally { await site.close(); }
+  }, SLOW);
+
+  test('a rate-limit response (HTTP 429, the backend\'s real body) shows its message and the retry advice', async () => {
+    const site = await answered({ branch: 'prompt_branch_1', name: 'b1-rate-limited', status: 429 });
+    try {
+      expect(await site.page.textContent('#result-title')).toBe('Research provider error');
+      expect(await site.page.textContent('#result-summary')).toMatch(/rate-limiting/i);
+      expect(await site.page.textContent('#form-status')).toMatch(/rate-limiting.*retry/i);
+      expect(await site.page.isDisabled('#submit-button')).toBe(false);          // the user can try again
+      expect(await headings(site.page)).toEqual(['What happened']);               // the backend's explanation section
+    } finally { await site.close(); }
+  }, SLOW);
+
+  test('a gateway timeout (HTTP 504) tells the user to narrow the question', async () => {
+    const site = await openSite({ browser, port: server.port, respond: () => ({ status: 504, body: { status: 'timeout', title: 'Timed out', summary: 'Too slow.' } }) });
+    try {
+      await ask(site.page, { branch: 'prompt_branch_1', question: Q.b1 });
+      await site.page.waitForSelector('#result-card:not([hidden])');
+      expect(await site.page.textContent('#form-status')).toMatch(/timed out.*narrower question/i);
+    } finally { await site.close(); }
+  }, SLOW);
+
+  test('an unreachable backend shows "Connection problem" and re-enables the button', async () => {
+    const site = await openSite({ browser, port: server.port, respond: () => ({ abort: true }) });
+    try {
+      await ask(site.page, { branch: 'prompt_branch_1', question: Q.b1 });
+      await site.page.waitForSelector('#result-card:not([hidden])');
+      expect(await site.page.textContent('#result-title')).toBe('Connection problem');
+      expect(await site.page.textContent('#form-status')).toMatch(/unavailable/i);
+      expect(await site.page.isDisabled('#submit-button')).toBe(false);
+    } finally { await site.close(); }
+  }, SLOW);
+
+  test('a reply that is not JSON at all does not leave the page stuck', async () => {
+    const site = await openSite({ browser, port: server.port, respond: () => ({ status: 502, body: '<html>Bad gateway</html>' }) });
+    try {
+      await ask(site.page, { branch: 'prompt_branch_1', question: Q.b1 });
+      await site.page.waitForSelector('#result-card:not([hidden])');
+      expect(await site.page.isDisabled('#submit-button')).toBe(false);
+    } finally { await site.close(); }
+  }, SLOW);
+});
+
+describe('the form', () => {
+  test('an empty question is not sent; the user is told why and focus goes to the box', async () => {
+    const site = await openSite({ browser, port: server.port, respond: () => ({ body: real['b1-redriff-primary'] }) });
+    try {
+      await site.page.click('#submit-button');
+      expect(await site.page.textContent('#form-status')).toMatch(/add a question/i);
+      expect(await site.page.evaluate(() => document.activeElement.id)).toBe('question');
+      expect(site.requests).toEqual([]);
+    } finally { await site.close(); }
+  }, SLOW);
+
+  test('choosing a branch marks only that card selected, and the request carries that branch', async () => {
+    const site = await openSite({ browser, port: server.port, respond: () => ({ body: real['b1-redriff-primary'] }) });
+    try {
+      expect(await site.page.getAttribute('[data-branch="prompt_branch_1"]', 'aria-pressed')).toBe('true');
+      await site.page.click('[data-branch="prompt_branch_4"]');
+      const pressed = await site.page.$$eval('[data-branch]', cs => cs.filter(c => c.getAttribute('aria-pressed') === 'true').map(c => c.dataset.branch));
+      expect(pressed).toEqual(['prompt_branch_4']);
+      await site.page.fill('#question', 'Plan B for Southwark');
+      await site.page.click('#submit-button');
+      await site.page.waitForSelector('#result-card:not([hidden])');
+      expect(site.requests[0]).toMatchObject({ branch: 'prompt_branch_4' });
+    } finally { await site.close(); }
+  }, SLOW);
+
+  test('while waiting: the button is disabled and the status says it is researching; then it recovers', async () => {
+    const site = await openSite({ browser, port: server.port, respond: () => ({ body: real['b1-redriff-primary'], delayMs: 800 }) });
+    try {
+      await ask(site.page, { branch: 'prompt_branch_1', question: Q.b1 });
+      expect(await site.page.isDisabled('#submit-button')).toBe(true);
+      expect(await site.page.textContent('#form-status')).toMatch(/researching/i);
+      await site.page.waitForSelector('#result-card:not([hidden])');
+      expect(await site.page.isDisabled('#submit-button')).toBe(false);
+    } finally { await site.close(); }
+  }, SLOW);
+
+  test('asking a second question REPLACES the first answer (no duplicated sections or dividers)', async () => {
+    const site = await openSite({ browser, port: server.port, respond: (p) => ({ body: real[p.branch === 'prompt_branch_2' ? 'b2-caterham-vs-ucs' : 'b1-redriff-primary'] }) });
+    try {
+      await ask(site.page, { branch: 'prompt_branch_1', question: Q.b1 });
+      await site.page.waitForSelector('#result-card:not([hidden])');
+      await ask(site.page, { branch: 'prompt_branch_2', question: Q.b2 });
+      await site.page.waitForFunction(() => document.querySelectorAll('#answer-sections .phase-divider').length === 2);
+      expect(await headings(site.page)).toEqual(real['b2-caterham-vs-ucs'].sections.map(s => s.heading));
+      expect(await site.page.$$eval('#answer-sections .part-divider', d => d.length)).toBe(3);
+    } finally { await site.close(); }
+  }, SLOW);
+});
+
+describe('reading a long report', () => {
+  let site;
+  beforeAll(async () => { site = await answered({ branch: 'prompt_branch_1', name: 'b1-redriff-primary' }); }, SLOW);
+  afterAll(() => site?.close());
+
+  test('"Collapse all" hides every section body and flips to "Expand all", and back', async () => {
+    expect(await site.page.textContent('#toggle-all-btn')).toBe('Collapse all');
+    await site.page.click('#toggle-all-btn');
+    expect(await site.page.$$eval('.answer-section', a => a.every(x => x.classList.contains('collapsed')))).toBe(true);
+    expect(await site.page.isVisible('.answer-section:first-of-type .answer-section-body')).toBe(false);
+    expect(await site.page.textContent('#toggle-all-btn')).toBe('Expand all');
+    await site.page.click('#toggle-all-btn');
+    expect(await site.page.$$eval('.answer-section.collapsed', a => a.length)).toBe(0);
+    expect(await site.page.isVisible('.answer-section .answer-section-body >> nth=0')).toBe(true);
+  });
+
+  test('clicking one heading toggles just that section, and the all-button follows', async () => {
+    await site.page.click('.answer-section >> nth=1 >> h4');
+    expect(await site.page.$$eval('.answer-section.collapsed', a => a.length)).toBe(1);
+    expect(await site.page.textContent('#toggle-all-btn')).toBe('Expand all');    // anything collapsed → offer to expand
+    await site.page.click('.answer-section >> nth=1 >> h4');
+    expect(await site.page.$$eval('.answer-section.collapsed', a => a.length)).toBe(0);
+    expect(await site.page.textContent('#toggle-all-btn')).toBe('Collapse all');  // all open again
+  });
+
+  test('section thumbs send ONE event naming the section and the rating, then thank the reader', async () => {
+    const heading = await site.page.textContent('.answer-section >> nth=2 >> h4');
+    await site.page.click('.answer-section >> nth=2 >> .sfm-up');
+    await site.page.click('.answer-section >> nth=2 >> .sfm-down', { force: true }).catch(() => {});   // a second vote is ignored
+    await site.page.waitForSelector('.answer-section >> nth=2 >> .sfm-thanks:not([hidden])');
+    const votes = site.analytics.filter(e => e.event === 'section_feedback');
+    expect(votes).toEqual([{ event: 'section_feedback', branch: 'prompt_branch_1', section: heading, rating: 'up' }]);
+  });
+
+  test('the bottom feedback form sends the text and thanks the reader', async () => {
+    await site.page.fill('#feedback-text', 'A5 looks wrong');
+    await site.page.fill('#feedback-email', 'parent@example.com');
+    await site.page.click('#feedback-submit');
+    expect(await site.page.isVisible('#feedback-thanks')).toBe(true);
+    expect(site.analytics.find(e => e.event === 'feedback_submit')).toMatchObject({ branch: 'prompt_branch_1', text: 'A5 looks wrong', email: 'parent@example.com' });
+  });
+});
+
+describe('hostile or malformed model text cannot run code or break the page', () => {
+  const evil = {
+    status: 'completed',
+    title: '<img src=x onerror="window.__pwned=1"> Title',
+    summary: '<script>window.__pwned=1</script> Summary [a](javascript:window.__pwned=1) [ok](https://www.gov.uk/x?utm_source=chatgpt.com&a=1)',
+    scorecard: [{ dimension: '<b>Dim</b>', rating: 'weird" onmouseover="window.__pwned=1', note: '[n](javascript:alert(1))' }],
+    sections: [{ heading: '<svg onload="window.__pwned=1">H</svg>', flag: 'none',
+      body: '<img src=x onerror="window.__pwned=1">\n\n| h1 | h2 |\n| --- | --- |\n| <b>x</b> | [bad](javascript:window.__pwned=1) |\n\n- **bold** and [cited](https://example.com/a?utm_source=openai) text\n[orphan]\nhttps://example.org/path.' }],
+  };
+
+  test('markup is shown as text, javascript: links are not links, cited links are safe and clean', async () => {
+    const site = await openSite({ browser, port: server.port, respond: () => ({ body: evil }) });
+    try {
+      let dialogs = 0; site.page.on('dialog', d => { dialogs++; d.dismiss(); });
+      await ask(site.page, { branch: 'prompt_branch_1', question: Q.b1 });
+      await site.page.waitForSelector('#result-card:not([hidden])');
+      expect(await site.page.evaluate(() => window.__pwned)).toBeUndefined();
+      expect(dialogs).toBe(0);
+      expect(await site.page.$$eval('#result-card img, #result-card script, #result-card svg, #result-card b', e => e.length)).toBe(0);
+      expect(await site.page.$$eval('#result-card a[href^="javascript"]', e => e.length)).toBe(0);
+      expect(await site.page.textContent('#result-title')).toContain('<img src=x');       // shown literally
+      const links = await site.page.$$eval('#result-card a', as => as.map(a => ({ href: a.href, rel: a.rel, target: a.target })));
+      expect(links).toEqual(expect.arrayContaining([
+        { href: 'https://www.gov.uk/x?a=1', rel: 'noopener noreferrer', target: '_blank' },       // utm_source stripped
+        { href: 'https://example.org/path', rel: 'noopener noreferrer', target: '_blank' },       // trailing "." not in the URL
+      ]));
+      expect(links.every(l => /^https?:/.test(l.href) && l.rel.includes('noopener'))).toBe(true);
+      expect(site.pageErrors).toEqual([]);
+    } finally { await site.close(); }
+  }, SLOW);
+
+  test('a response with no sections, no scorecard and no summary draws without error', async () => {
+    const site = await openSite({ browser, port: server.port, respond: () => ({ body: { title: 'Bare' } }) });
+    try {
+      await ask(site.page, { branch: 'prompt_branch_1', question: Q.b1 });
+      await site.page.waitForSelector('#result-card:not([hidden])');
+      expect(await site.page.textContent('#result-title')).toBe('Bare');
+      expect(await site.page.isVisible('#scorecard')).toBe(false);
+      expect(await site.page.isVisible('#sections-toolbar')).toBe(false);
+      expect(site.pageErrors).toEqual([]);
+    } finally { await site.close(); }
+  }, SLOW);
+});
+
+describe('on a phone (375 px wide) — the product is mobile-first', () => {
+  const PHONE = { width: 375, height: 812 };
+
+  test.each([
+    ['prompt_branch_1', 'b1-redriff-primary'],
+    ['prompt_branch_2', 'b2-caterham-vs-ucs'],
+  ])('%s: the page does not scroll sideways; wide tables scroll inside their own box', async (branch, name) => {
+    const site = await answered({ branch, name, viewport: PHONE });
+    try {
+      const m = await site.page.evaluate(() => ({
+        page: document.documentElement.scrollWidth, view: window.innerWidth,
+        offenders: [...document.querySelectorAll('#result-card *')].filter(e => !e.closest('.table-scroll') && e.getBoundingClientRect().right > window.innerWidth + 1)
+          .slice(0, 5).map(e => `${e.tagName}.${e.className}`),
+      }));
+      expect(m.offenders).toEqual([]);
+      expect(m.page).toBeLessThanOrEqual(m.view);
+    } finally { await site.close(); }
+  }, SLOW);
+});

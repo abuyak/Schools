@@ -307,6 +307,8 @@ input[type="email"]:focus,
   justify-content: flex-end;
   margin-bottom: 0.5rem;
 }
+/* `display:flex` above beats the [hidden] attribute, which left a stray "Collapse all" button on error and empty answers. */
+.sections-toolbar[hidden] { display: none; }
 
 .toggle-all-btn {
   font-family: "Trebuchet MS", "Segoe UI", sans-serif;
