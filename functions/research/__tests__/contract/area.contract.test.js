@@ -47,11 +47,13 @@ describe('Ofsted page, grade only', () => {
 describe('the whole table, for three real schools', () => {
   test('rows come back sorted with a walk, an inspection signal and results bands', async () => {
     const schools = findSchoolsNear(pt(REDRIFF).lat, pt(REDRIFF).lon, 0.45, 200).filter(s => [REDRIFF, BACONS].includes(s.urn));
+    const events = [];
     const { rows, walkingAvailable } = await buildAreaSchoolRows({
       origin: pt(REDRIFF), schools,
-      deps: { fetchJson: (u) => safeFetchJson(u), getOfsted: (u) => getOfstedData(u, { light: true }), national: NATIONAL_AVG, log: () => {} },
+      deps: { fetchJson: (u) => safeFetchJson(u), getOfsted: (u) => getOfstedData(u, { light: true }), national: NATIONAL_AVG, log: (e, d) => events.push([e, d]) },
     });
-    expect(walkingAvailable).toBe(true);
+    // On failure this prints WHY (HTTP status, timeout, ...): a free service from a CI runner can be slow or refuse us.
+    expect({ walkingAvailable, walking: events.find(([e]) => e === 'area_schools_walking')?.[1] }).toMatchObject({ walkingAvailable: true });
     const redriff = rows.find(r => r.urn === REDRIFF);
     expect(redriff.group).toBe('primary');
     expect(redriff.ks2?.rwm).toBeGreaterThan(30);

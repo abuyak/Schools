@@ -132,23 +132,28 @@ export function isDetour(straightMi, walkMi) {
  * failure returns null and the table falls back to (labelled) straight-line distances.
  * @returns {Promise<Map<string,{miles:number, minutes:number}>|null>}
  */
-export async function fetchWalking(origin, schools, { fetchFn = fetch, timeoutMs = 7000 } = {}) {
+export async function fetchWalking(origin, schools, { fetchFn = fetch, timeoutMs = 8000, retries = 1, outcome = {} } = {}) {
   if (!schools.length) return new Map();
   const coords = [origin, ...schools].map(p => `${p.lon},${p.lat}`).join(';');
-  try {
-    const res = await fetchFn(`${WALK_URL}/${coords}?sources=0&annotations=distance,duration`, {
-      headers: { 'User-Agent': 'SchoolScanner/1.0 (school choice research)' }, signal: AbortSignal.timeout(timeoutMs),
-    });
-    if (!res.ok) return null;
-    const d = await res.json();
-    if (d.code !== 'Ok' || !d.distances?.[0]) return null;
-    const out = new Map();
-    schools.forEach((s, i) => {
-      const m = d.distances[0][i + 1], t = d.durations?.[0]?.[i + 1];
-      if (m != null && t != null) out.set(String(s.urn), { miles: m / 1609.344, minutes: t / 60 });
-    });
-    return out;
-  } catch { return null; }
+  // A free service with no SLA: one retry for a timeout or a 5xx, and the REASON is recorded so a failure explains itself.
+  for (let attempt = 0; attempt <= retries; attempt++) {
+    try {
+      const res = await fetchFn(`${WALK_URL}/${coords}?sources=0&annotations=distance,duration`, {
+        headers: { 'User-Agent': 'SchoolScanner/1.0 (school choice research)' }, signal: AbortSignal.timeout(timeoutMs),
+      });
+      if (!res.ok) { outcome.reason = `HTTP ${res.status}`; if (res.status >= 500 || res.status === 429) continue; return null; }
+      const d = await res.json();
+      if (d.code !== 'Ok' || !d.distances?.[0]) { outcome.reason = `routing code ${d.code ?? 'none'}`; return null; }
+      const out = new Map();
+      schools.forEach((s, i) => {
+        const m = d.distances[0][i + 1], t = d.durations?.[0]?.[i + 1];
+        if (m != null && t != null) out.set(String(s.urn), { miles: m / 1609.344, minutes: t / 60 });
+      });
+      delete outcome.reason;
+      return out;
+    } catch (err) { outcome.reason = `${err?.name ?? 'Error'}: ${String(err?.message ?? err).slice(0, 80)}`; }
+  }
+  return null;
 }
 
 // ── Headline results (reuses the parity-verified EES mapping) ─────────────────────────────────────────────────────
@@ -181,8 +186,9 @@ export async function mapLimit(items, n, fn) {
  */
 export async function buildAreaSchoolRows({ origin, schools, deps }) {
   const { fetchJson, getOfsted, national, fetchFn, log = () => {} } = deps;
-  const walking = await fetchWalking(origin, schools, { fetchFn });
-  log('area_schools_walking', { requested: schools.length, ok: walking ? walking.size : 0, available: !!walking });
+  const outcome = {};
+  const walking = await fetchWalking(origin, schools, { fetchFn, outcome });
+  log('area_schools_walking', { requested: schools.length, ok: walking ? walking.size : 0, available: !!walking, ...(walking ? {} : { reason: outcome.reason }) });
 
   const rows = await mapLimit(schools, 8, async (s) => {
     const group = classifySchool(s);

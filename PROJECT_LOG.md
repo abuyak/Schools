@@ -160,6 +160,7 @@ inferred from behaviour. **Add a row for every deploy.**
   a note appears when fewer than three secondary/all-through schools are within a mile; if routing fails, straight-line distances are marked `*`.
 - The model now receives the same table, is told not to repeat or re-score it and not to run its own school search; the prompt's "School Discovery" web-search steps were replaced.
   The front end draws the band words as colour chips (Branch 3 table only; stale grades stay plain).
+- CI's live contract job failed once on this PR: the end-to-end table test saw the free walking router unavailable from the GitHub runner (the direct routing tests passed with a longer timeout, so likely latency). The service is now retried once on a timeout or 5xx, the timeout is 8 s, and the REASON is recorded (log `area_schools_walking.reason`; contract test prints it).
 - Findings: Progress 8 is not published for the 2024/25 and 2025/26 cohorts; the KS4 data set has provisional 2025/26 results the pipeline does not use (open decision, TD-031).
 - Fixed on the way: two suites that mock `govuk.js` failed to LOAD (an export missing from their mock list) and my grep hid it: check the "Test Suites:" line, not just "Tests:".
 - Tests: unit (classification, bands, inspection signal, walking, sorting), render (table, notes, model block), 8 acceptance on real recorded data, 3 failure modes

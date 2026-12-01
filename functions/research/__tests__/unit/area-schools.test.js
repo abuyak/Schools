@@ -104,6 +104,25 @@ describe('walking distance: a river, railway or tunnel makes the walk much longe
     expect(m.get('A')).toEqual({ miles: 1, minutes: 10 });
     expect(m.get('B')).toEqual({ miles: 2, minutes: 25 });
   });
+  test('a timeout or 5xx is retried once (free service, no SLA); a success on the retry is used', async () => {
+    let n = 0;
+    const fetchFn = async () => { n++; if (n === 1) throw Object.assign(new Error('timed out'), { name: 'TimeoutError' }); return { ok: true, json: async () => ({ code: 'Ok', distances: [[0, 1609.344, 1609.344]], durations: [[0, 60, 60]] }) }; };
+    const outcome = {};
+    const m = await fetchWalking(origin, schools, { fetchFn, outcome });
+    expect(n).toBe(2);
+    expect(m.get('A').miles).toBe(1);
+    expect(outcome.reason).toBeUndefined();
+  });
+  test('the reason for a failure is recorded (so the log says why, not just "unavailable")', async () => {
+    const o1 = {}; await fetchWalking(origin, schools, { fetchFn: async () => ({ ok: false, status: 403 }), outcome: o1 });
+    expect(o1.reason).toBe('HTTP 403');                                         // a block is not retried
+    const o2 = {}; let calls = 0; await fetchWalking(origin, schools, { fetchFn: async () => { calls++; return { ok: false, status: 503 }; }, outcome: o2 });
+    expect(calls).toBe(2); expect(o2.reason).toBe('HTTP 503');                  // a 5xx is retried once, then reported
+    const o3 = {}; await fetchWalking(origin, schools, { fetchFn: async () => { throw Object.assign(new Error('The operation timed out'), { name: 'TimeoutError' }); }, outcome: o3 });
+    expect(o3.reason).toMatch(/^TimeoutError/);
+    const o4 = {}; await fetchWalking(origin, schools, { fetchFn: async () => ({ ok: true, json: async () => ({ code: 'NoRoute' }) }), outcome: o4 });
+    expect(o4.reason).toBe('routing code NoRoute');
+  });
   test.each([
     ['an HTTP error', async () => ({ ok: false })],
     ['a routing error code', async () => ({ ok: true, json: async () => ({ code: 'NoRoute' }) })],
