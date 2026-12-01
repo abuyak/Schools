@@ -176,6 +176,10 @@ The first live Caterham report after the PR #59 deploy showed A1/A3 populated, b
   the handler pipeline; CI subset widened), 388 before that (adds LA replay of real responses incl. a simulated id re-issue, format regression
   tests) and 19 live contract tests (adds KS4 LA columns/values and KS2/KS5 LA plausibility). The contract
   suite previously did not cover the LA data sets — that is how the KS4 LA break was missed.
+- Contract job flake (PR #60, 2026-12-01): the GIAS detail-page check timed out once from the GitHub runner
+  (26s, `getGIASDetails` returned null); the one allowed re-run passed. The test now probes the page first with
+  retries and fails with the status / redirect / first bytes. GIAS is slow and can fail from cloud IPs; with
+  `govuk_gias_detail_fail` always-logged the same failure would now be visible in production logs.
 - **Not fixed / noticed:** the AI's A7 observations quoted "mean household income £38,600" while the table
   shows "—" (the data block had none) — a possible hallucination that a wiremock-compliance test should
   catch ("every figure in AI prose traces to the data block"). The pupil census (A4) and absence remain TD-027.

@@ -125,12 +125,38 @@ describe('End to end through govuk.js: getPerformanceData() returns usable data'
 });
 
 describe('GIAS school detail page (feeds A1: admissions policy, religious character)', () => {
-  test('Caterham detail page is reachable and parses', async () => {
+  const URL_ = 'https://www.get-information-schools.service.gov.uk/Establishments/Establishment/Details/125427';
+
+  // Probe the page itself first, with retries (GIAS is slow and occasionally 5xx). If this fails the
+  // message says WHY (status, redirect target, challenge page), which getGIASDetails() cannot: it
+  // swallows errors and just returns null.
+  async function probe(tries = 3) {
+    let last;
+    for (let i = 1; i <= tries; i++) {
+      try {
+        const res = await fetch(URL_, { headers: { 'User-Agent': UA }, redirect: 'manual', signal: AbortSignal.timeout(40_000) });
+        const body = res.status === 200 ? await res.text() : '';
+        if (res.status === 200 || (res.status >= 300 && res.status < 500)) {
+          return { status: res.status, location: res.headers.get('location'), bytes: body.length, hasName: /Caterham/i.test(body), head: body.slice(0, 160).replace(/\s+/g, ' ') };
+        }
+        last = { status: res.status };
+      } catch (e) { last = { error: String(e.message ?? e) }; }
+      await new Promise(r => setTimeout(r, 3000 * i));
+    }
+    return last;
+  }
+
+  test('Caterham detail page is reachable (and is the real page, not a redirect or challenge)', async () => {
+    const p = await probe();
+    expect(p).toMatchObject({ status: 200, hasName: true });   // on failure, jest prints status/location/head
+  }, 150_000);
+
+  test('Caterham detail page parses into admissions policy and religious character', async () => {
     const d = await getGIASDetails('125427');
     expect(d).not.toBeNull();
     expect(d.admissionsPolicy).toBeTruthy();
     expect(d.religiousCharacter).toBeTruthy();
-  }, T);
+  }, 150_000);
 });
 
 // ── Local-authority comparison data sets ─────────────────────────────────────
