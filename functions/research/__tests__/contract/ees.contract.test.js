@@ -27,7 +27,7 @@
  * proxy, use NODE_USE_ENV_PROXY=1 (Node >= 22.21).
  */
 
-import { loadEesMap, eesQueryUrl, buildNamespace, EES_BASE, KS4_LA_COLUMNS } from '../../ees-school.js';
+import { loadEesMap, eesQueryUrl, buildNamespace, EES_BASE, KS4_LA_COLUMNS, EES_EXTRA, getEesDecodedRows, resetEesLookupCache } from '../../ees-school.js';
 import { getPerformanceData, getGIASDetails, getLAPerformanceKS2, getLAPerformanceKS4, getLAPerformanceKS5 } from '../../govuk.js';
 
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36';
@@ -198,4 +198,61 @@ describe('LA comparison data (feeds the "Local Authority" columns)', () => {
     expect(num(r.avgPoints)).toBeLessThan(60);
     expect(num(r.retention)).toBeGreaterThan(50);
   }, T);
+});
+
+// ── School census and leavers' destinations (TD-030) ─────────────────────────────────────────────────────────────
+// Long-format data sets: our adapter finds each measure by NAME (indicator column, filter option label), so the
+// failure to catch is a renamed or removed label, not a changed ID. Thresholds are generous.
+describe('EES API: census and destinations data sets (TD-030)', () => {
+  const live = (url) => getJson(url).then(r => r.body);
+
+  test.each(Object.keys(EES_EXTRA))('%s data set is published', async (key) => {
+    const { status, body } = await getJson(`${EES_BASE}/data-sets/${EES_EXTRA[key].dataSetId}`);
+    expect(status).toBe(200);
+    expect(body.status).toBe('Published');
+    expect(body.latestVersion.geographicLevels).toContain('School');
+  }, T);
+
+  test('the labels our adapter looks up still exist in the metadata', async () => {
+    const want = {
+      CENSUS:    { cols: ['pupil_count', 'pupil_percent'], options: { Breakdown: ['Total', 'FSM eligible', 'First language other than English', 'Boarders'], Sex: ['Total', 'Female', 'Male'], Attendance: ['Total'] } },
+      KS4_DEST:  { cols: ['pupil_percent', 'cohort_count'], options: { 'Destination measure': ['Sustained education, employment & apprenticeships', 'Sustained education destination', 'Further education', 'Sustained apprenticeships', 'Not recorded as a sustained destination'] } },
+      DEST_1618: { cols: ['pupil_percent', 'cohort_count'], options: { 'Destination measure': ['Sustained education, employment & apprenticeships', 'UK higher education institution', 'Sustained apprenticeships', 'Sustained employment destination'] } },
+    };
+    for (const [key, w] of Object.entries(want)) {
+      const meta = await live(`${EES_BASE}/data-sets/${EES_EXTRA[key].dataSetId}/meta`);
+      const cols = new Set(meta.indicators.map(i => i.column));
+      for (const c of w.cols) expect([key, c, cols.has(c)]).toEqual([key, c, true]);
+      const opts = Object.fromEntries(meta.filters.map(f => [f.label, new Set(f.options.map(o => o.label))]));
+      for (const [label, names] of Object.entries(w.options)) for (const n of names) expect([key, label, n, opts[label]?.has(n)]).toEqual([key, label, n, true]);
+    }
+  }, 120_000);
+
+  test('Reigate School (state secondary): census gives a roll of 1,000+ with FSM and first-language %, and KS4 destinations a sustained %', async () => {
+    resetEesLookupCache();
+    const fetchJson = (url) => live(url);
+    const census = EES_EXTRA.CENSUS.build(await getEesDecodedRows(EES_EXTRA.CENSUS.dataSetId, '145217', fetchJson));
+    const c = toMap(census);
+    expect(num(c.NOR)).toBeGreaterThan(1000);
+    expect(num(c.PNUMFSM)).toBeGreaterThan(1);
+    expect(num(c.PNUMEAL)).toBeGreaterThan(0);
+    const dest = toMap(EES_EXTRA.KS4_DEST.build(await getEesDecodedRows(EES_EXTRA.KS4_DEST.dataSetId, '145217', fetchJson)));
+    expect(num(dest.OVERALL_DESTPER)).toBeGreaterThan(50);
+    expect(dest.DEST_LEAVERS_YEAR).toMatch(/^20\d\d$/);
+  }, 120_000);
+
+  test('Caterham (independent): the roll and 16-18 higher-education destination are published; KS4 destinations are not', async () => {
+    resetEesLookupCache();
+    const fetchJson = (url) => live(url);
+    const c = toMap(EES_EXTRA.CENSUS.build(await getEesDecodedRows(EES_EXTRA.CENSUS.dataSetId, '125427', fetchJson)));
+    expect(num(c.NOR)).toBeGreaterThan(500);
+    const d = toMap(EES_EXTRA.DEST_1618.build(await getEesDecodedRows(EES_EXTRA.DEST_1618.dataSetId, '125427', fetchJson)));
+    expect(num(d.TOT_HEPER)).toBeGreaterThan(30);
+    expect(await getEesDecodedRows(EES_EXTRA.KS4_DEST.dataSetId, '125427', fetchJson)).toEqual([]);
+  }, 120_000);
+
+  test('through the real getPerformanceData: census and destinations arrive as namespaces next to the exam data', async () => {
+    const perf = await getPerformanceData('145217');
+    expect(Object.keys(perf)).toEqual(expect.arrayContaining(['L', 'KS4_25', 'CENSUS_25', 'KS4_PUPDEST_25']));
+  }, 120_000);
 });

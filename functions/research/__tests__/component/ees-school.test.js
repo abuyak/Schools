@@ -161,24 +161,26 @@ describe('buildNamespace edge cases', () => {
 describe('getEesSchoolPerformance', () => {
   const ok = (key, urn) => async (url) => (url.includes(loadEesMap()[key].dataSetId) ? recorded(key, urn) : { results: [] });
 
-  test('Caterham (10–19) queries KS2, KS4 and KS5; builds KS4/KS5 plus L', async () => {
+  test('Caterham (10–19) queries KS2, KS4 and KS5 performance; builds KS4/KS5 plus L (census and destinations tested in ees-extra.test.js)', async () => {
     const calls = [];
     const fetchJson = async (url) => {
       calls.push(url);
       const key = Object.keys(loadEesMap()).find(k => url.includes(loadEesMap()[k].dataSetId));
+      if (!key) return null;                                   // census / destinations: not under test here
       return key === 'KS2' ? { results: [] } : recorded(key, '125427');
     };
     const { namespaces, status } = await getEesSchoolPerformance('125427', { fetchJson, religiousCharacter: 'Christian' });
-    expect(calls).toHaveLength(3);
-    expect(calls.every(u => u.includes('locations.in=SCH%7Curn%7C125427'))).toBe(true);
-    expect(status).toEqual({ KS2: 'no_rows', KS4: 'ok', KS5: 'ok' });
+    const perf = calls.filter(u => Object.values(loadEesMap()).some(m => u.includes(m.dataSetId)));
+    expect(perf).toHaveLength(3);
+    expect(perf.every(u => u.includes('locations.in=SCH%7Curn%7C125427'))).toBe(true);
+    expect({ KS2: status.KS2, KS4: status.KS4, KS5: status.KS5 }).toEqual({ KS2: 'no_rows', KS4: 'ok', KS5: 'ok' });
     expect(Object.keys(namespaces).sort()).toEqual(['KS4_25', 'KS5_25', 'L']);
     expect(toMap(namespaces.L).RELCHAR).toBe('Christian');
   });
 
   test('a failed request is reported as fail, not silently dropped', async () => {
     const { namespaces, status } = await getEesSchoolPerformance('125427', { fetchJson: async () => null });
-    expect(status).toEqual({ KS2: 'fail', KS4: 'fail', KS5: 'fail' });
+    expect(status).toEqual({ KS2: 'fail', KS4: 'fail', KS5: 'fail', CENSUS: 'fail', KS4_DEST: 'fail', DEST_1618: 'fail' });
     expect(Object.keys(namespaces)).toEqual(['L']); // identity still available locally
   });
 

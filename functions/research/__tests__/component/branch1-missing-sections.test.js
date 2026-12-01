@@ -25,7 +25,7 @@ describe('independent secondary + sixth form (Caterham)', () => {
   test('Progress 8 and post-16 destinations say they are not published for independents', () => {
     const m = Object.fromEntries(markers(body));
     expect(m['Progress 8']).toBe('_Not published for independent schools._');
-    expect(m['Post-16 destinations (2023 leavers)']).toBe('_Not published for independent schools._');
+    expect(m['Post-16 destinations']).toBe('_Not published for independent schools._');
   });
   test('sub-tables with simply no data say so', () => {
     const m = Object.fromEntries(markers(body));

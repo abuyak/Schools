@@ -172,7 +172,7 @@ describe('Branch 1: missing A3 sub-tables are marked, through the whole pipeline
     const m = markers(get(body, /^A3\. Academic/).body);
     expect(m).toEqual(expect.arrayContaining([
       'Progress 8 -> _Not published for independent schools._',
-      'Post-16 destinations (2023 leavers) -> _Not published for independent schools._',
+      'Post-16 destinations -> _Not published for independent schools._',
     ]));
   });
 });
@@ -197,5 +197,50 @@ describe('what the header model is told about independent schools', () => {
   });
   test.each(['b1-redriff-primary', 'b1-reigate-secondary', 'b2-redriff-vs-reigate'])('%s (state schools): no such note', async (name) => {
     expect(await call1Text(name)).not.toMatch(/EXCLUDE IGCSEs/);
+  });
+});
+
+describe('census and leavers\' destinations reach the page (TD-030): real EES data, whole pipeline', () => {
+  const row = (body, label) => (body.split('\n').find(l => l.startsWith(`| ${label}`)) ?? '').split('|').slice(2, -1).map(c => c.trim());
+
+  test('Branch 1, state secondary (Reigate): A4 has the pupil roll, FSM and EAL from the school census; A3 shows the 2024 leavers', async () => {
+    const { body } = await run('b1-reigate-secondary');
+    const a4 = get(body, /^A4\. Intake/).body;
+    expect(a4).toMatch(/\| Pupils on roll \| 1252 \|/);
+    expect(a4).toMatch(/\| Free School Meals \(FSM\) eligible \| 20\.3% \|/);
+    expect(a4).toMatch(/\| English as Additional Language \(EAL\) pupils \| 7\.5% \|/);
+    const a3 = get(body, /^A3\. Academic/).body;
+    expect(a3).toContain('**Post-16 destinations (2024 leavers)**');
+    expect(a3).toMatch(/\| % sustained education or employment \| 92\.7% \|/);
+  });
+
+  test('Branch 1, independent (Caterham): A4 is no longer empty (pupil roll), and A3 gives 85.8% to higher education', async () => {
+    const { body } = await run('b1-caterham-independent');
+    expect(get(body, /^A4\. Intake/).body).toMatch(/\| Pupils on roll \| 1029 \|/);
+    expect(get(body, /^A4\. Intake/).body).not.toContain('No intake or cohort data');
+    const a3 = get(body, /^A3\. Academic/).body;
+    expect(a3).toMatch(/\| % to higher education \| 85\.8% \|/);
+    expect(a3).toMatch(/\| % to any sustained destination \| 89\.5% \|/);
+  });
+
+  test('Branch 2, Caterham vs UCS: pupils on roll in A1 for BOTH (was a dash), and higher-education destinations in A3.14 with the leaver year', async () => {
+    const { body } = await run('b2-caterham-vs-ucs');
+    expect(row(get(body, /^A1\./).body, 'Pupils on roll').slice(0, 2)).toEqual(['1029', '1297']);
+    const a314 = body.sections.find(s => /^A3\.14\./.test(s.heading)).body;
+    expect(row(a314, '% to higher education (2024 leavers)').slice(0, 2)).toEqual(['85.8%', '75.4%']);
+  });
+
+  test('Branch 2, Redriff vs Reigate: A4 uses the census for FSM and EAL, and the destinations section carries the leaver year', async () => {
+    const { body } = await run('b2-redriff-vs-reigate');
+    const a4 = body.sections.find(s => /^A4\. Intake/.test(s.heading)).body;
+    expect(row(a4, 'FSM eligible %').slice(0, 2)).toEqual(['22.4%', '20.3%']);
+    expect(row(a4, 'EAL %').slice(0, 2)).toEqual(['64.0%', '7.5%']);
+    const dest = body.sections.find(s => /^A3\.6\. Post-16 Destinations/.test(s.heading));
+    expect(dest.body).toMatch(/\| % sustained education or employment \(2024 leavers\) \| — \| 92\.7% \|/);
+  });
+
+  test('exam data is still what the manifest means by "performance" (census and destinations do not count)', async () => {
+    const { manifests } = await run('b1-caterham-independent');
+    expect(manifests[0].performance).toBe(true);
   });
 });

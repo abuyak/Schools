@@ -43,6 +43,11 @@ Every source we fetch from, what we extract, and what's left behind.
 - `b70e71fa-...` (KS4 destinations) — not explored
 - `657a20f6-...` (16-18 destinations) — not explored
 
+**EES school-level census and destinations (added 2026-12-01, TD-030).** Three more data sets, queried by URN and decoded by name
+(see `ees-school.js`): *Schools, pupils and their characteristics / School level* (pupil roll, sex, FSM eligible, first language,
+boarders; independents only roll, sex, boarders), *16-18 study leavers destinations* (higher education, apprenticeship, employment,
+sustained; state and independent), *Key stage 4 leavers destinations* (state only). Period `2023/24` = leavers of summer 2024.
+
 ### 6. ISI — Independent Schools Inspectorate
 **Source:** `reports.isi.net` (index: `isi-institutions.json`)  
 **What we extract:** Inspection type (EQI/FCI/ROU), overall grade, date, academic judgment, personal development judgment, key findings, recommendations, pupil experience, achievement/personal development detail  
