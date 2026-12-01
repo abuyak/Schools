@@ -228,13 +228,30 @@ describe('Branch 3 — the area school table: band words become colour chips', (
     expect(t[0].dashes).toBe(0);
   });
 
-  test('B2 Crime & Safety is a real table with a total row, and the "counts, not rates" warning is on the page', async () => {
-    const t = await site.page.$$eval('#answer-sections .answer-section', as => as.filter(a => /^B2\./.test(a.querySelector('h4').textContent)).map(a => ({ headers: [...a.querySelectorAll('thead th')].map(h => h.textContent), rows: a.querySelectorAll('tbody tr').length, last: a.querySelector('tbody tr:last-child')?.textContent, text: a.textContent })));
+  test('B2 Crime & Safety: a category table with a total row, then a short comparison table with nearby areas, and the "counts, not rates" warning', async () => {
+    const t = await site.page.$$eval('#answer-sections .answer-section', as => as.filter(a => /^B2\./.test(a.querySelector('h4').textContent)).map(a => ({
+      tables: [...a.querySelectorAll('table')].map(tb => ({ headers: [...tb.querySelectorAll('thead th')].map(h => h.textContent), rows: tb.querySelectorAll('tbody tr').length, last: tb.querySelector('tbody tr:last-child')?.textContent, bold: [...tb.querySelectorAll('tbody td strong')].map(x => x.textContent) })),
+      text: a.textContent })));
     expect(t).toHaveLength(1);
-    expect(t[0].headers).toEqual(['Category', 'Crimes', 'Share']);
-    expect(t[0].rows).toBeGreaterThanOrEqual(8);
-    expect(t[0].last).toMatch(/All recorded crime/);
+    expect(t[0].tables).toHaveLength(2);
+    const [cats, cmp] = t[0].tables;
+    expect(cats.headers).toEqual(['Category', 'Crimes', 'Share']);
+    expect(cats.rows).toBeGreaterThanOrEqual(8);
+    expect(cats.last).toMatch(/All recorded crime/);
+    expect(cmp.headers).toEqual(['Area', 'Crimes', 'Compared with here']);
+    expect(cmp.rows).toBeGreaterThanOrEqual(3);
+    expect(cmp.rows).toBeLessThanOrEqual(5);
+    expect(cmp.bold.some(x => /^Here \(SE16 5LQ\)$/.test(x))).toBe(true);        // "here" stands out
     expect(t[0].text).toMatch(/counts, not rates/);
+    expect(t[0].text).not.toContain('**');
+  });
+
+  test('A2 starts with the italic "measured from" line, and the bands text is short', async () => {
+    const a2 = await site.page.$$eval('#answer-sections .answer-section', as => as.filter(a => /^A2\./.test(a.querySelector('h4').textContent)).map(a => ({ first: a.querySelector('em')?.textContent, text: a.textContent })));
+    expect(a2[0].first).toMatch(/^Everything on this page is measured from the centre of SE16 5LQ/);
+    const i = a2[0].text.indexOf('How the bands work');
+    expect(i).toBeGreaterThan(0);
+    expect(a2[0].text.slice(i, i + 900)).toMatch(/Overall: the average of the two/);
   });
 
   test('the walk detour marker ⚠ is visible, and the page does not scroll sideways on a phone', async () => {

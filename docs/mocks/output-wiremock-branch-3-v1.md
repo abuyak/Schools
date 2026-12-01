@@ -182,22 +182,21 @@ available (2025 preferred, 2019 fallback).
 
 ### B2. Crime & Safety
 
-Server-rendered table. Crime statistics for the area with multi-year trend.
+Server-rendered (implemented 2026-12-01, `police-uk.js`), from the Police UK street-level API: crimes within about a mile of the postcode centre, newest three months by category with each category's share and a total row, the last six months month by month, then a short comparison with nearby areas.
 
 ```
-| Crime | Rate per 1,000 | England avg | Trend (5yr) |
-|---|---:|---:|---:|
-| Overall crime | 78 | 82 | Improving ↓ |
-| Violent crime | 22 | 28 | Stable → |
-| Burglary | 8 | 9 | Improving ↓ |
-| Anti-social behaviour | 15 | 14 | Stable → |
+| Category | Crimes | Share |
+| Violence and sexual offences | 959 | 26% |
+| **All recorded crime** | **3,643** | 100% |
+
+**Compared with nearby areas.** 5 of 8 nearby areas recorded more crime than here and 3 fewer, over the same months. Same method, centred two miles away:
+| Area | Crimes | Compared with here |
+| Spitalfields & Banglatown, Tower Hamlets (north-west) | 8,202 | +125% |
+| **Here (SE16 5LQ)** | **3,643** | — |
+| East Greenwich, Greenwich (south-east) | 2,178 | -40% |
 ```
 
-Trend arrows: ↑ worsening, ↓ improving, → stable. Rates per 1,000 residents.
-Source: Police UK data (street-level crime) aggregated to LSOA/MSOA.
-
-**Note:** Crime data not yet pre-fetched server-side — this section is aspirational
-(see wiremock notes below). When implemented, fetches from `data.police.uk/api`.
+The comparison counts crimes within a mile of eight points two miles away (N, NE, E ...), for the same months, named by ward and district (postcodes.io). A point with no homes within 1 km (river, sea, fields) is dropped; fewer than three comparable areas means no comparison. It shows the busiest two, here, and the quietest two. These are counts, NOT per-resident rates, so busy town centres always look busier: the page says so. Per-1,000 rates with a local-authority and England comparison are the aim (TD-032); the spec's rate / England average / 5-year trend columns are not built.
 
 ---
 

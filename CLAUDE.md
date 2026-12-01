@@ -97,8 +97,9 @@ Branch 2 also uses two calls (comparison summary, then analysis). Branches 3 and
 | `functions/research/index.js` | Lambda handler — validation, prompt loading, OpenAI call, response parsing |
 | `functions/research/govuk.js` | All UK government data fetching (~3,300 lines) — GIAS, Ofsted, DfE performance, financial, area/census |
 | `functions/research/local-data.js` | Zero-latency bundled data lookups (DfE ethnicity index) |
-| `functions/research/police-uk.js` | Branch 3 B2 crime: Police UK street-level API, counts by category, honest about what counts are |
+| `functions/research/police-uk.js` | Branch 3 B2 crime: Police UK street-level API, counts by category, compared with the same count around eight points two miles away; honest about what counts are |
 | `functions/research/census-area.js` | B1 area profile: 2021 Census age, qualifications, tenure, cars from Nomis (LSOA), with code, label and sum safety checks |
+| `functions/research/area-origin.js` | Branch 3: the one sentence saying which postcode every distance is measured from (the one given, or the one nearest the middle of the area given) |
 | `functions/research/stations.js` | Branch 3 B4 connectivity: nearest rail/Underground/DLR/tram stations from a bundled NaPTAN register (`sources/stations-uk.json`, built by `scripts/build-stations-index.mjs`), by walking time. Stations only: no timetables |
 | `functions/research/area-schools.js` | Branch 3 area table: candidates within a mile, walking distance, Ofsted + results, fixed bands, rendering |
 | `functions/research/.md/` | Branch-specific AI prompts as markdown files |

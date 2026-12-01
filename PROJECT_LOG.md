@@ -144,6 +144,15 @@ inferred from behaviour. **Add a row for every deploy.**
 
 ## Change Log
 
+### 2026-12-01 (late night, 2) — Branch 3: say where distances are measured from, compare crime with nearby areas, shorter bands text
+
+Owner's three points after merge #69:
+- **Starting point made explicit.** Everything (schools, stations, crime) is measured from the centre of one postcode. If the reader gives only "SE16", the code takes the postcode nearest the middle of SE16, which the page never said (it printed "SE16" while measuring from SE16 5LQ). `area-origin.js` writes one sentence (the postcode you gave / the postcode nearest the middle of SE16, and that another street gives different results), shown at the top of A2; B2 and B4 now name the real postcode too.
+- **Crime comparison** (TD-032 partly): the same Police UK count is taken around eight points two miles away (same three months), each named by ward and district; a point with no homes within 1 km is dropped; under three comparable areas means none shown. B2 shows the busiest two, here, the quietest two with % difference and a one-line rank. Still counts, not rates, and the page says busy centres always look busier. Costs 8 geocodes + 24 Police UK requests per search (4 at a time). The model is told the relative position and that it may never say "safe".
+- **A2 "How the bands work"** cut from about 1,400 characters to four short lines; the exact thresholds (primary +/-10 points, Attainment 8 +/-5, report-card mapping) stay in code, `docs` and TD-031. Kept the line that results are attainment, not progress.
+- Crystal Roof was considered for crime (owner's suggestion) and ruled out: it returns 403 from this environment and 405 from the Lambda (TD-001), is an undocumented login-protected site, and we only ever read census fields from it.
+- Tests: 819 offline (24 suites) + 48 browser. Cassette `b3-se16-area` re-recorded with the new requests (merge mode).
+
 ### 2026-12-01 (late night) — Branch 3: stations (B4), a readable header, C1 colours, honest housing and sources
 
 Owner's six points after testing SE16:

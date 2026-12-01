@@ -897,6 +897,7 @@ Facts worth keeping:
 - Police UK gives counts of crimes within about a mile; there is no per-head rate (needs the resident population, e.g. census MSOA/LSOA, which we do not fetch for this) and no comparison with other areas or the national picture. The page says so.
 - 7 requests per Branch 3 search (last-updated + six months). A very busy area can exceed the API's result cap for a month (it answers with an error): that month is skipped; under three months gives "could not be retrieved".
 - Scotland is not covered by Police UK.
+**2026-12-01 update:** B2 now compares the count with eight nearby areas (same method, two miles out; busiest two, here, quietest two). It is still counts: a town centre always looks busier, and an area's rank says nothing about safety. A true per-resident rate needs a population denominator: options are (a) Home Office Community Safety Partnership tables (a 75 MB ODS, no spreadsheet parser in the project, local-authority level), or (b) the Police UK bulk archive (1.7 GB cumulative zip, has LSOA codes) joined to census LSOA population in a build script. Crystal Roof is not an option (blocked, undocumented, TD-001). Cost of the comparison: 32 extra requests per search.
 **Done when:** the section shows crimes per 1,000 residents with a comparison to the local authority and England.
 
 
