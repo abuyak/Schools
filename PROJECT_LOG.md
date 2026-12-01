@@ -144,6 +144,23 @@ inferred from behaviour. **Add a row for every deploy.**
 
 ## Change Log
 
+### 2026-12-01 (late) — Branch 3: a critical headline, a computed scorecard, and Part B findings
+
+- Owner feedback on a live `SE16` result: the model's headline said the secondary offer was "good" over a table where only one open-access secondary
+  school was well evidenced and Good (St Michael's is faith-limited, Harris Academy Bermondsey is girls-only, The Charter School is Weak, City of London Academy has
+  no current graded inspection); "Access realism" values (Open, Competitive) in A3 had no source; Harris was offered as a "local non-faith secondary" without saying it is girls-only; "Child fit" sat inside the schools table.
+- Now (`area-schools.js`): `assessArea` computes the critical reading from the table by fixed rules (an open-access, Strong/Good-on-both-measures school within a 25-minute
+  walk counts; faith-limited, single-sex and selective schools are named as restricted; evidence quality = share with a graded inspection in the last six years). It REPLACES
+  the model's scorecard (State primary depth, State secondary depth, Access realism (secondary), Evidence quality, Private options), appends a plain-English **Reality check**
+  to the headline, and is handed to the model as facts it must agree with. The prompt now demands criticism (name weak and restricted schools, say what the evidence cannot show,
+  never state an admissions fact it did not retrieve) and a Watch-out column. `liftChildFitOut` moves a "Child fit" table row out of A3 into its own line.
+  The pasted SE16 table is reproduced in a unit test: secondary depth MIXED (not good), access MIXED, evidence weak/mixed.
+- A2 vs A3: A2 is the code-built table of every school within a mile; A3 is the model's shortlist of 3-5 with access, fit and watch-outs.
+- Part B (asked after the fact: "did you check missing sections?"; I had not): B2 Crime & Safety and B4 Connectivity are placeholders; B1 Area Profile shows "—" in the Value column
+  of all seven deprivation domains and has no qualifications row (Crystal Roof, TD-001); B3 Housing works in production (Land Registry blocks the test environment). B4's text wrongly said
+  transport was "assessed in the AI-written sections above": corrected. Feasible fixes, verified live: Police UK (free, keyless; Sept 2026: 1,057 crimes within a mile, by category) for B2;
+  TfL StopPoint API (London only) for B4. Not built yet.
+
 ### 2026-12-01 — Branch 3 rebuilt as a sorted, scored area table (TD-031)
 
 - TD-030 (PR #64, `1c90b8c`) deployed: Jest, browser, contract, deploy and smoke all green (run 46659627503).

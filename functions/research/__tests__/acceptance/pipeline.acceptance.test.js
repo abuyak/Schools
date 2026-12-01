@@ -54,9 +54,16 @@ describe.each(MATRIX)('$name', (m) => {
   test('completes with the header from model call 1 (single-call branches: from the one call)', () => {
     expect(r.statusCode).toBe(200);
     expect(r.body.status).toBe('completed');
-    expect(r.body).toMatchObject({ title: 'Scripted title', summary: 'Scripted summary.' });
-    expect(r.body.scorecard).toHaveLength(2);
-    expect(r.body.scorecard[0]).toMatchObject({ dimension: 'Inspection', rating: 'strong' });
+    expect(r.body.title).toBe('Scripted title');
+    if (m.name === 'b3-se16-area') {
+      // Branch 3: the scorecard is COMPUTED from the school table and a Reality check follows the model's headline
+      expect(r.body.summary).toMatch(/^Scripted summary\. \*\*Reality check:\*\* /);
+      expect(r.body.scorecard.map(x => x.dimension)).toEqual(['State primary depth', 'State secondary depth', 'Access realism (secondary)', 'Evidence quality', 'Private options']);
+    } else {
+      expect(r.body.summary).toBe('Scripted summary.');
+      expect(r.body.scorecard).toHaveLength(2);
+      expect(r.body.scorecard[0]).toMatchObject({ dimension: 'Inspection', rating: 'strong' });
+    }
   });
 
   test(`makes the model calls in order: ${m.calls.join(' → ')}`, () => {
@@ -306,5 +313,39 @@ describe('Branch 3: the area table (real recorded data: postcode, walking routes
     const { logs } = await run('b3-se16-area');
     expect(logs.find(l => l.event === 'area_schools_walking')).toMatchObject({ available: true });
     expect(logs.find(l => l.event === 'area_schools_ok')).toMatchObject({ walkingAvailable: true, widened: false });
+  });
+});
+
+describe('Branch 3: a critical headline and a computed scorecard (the model\'s own were too kind)', () => {
+  const A3_WITH_CHILD_FIT = '| School | Academic | Access | Fit | Watch-out | Flag |\n|---|---|---|---|---|---|\n| Bacon\'s College | Good | Admissions not checked | Mainstream | none | 🟡 |\n| Child fit | — | — | Start with the nearby primaries. | — | 🟡 |';
+
+  test('the scorecard is the COMPUTED one, whatever the model wrote', async () => {
+    const r = await runScenario('b3-se16-area', { model: { analysis: { title: 'T', summary: 'SE16 is a good hunting ground for schools.', scorecard: [{ dimension: 'State secondary depth', rating: 'good', note: 'decent' }], sections: [{ heading: 'A1. Direct Answer', body: 'x', flag: 'none' }] } } });
+    expect(r.body.scorecard.map(x => x.dimension)).toEqual(['State primary depth', 'State secondary depth', 'Access realism (secondary)', 'Evidence quality', 'Private options']);
+    expect(r.body.scorecard.find(x => x.dimension === 'State secondary depth').rating).toBe('mixed');      // 1 of 2 secondaries here is open-access, Good and evidenced
+    expect(r.body.scorecard.every(x => /\d/.test(x.note) || /No /.test(x.note))).toBe(true);                // notes carry numbers
+  }, SLOW);
+
+  test('the optimistic headline is kept but a plain-English Reality check follows it, in the summary', async () => {
+    const r = await runScenario('b3-se16-area', { model: { analysis: { title: 'T', summary: 'SE16 is a good hunting ground for schools.', scorecard: [], sections: [{ heading: 'A1. Direct Answer', body: 'x', flag: 'none' }] } } });
+    expect(r.body.summary).toMatch(/^SE16 is a good hunting ground for schools\. \*\*Reality check:\*\* \d+ of \d+ state primaries/);
+    expect(r.body.summary).toMatch(/For secondary the picture is thinner/);
+    expect(r.body.summary).toMatch(/results are attainment, not progress/);
+  }, SLOW);
+
+  test('Child fit leaves the A3 table and becomes its own line', async () => {
+    const r = await runScenario('b3-se16-area', { model: { analysis: { title: 'T', summary: 's', scorecard: [], sections: [{ heading: 'A1. Direct Answer', body: 'x', flag: 'none' }, { heading: 'A3. Quick Comparison Grid', body: A3_WITH_CHILD_FIT, flag: 'none' }] } } });
+    const a3 = r.body.sections.find(s => /^A3\./.test(s.heading)).body;
+    expect(a3.split('\n').filter(l => /^\|\s*child fit/i.test(l))).toEqual([]);
+    expect(a3).toMatch(/\n\n\*\*Child fit:\*\* Start with the nearby primaries\.$/);
+  }, SLOW);
+
+  test('the model is handed the computed assessment and the RESTRICTED flags, and told to agree with them', async () => {
+    const { modelPayloads } = await run('b3-se16-area');
+    const text = modelPayloads[0].instructions;
+    expect(text).toMatch(/## Computed area assessment \(fixed rules; your summary, A1, A4 and C1 MUST agree/);
+    expect(text).toMatch(/- State secondary depth: MIXED\./);
+    expect(text).toMatch(/Be critical\. A child's future depends on this/);
+    expect(text).toMatch(/Never call an area "good", "solid" or "workable" where it says MIXED or WEAK/);
   });
 });

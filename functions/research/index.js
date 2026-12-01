@@ -2,7 +2,7 @@ import { readFileSync } from 'fs';
 import { join, dirname } from 'path';
 import { fileURLToPath } from 'url';
 import { fetchGovDataForPrompt, renderPartA, renderPartAComparison, computeFlags, getAreaData, renderPartBArea, fetchSchoolsInArea, renderPartASchools, getOfstedData, safeFetchJson, NATIONAL_AVG } from './govuk.js';
-import { buildAreaSchoolRows, renderAreaSchools, areaSchoolsModelBlock, RADIUS_MILES } from './area-schools.js';
+import { buildAreaSchoolRows, renderAreaSchools, areaSchoolsModelBlock, assessArea, areaScorecard, realityCheck, liftChildFitOut, RADIUS_MILES } from './area-schools.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 
@@ -1596,6 +1596,7 @@ export const handler = async (event) => {
   let govukMs    = 0;
   let partBSections = [];   // Branch 3 server-rendered area sections
   let partASections = null;  // Branch 3 server-rendered A2 school list
+  let areaAssessment = null; // Branch 3: the computed critical reading of that table (area-schools.js assessArea)
 
   if (body.branch === 'prompt_branch_2') {
     try {
@@ -1668,6 +1669,7 @@ export const handler = async (event) => {
                 a2Section._partLabel = 'Part A — Official Record';
                 partASections = [a2Section];
                 instructions += areaSchoolsModelBlock(rows, where, NATIONAL_AVG);
+                areaAssessment = assessArea(rows);
                 log('area_schools_ok', { where, candidates: candidates.length, banded: rows.filter(r => r.bands?.overall).length, walkingAvailable, widened });
               }
             } catch (err) {
@@ -1741,6 +1743,13 @@ export const handler = async (event) => {
   }
 
   const result = parseOpenAIResponse(apiResponse);
+
+  // Branch 3: the headline and scorecard are COMPUTED from the table (the model's were too kind), and "Child fit" is not a table row
+  if (areaAssessment) {
+    result.scorecard = areaScorecard(areaAssessment);
+    result.summary = `${(result.summary ?? '').trim()} **Reality check:** ${realityCheck(areaAssessment)}`.trim();
+    for (const sec of result.sections ?? []) if (/^A3\./i.test(sec.heading ?? '')) sec.body = liftChildFitOut(sec.body);
+  }
 
   // Branch 3: insert server-rendered A2 after AI's A1 (Direct Answer)
   if (partASections && result.sections) {
