@@ -176,3 +176,13 @@ describe('Branch 1: missing A3 sub-tables are marked, through the whole pipeline
     ]));
   });
 });
+
+describe('what the header model call is FED: a DfE suppression marker is "no data", never a score', () => {
+  test.each(['b2-caterham-vs-ucs', 'b1-caterham-independent'])('%s: no 0.0% / "—%%" cell in the call-1 input', async (name) => {
+    const { modelPayloads } = await run(name);
+    const call1 = modelPayloads.find(p => p?.tool_choice === 'none');
+    const text = `${call1.instructions ?? ''}\n${typeof call1.input === 'string' ? call1.input : JSON.stringify(call1.input)}`;
+    expect(text).not.toMatch(/\|\s*0(\.0)?%?\s*\|/);        // "| 0.0% |" would read as a real, terrible score
+    expect(text).not.toMatch(/—%/);
+  });
+});

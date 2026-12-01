@@ -156,7 +156,20 @@ inferred from behaviour. **Add a row for every deploy.**
   retrieved (`govuk.js`; now omitted, with a "no data" line if nothing at all); (2) a stray **"Collapse all" button on
   error and empty answers**: `display:flex` beat the `hidden` attribute (`web/styles.css`).
 - New acceptance guard in every scenario: no table is a bare header (fails 3 scenarios without the A4 fix).
-- Offline `npm test` is now 548 tests; browser suite 34.
+- Offline `npm test` is now 560 tests; browser suite 34.
+- **Live check, Caterham vs UCS: the second school's whole column was "—".** Reproduced against live GIAS: the location
+  hint "caterham" (the *other* school's town) was applied to University College School, which forced a broad
+  "University" retry search: that lookup took 29 s instead of 1.4 s, and GIAS fetches time out under load (I saw
+  Caterham fail the same way in the same run). A failed lookup left the school's column blank with no explanation. Fixes:
+  per-school location hints (`locationHintsForSchool`; a hint that only appears inside the other school's name is
+  dropped), a second go for an unresolved school when another school resolved (`govuk_gias_second_chance`, always
+  logged; a lone unknown name is not retried), and a visible A1 note ("_X could not be matched to a school in the
+  government register (GIAS)…_"). The exact production cause is not proven (no CloudWatch access from here): the logs
+  will say (`govuk_gias_fail`, `govuk_gias_no_result`, `govuk_gias_second_chance_result`).
+- Same pasted output, three more defects fixed: the model's header input contained DfE suppression markers as scores
+  ("Grade 5+ Eng & Maths % | 0.0% | 0.0%"), so the scorecard rated Caterham "weak" at GCSE maths (the zero-marker rule
+  is now module-level and shared by the table renderer and the model block; value-added keeps real zeros); "—%" cells in
+  the model block; `undefined/10` in A7 for an unresolved school; a blank A1 phase cell.
 - Branch 2 gaps (from the live check: "A3.1, A3.3, A3.7 go one after another"): sub-sections with no data were silently
   dropped, so the numbering had holes and the page looked broken. They are now kept in numbered place as a one-line
   marker (`_empty: true`): "_Not published for independent schools._" (Progress 8, post-16 destinations) or "_No data

@@ -35,12 +35,14 @@ const sectionsFor = (branch) => (AI_SECTIONS[branch] ?? AI_SECTIONS.prompt_branc
  */
 export function fakeModel({ branch, names, quickTake, analysis } = {}) {
   const calls = [];
+  const payloads = [];   // what each model call was sent, in order (to test what the model is fed)
   const respond = (override, dflt) => {
     if (typeof override === 'number') return err(override);
     if (override === 'malformed') return new Response(JSON.stringify({ output_text: 'this is { not json', output: [] }), { status: 200 });
     return ok(override ?? dflt);
   };
   const fn = (payload) => {
+    payloads.push(payload);
     // govuk.js asks the model for school names only when the regex finds too few ("Extract ... school name(s) ...")
     if (typeof payload?.instructions === 'string' && /^Extract (all )?school name/i.test(payload.instructions)) {
       calls.push('names');
@@ -56,5 +58,6 @@ export function fakeModel({ branch, names, quickTake, analysis } = {}) {
       : { sections: sectionsFor(branch) });
   };
   fn.calls = calls;
+  fn.payloads = payloads;
   return fn;
 }

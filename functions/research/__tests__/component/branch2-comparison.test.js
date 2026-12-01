@@ -149,3 +149,24 @@ describe('a sub-section with no data is MARKED, not dropped — the A3 numbering
     for (const m of secs.filter(s => s._empty)) expect(m.body.split('\n')).toHaveLength(1);
   });
 });
+
+describe('a school that could not be resolved never looks like a school with no data', () => {
+  const unresolved = { input: 'University College School', identity: null, ofsted: null, performance: null, financial: null };
+  const secs = renderPartAComparison([fx('125427'), unresolved]);
+  const a1 = secs.find(s => /^A1\./.test(s.heading)).body;
+
+  test('A1 says, in words, that it could not be matched (and names the school)', () => {
+    expect(a1).toContain('_University College School could not be matched to a school in the government register (GIAS)');
+  });
+  test('a resolved pair gets no such note', () => {
+    const ok = renderPartAComparison([fx('125427'), fx('100065')]).find(s => /^A1\./.test(s.heading)).body;
+    expect(ok).not.toContain('could not be matched');
+  });
+  test('no table cell is blank or the text "undefined" (A1 phase cell, A7 IMD decile)', () => {
+    for (const sec of secs) {
+      expect(sec.body).not.toMatch(/undefined/);
+      for (const row of sec.body.split('\n').filter(l => l.startsWith('|') && !/^\|[\s|:-]+\|$/.test(l)))
+        expect(row.split('|').slice(1, -1).slice(1).some(c => c.trim() === '')).toBe(false);   // (the header's top-left cell is legitimately empty)
+    }
+  });
+});

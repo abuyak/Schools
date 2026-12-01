@@ -13,7 +13,7 @@ import { dirname, join } from 'path';
 // These test the REAL functions. (This file used to paste a copy of the regex logic into the test, so it could
 // pass while the real code diverged; the real extractor is exported for exactly this reason.)
 import { jest } from '@jest/globals';
-import { extractNamesRegex, cleanSchoolNames, splitComparisonNames, extractSchoolNames } from '../../govuk.js';
+import { extractNamesRegex, cleanSchoolNames, splitComparisonNames, extractSchoolNames, locationHintsForSchool, extractLocationHints } from '../../govuk.js';
 
 /** The regex stage only. `comparison: true` also applies the Branch 2 splitter, as extractSchoolNames does. */
 const extractAndClean = (question, { comparison = false } = {}) => {
@@ -181,5 +181,30 @@ describe('extractSchoolNames with NO model available (the fallback times out or 
 
   test('a single school whose name contains "and" is NOT split outside a comparison', async () => {
     expect(await run('Tell me about Brighton and Hove High School', 'prompt_branch_1')).toEqual(['Brighton and Hove High School']);
+  });
+});
+
+describe('locationHintsForSchool — one school\'s hints, not the other school\'s town', () => {
+  const Q = 'Caterham School vs University College School';
+  const NAMES = ['Caterham School', 'University College School'];
+
+  test('"caterham" is a hint for Caterham School only, not for University College School', () => {
+    expect(locationHintsForSchool(Q, NAMES[0], NAMES)).toContain('caterham');
+    expect(locationHintsForSchool(Q, NAMES[1], NAMES)).not.toContain('caterham');
+  });
+
+  test('a postcode or borough written OUTSIDE the names still applies to every school', () => {
+    const q = 'Reigate School vs Southwark School, both near SE16 4PS in Southwark';
+    const names = ['Reigate School', 'Southwark School'];
+    for (const n of names) expect(locationHintsForSchool(q, n, names)).toEqual(expect.arrayContaining(['southwark', 'se164ps']));
+  });
+
+  test('a single school gets exactly the hints it always did', () => {
+    const q = 'Tell me about Micklefield School in Reigate';
+    expect(locationHintsForSchool(q, 'Micklefield School', ['Micklefield School'])).toEqual(extractLocationHints(q, ['Micklefield School']));
+  });
+
+  test('a school name with regex characters does not break the hint extraction', () => {
+    expect(() => locationHintsForSchool("St Paul's (Girls) vs A+B School", "St Paul's (Girls)", ["St Paul's (Girls)", 'A+B School'])).not.toThrow();
   });
 });

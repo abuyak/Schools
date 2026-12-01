@@ -56,6 +56,8 @@ const GLOG_ALWAYS = new Set([
   // These fire at most once per school per data source, so noise is low.
   'govuk_gias_fail',               // URN lookup HTTP error → identity missing
   'govuk_gias_location_retry',     // stripping suffix to find location-matched candidates
+  'govuk_gias_second_chance',      // a school did not resolve while another did: retried on its own
+  'govuk_gias_second_chance_result',
   'govuk_ofsted_fail',             // Ofsted page HTTP error → grade missing
   'govuk_parentview_ok',           // Parent View fetched successfully
   'govuk_parentview_retry',        // Parent View retry on previous year
@@ -195,6 +197,9 @@ const _fmtVal = v => { const n = _parseNum(v); return !isNaN(n) ? n.toFixed(1) :
 const _fmtPct = v => { const n = _parseNum(v); return !isNaN(n) ? n.toFixed(1) + '%' : null; };
 const _val = (v, fallback) => v != null ? v : (fallback ?? '—');
 const _isState = s => !(s?.identity?.isIndependent ?? false);
+// DfE publishes 0 / 0% / 0.0% as a suppression marker for small cohorts and non-reporting schools (e.g.
+// independents). It is "no data", never a score: showing it as 0.0% made the model call Caterham "weak" at GCSE maths.
+const _isZeroMarker = (v) => /^\s*0(\.0+)?\s*%?\s*$/.test(String(v ?? ''));
 
 const _nsField = (s, variable) => {
   const perf = s?.performance ?? {};
@@ -527,6 +532,22 @@ function extractSection(text, patterns, maxChars = 3000) {
  * postcodes, London borough names, major city names) found in the question.
  * These are matched against each GIAS tile's postcode / LA / address text.
  */
+/**
+ * Location hints for ONE school of several named in the question. A hint that only appears inside ANOTHER school's
+ * name is not a location for this one: in "Caterham School vs University College School", "caterham" is the first
+ * school's town, and applying it to University College School made that lookup ~20x slower (a broad "University"
+ * retry search, 1.4 s → 29 s) and more likely to fail. Postcodes, boroughs and towns written outside the names still
+ * apply to every school.
+ */
+export function locationHintsForSchool(question, name, allNames = [name]) {
+  let q = question;
+  for (const other of allNames) {
+    if (other === name) continue;
+    q = q.replace(new RegExp(other.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'gi'), ' ');
+  }
+  return extractLocationHints(q, [name]);
+}
+
 export function extractLocationHints(question, schoolNames = []) {
   const hints = new Set();
   const q = question.toLowerCase();
@@ -878,12 +899,12 @@ export async function extractSchoolNames(question, branch, apiKey, baseUrl, mode
  *     <dt class="result-urn-label">URN:</dt><dd class="result-urn-value">123456</dd>
  *   </dl>
  */
-export async function lookupSchoolURN(name, locationHints = []) {
+export async function lookupSchoolURN(name, locationHints = [], outcome = {}) {
   const url =
     `${GIAS_SEARCH}?TextSearchModel.Text=${encodeURIComponent(name)}&SelectedTab=Establishments`;
 
   const html = await safeFetchText(url);
-  if (!html) { glog('govuk_gias_fail', { name }); return null; }
+  if (!html) { outcome.fetchFailed = true; glog('govuk_gias_fail', { name }); return null; }
 
   // Parse every result tile
   const tiles = [];
@@ -979,7 +1000,7 @@ export async function lookupSchoolURN(name, locationHints = []) {
         }
       }
     }
-    if (!tiles.length) { glog('govuk_gias_no_result', { name }); return null; }
+    if (!tiles.length) { outcome.noTiles = true; glog('govuk_gias_no_result', { name }); return null; }
   }
 
   const nameLower = name.toLowerCase().trim();
@@ -4158,14 +4179,14 @@ function buildComparisonBlock(schools) {
 
   const names = schools.map(s => s.identity?.officialName ?? s.input);
   const isState = (s) => _isState(s);
-  const fmt = (v) => _fmtVal(v);
-  const fmtPct = (v) => _fmtPct(v);
+  const fmt = (v) => (_isZeroMarker(v) ? null : _fmtVal(v));
+  const fmtPct = (v) => (_isZeroMarker(v) ? null : _fmtPct(v));
 
   const nsRow = (label, varname, unit = '') => {
     const fn = s => {
       const v = _nsField(s, varname);
       if (v != null && String(v).trim() !== '') {
-        return unit === '%' ? fmtPct(v) : unit ? fmt(v) + unit : fmt(v);
+        return (unit === '%' ? fmtPct(v) : unit ? (fmt(v) != null ? fmt(v) + unit : null) : fmt(v)) ?? '—';
       }
       return '—';
     };
@@ -4203,13 +4224,15 @@ function buildComparisonBlock(schools) {
 
   if (hasKS5) {
     rows.push(nsRow('A-level avg grade', 'TALLPPEGRD_ALEV_1618'));
-    rows.push(nsRow('A-level progress (VA)', 'VA_INS_ALEV'));
+    // value-added can legitimately be 0.0, so no zero-marker rule here
+    rows.push(['A-level progress (VA)', s => { const v = _nsField(s, 'VA_INS_ALEV'); return v != null && String(v).trim() !== '' ? (_fmtVal(v) ?? '—') : '—'; }]);
     rows.push(nsRow('% to higher education', 'TOT_HEPER', '%'));
   }
 
-  rows.push(['FSM eligible %', s => isState(s) ? (_nsField(s, 'PNUMFSMEVER') ?? '—') + '%' : '(indep — near 0%)']);
-  rows.push(['SEN support %', s => (_nsField(s, 'PSENELK') ?? '—') + '%']);
-  rows.push(['EHC plan %', s => (_nsField(s, 'PSENELSE') ?? '—') + '%']);
+  const pctOrDash = (s, v) => { const x = _nsField(s, v); return x != null && String(x).trim() !== '' ? String(x).replace(/%$/, '') + '%' : '—'; };
+  rows.push(['FSM eligible %', s => isState(s) ? pctOrDash(s, 'PNUMFSMEVER') : '(indep — near 0%)']);
+  rows.push(['SEN support %', s => pctOrDash(s, 'PSENELK')]);
+  rows.push(['EHC plan %', s => pctOrDash(s, 'PSENELSE')]);
 
   if (schools.some(s => isState(s) && _nsField(s, 'PERCTOT'))) {
     rows.push(nsRow('Overall absence', 'PERCTOT', '%'));
@@ -4288,16 +4311,17 @@ export async function fetchGovDataForPrompt(question, branch, apiKey, baseUrl, m
 
   // Resolve all schools in parallel; within each school, URN lookup first,
   // then Ofsted / performance / financial in parallel.
-  const schools = await Promise.all(
-    names.map(async (name) => {
-      let identity = await lookupSchoolURN(name, locationHints);
+  const resolveOne = async (name) => {
+      const hints = locationHintsForSchool(question, name, names);   // not the other school's town
+      const outcome = {};
+      let identity = await lookupSchoolURN(name, hints, outcome);
 
       // If GIAS can't resolve, try stripping the last word (fast local fix).
       if (!identity?.urn) {
         const words = name.trim().split(/\s+/);
         if (words.length >= 3) {
           const shorter = words.slice(0, -1).join(' ');
-          identity = await lookupSchoolURN(shorter, locationHints);
+          identity = await lookupSchoolURN(shorter, hints);
           if (identity?.urn) glog('govuk_gias_shortened', { original: name, shorter, urn: identity.urn });
         }
       }
@@ -4305,7 +4329,7 @@ export async function fetchGovDataForPrompt(question, branch, apiKey, baseUrl, m
       const urn = identity?.urn ?? null;
 
       if (!urn) {
-        return { input: name, identity: null, ofsted: null, performance: null, financial: null };
+        return { input: name, identity: null, ofsted: null, performance: null, financial: null, lookupOutcome: outcome };
       }
 
       // Phase 1: Inspection data — Ofsted for state schools, ISI for independent
@@ -4385,8 +4409,21 @@ export async function fetchGovDataForPrompt(question, branch, apiKey, baseUrl, m
       const schoolEthnicity = urn ? getSchoolEthnicity(urn) : null;
 
       return { input: name, identity, ofsted, performance, financial, area, laPerf, laPerfKS5, schoolEthnicity, giasDetails, subjectEntries, ks5SubjectEntries };
-    })
-  );
+  };
+
+  let schools = await Promise.all(names.map(resolveOne));
+
+  // One school resolved and another did not: that points at a GIAS hiccup (timeout, empty page, rate limit while
+  // the lookups ran in parallel), not at a bad name. Give the unresolved one a second go, on its own, instead of
+  // silently showing a column of dashes. A lone unknown name is not retried (nothing suggests a hiccup).
+  if (schools.some(s => s.identity) && schools.some(s => !s.identity)) {
+    for (let i = 0; i < schools.length; i++) {
+      if (schools[i].identity) continue;
+      glog('govuk_gias_second_chance', { name: names[i], ...schools[i].lookupOutcome });
+      schools[i] = await resolveOne(names[i]);
+      glog('govuk_gias_second_chance_result', { name: names[i], resolved: !!schools[i].identity });
+    }
+  }
 
   // ── Per-school data-coverage manifest (always logs — traceable journey) ──────
   // govuk_manifest shows exactly which data sources mapped into the output block.
@@ -4550,11 +4587,9 @@ export function renderPartAComparison(schools) {
   const isState = (s) => _isState(s);
   const nsField = (s, v) => _nsField(s, v);
   const lField = (s, v) => _lField(s, v);
-  // DfE publishes 0 / 0% / 0.0% as a suppression marker for small cohorts and non-reporting
-  // schools (e.g. independents), so a zero is shown as "—", matching Branch 1.
-  const isZeroMarker = (v) => /^\s*0(\.0+)?\s*%?\s*$/.test(String(v ?? ''));
-  const fmt = (v) => (isZeroMarker(v) ? null : _fmtVal(v));
-  const fmtPct = (v) => (isZeroMarker(v) ? null : _fmtPct(v));
+  // A zero marker is shown as "—", matching Branch 1 (see _isZeroMarker).
+  const fmt = (v) => (_isZeroMarker(v) ? null : _fmtVal(v));
+  const fmtPct = (v) => (_isZeroMarker(v) ? null : _fmtPct(v));
   const fmtKeep0 = (v) => _fmtVal(v);   // progress / value-added / gaps: 0.0 can be a real value
   const val = (fn, fallback) => { const v = fn(); return _val(v, fallback ?? '—'); };
 
@@ -4590,13 +4625,15 @@ export function renderPartAComparison(schools) {
         ['Official name', s => s.identity?.officialName ?? '—'],
         ['URN', s => s.identity?.urn ?? '—'],
         ['Type', s => s.identity?.type ?? '—'],
-        ['Phase & age range', s => { const lo=lField(s,'AGELOW');const hi=lField(s,'AGEHIGH'); return (s.identity?.phase ?? '') + (lo&&hi ? ', ages '+lo+'–'+hi : ''); }],
+        ['Phase & age range', s => { const lo=lField(s,'AGELOW');const hi=lField(s,'AGEHIGH'); return ((s.identity?.phase ?? '') + (lo&&hi ? ', ages '+lo+'–'+hi : '')) || '—'; }],
         ['Gender', s => lField(s, 'GENDER') ?? '—'],
         ['Religious character', s => lField(s, 'RELCHAR') ?? '—'],
         ['Admissions policy', s => lField(s, 'ADMPOL') ?? '—'],
         ['Address', s => s.identity?.address?.replace(/,?\s*Not recorded/gi, '').replace(/\s{2,}/g, ' ').trim() || '—'],
         ['Pupils on roll', s => nsField(s, 'NOR') ?? '—'],
-      ].map(([label, fn]) => '| ' + label + ' | ' + schools.map(fn).join(' | ') + ' |').join('\n'),
+      ].map(([label, fn]) => '| ' + label + ' | ' + schools.map(fn).join(' | ') + ' |').join('\n') +
+      // A column of dashes must never look like "this school has no data": say it was not found.
+      schools.filter(s => !s.identity).map(s => `\n\n_${s.input} could not be matched to a school in the government register (GIAS), so none of its figures are shown. Check the name, or add the town._`).join(''),
     flag: 'none',
   });
 
@@ -5052,7 +5089,7 @@ export function renderPartAComparison(schools) {
       heading: pa('A7'),
       body: '| | ' + names.join(' | ') + ' |\n' +
         '|---|---:|---:|\n' +
-        '| IMD decile (1=most deprived) | ' + schools.map(s => val(() => s.area?.imd?.imdDecile + '/10')).join(' | ') + ' |\n' +
+        '| IMD decile (1=most deprived) | ' + schools.map(s => s.area?.imd?.imdDecile != null ? s.area.imd.imdDecile + '/10' : '—').join(' | ') + ' |\n' +
         '| Mean household income | ' + schools.map(s => { const v=s.area?.crystalRoof?.income?.meanAnnualHouseholdIncome; const n=_parseNum(v); if(!isNaN(n))return '£'+n.toLocaleString(); const v2=s.area?.income?.netAnnualHouseholdIncome; const n2=_parseNum(v2); return !isNaN(n2)?'£'+n2.toLocaleString():'—'; }).join(' | ') + ' |\n' +
         '| Median property price | ' + schools.map(s => { const v=s.area?.pricePaid?.medianAllTypes; const n=_parseNum(v); return !isNaN(n)?'£'+n.toLocaleString():'—'; }).join(' | ') + ' |\n' +
         '| % degree-level quals (area) | ' + schools.map(s => val(() => fmtPct(s.area?.crystalRoof?.qualifications?.level4AndAbove))).join(' | ') + ' |',
