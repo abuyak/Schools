@@ -244,3 +244,67 @@ describe('census and leavers\' destinations reach the page (TD-030): real EES da
     expect(manifests[0].performance).toBe(true);
   });
 });
+
+describe('Branch 3: the area table (real recorded data: postcode, walking routes, EES results, Ofsted pages)', () => {
+  const a2Rows = (body) => get(body, /^A2\. Nearby/).body.split('\n').filter(l => l.startsWith('| **'))
+    .map(l => { const c = l.split('|').slice(1, -1).map(x => x.trim()); return { name: c[0].replace(/\*\*/g, '').replace(/ \(.*$/, ''), phase: c[1], walk: c[2], inspection: c[3], results: c[4], overall: c[5] }; });
+
+  test('lists every open school within a mile, ANY postcode district: schools in E1W and E14 are in; the old district filter dropped them', async () => {
+    const rows = a2Rows((await run('b3-se16-area')).body);
+    expect(rows.length).toBeGreaterThanOrEqual(25);
+    for (const name of ["St Peter's London Docks CofE Primary School", 'Cyril Jackson Primary School', 'Bishop Challoner Catholic School']) expect(rows.map(r => r.name)).toContain(name);
+  });
+
+  test('sorted by phase (primary, then secondary, then the unscored), nearest walk first inside each', async () => {
+    const rows = a2Rows((await run('b3-se16-area')).body);
+    const rank = (r) => (/^Primary/.test(r.phase) ? 1 : /^Secondary/.test(r.phase) ? 2 : /^All-through/.test(r.phase) ? 3 : 5);
+    expect(rows.map(rank)).toEqual([...rows.map(rank)].sort((a, b) => a - b));
+    const mi = (r) => parseFloat(r.walk);
+    const primaries = rows.filter(r => /^Primary/.test(r.phase));
+    expect(primaries.map(mi)).toEqual([...primaries.map(mi)].sort((a, b) => a - b));
+  });
+
+  test('the river is not ignored: a school across the Thames is flagged ⚠ and sorts far down; nearby ones are not flagged', async () => {
+    const rows = a2Rows((await run('b3-se16-area')).body);
+    const peters = rows.find(r => /St Peter's London Docks/.test(r.name));
+    expect(peters.walk).toMatch(/⚠$/);
+    expect(parseFloat(peters.walk)).toBeGreaterThan(1.5);            // more than a mile and a half on foot, within a mile as the crow flies
+    expect(rows.find(r => /^Redriff Primary/.test(r.name)).walk).not.toContain('⚠');
+  });
+
+  test('state schools carry real bands; special and independent schools are listed but not scored', async () => {
+    const rows = a2Rows((await run('b3-se16-area')).body);
+    const redriff = rows.find(r => /^Redriff Primary/.test(r.name));
+    expect(redriff.inspection).toMatch(/^Outstanding/);
+    expect(redriff.results).toMatch(/^Strong \(reading, writing & maths \d+%\)$/);
+    expect(redriff.overall).toBe('Strong');
+    for (const r of rows.filter(x => /^(Special|Independent)/.test(x.phase))) expect(r.overall).toBe('not scored');
+    expect(rows.some(r => /^Secondary/.test(r.phase) && /Attainment 8 \d/.test(r.results))).toBe(true);
+  });
+
+  test('a stale Ofsted grade (more than six years old) is shown as out of date and not counted', async () => {
+    const rows = a2Rows((await run('b3-se16-area')).body);
+    const stale = rows.filter(r => /out of date/.test(r.inspection));
+    expect(stale.length).toBeGreaterThan(0);
+    for (const r of stale) expect(r.overall).toMatch(/\(results only\)|^—$/);
+  });
+
+  test('the secondary shortage is called out (only two secondary schools within a mile here)', async () => {
+    expect(get((await run('b3-se16-area')).body, /^A2\. Nearby/).body).toMatch(/Only 2 secondary or all-through schools are within a mile/);
+  });
+
+  test('the model is handed the same table, with the detour spelled out, and told not to repeat or re-score it', async () => {
+    const { modelPayloads } = await run('b3-se16-area');
+    const text = modelPayloads[0].instructions;
+    expect(text).toMatch(/Pre-fetched school table for SE16 5LQ/);
+    expect(text).toMatch(/St Peter's London Docks CofE Primary School \(URN \d+\) \| Primary 3–11 \| walk [\d.]+ mi\/\d+ min \(LONG DETOUR/);
+    expect(text).toMatch(/do NOT repeat or re-derive it/);
+    expect(text).toMatch(/Do NOT run a web search to build a school list/);     // the prompt itself
+  });
+
+  test('the walk was routed in ONE request and the outcome is logged', async () => {
+    const { logs } = await run('b3-se16-area');
+    expect(logs.find(l => l.event === 'area_schools_walking')).toMatchObject({ available: true });
+    expect(logs.find(l => l.event === 'area_schools_ok')).toMatchObject({ walkingAvailable: true, widened: false });
+  });
+});

@@ -141,3 +141,37 @@ describe('Branch 2: the SECOND school does not resolve in the government registe
     expect(r.logs.some(l => l.event === 'govuk_gias_second_chance')).toBe(false);
   }, SLOW);
 });
+
+describe('Branch 3: the area table degrades honestly', () => {
+  const rowsOf = (body) => body.sections.find(x => /^A2\. Nearby/.test(x.heading)).body;
+  const down = (re) => (e) => (re.test(e.url) ? { ...e, status: 503, blob: undefined } : null);
+
+  test('walking-route service down → still a full table, with straight-line distances marked as such', async () => {
+    const r = await runScenario('b3-se16-area', { override: down(/routing\.openstreetmap\.de/) });
+    expect(r.body.status).toBe('completed');
+    const a2 = rowsOf(r.body);
+    expect(a2).toMatch(/_\*Straight-line distances \(the walking-route service did not answer\)/);
+    expect(a2).toMatch(/\| \d\.\d+ mi\* \|/);
+    expect(a2).not.toContain('⚠ The walk is at least');
+    expect(r.logs.find(l => l.event === 'area_schools_walking')).toMatchObject({ available: false });
+    expect(r.modelPayloads[0].instructions).not.toContain('(LONG DETOUR vs straight line)');   // not told about detours we could not measure
+  }, SLOW);
+
+  test('Ofsted down → results bands remain, the Inspection column is a dash, and every school is still listed', async () => {
+    const r = await runScenario('b3-se16-area', { override: down(/reports\.ofsted\.gov\.uk/) });
+    const a2 = rowsOf(r.body);
+    expect(a2).toMatch(/\| Strong \(reading, writing & maths \d+%\)/);
+    const redriff = a2.split('\n').find(l => /^\| \*\*Redriff Primary/.test(l));
+    expect(redriff.split('|')[4].trim()).toBe('—');
+    expect(a2.split('\n').filter(l => l.startsWith('| **')).length).toBeGreaterThanOrEqual(25);
+  }, SLOW);
+
+  test('the EES results API down → inspection bands remain; results show a dash, not "no results yet"', async () => {
+    const r = await runScenario('b3-se16-area', { override: down(/api\.education\.gov\.uk/) });
+    const redriff = rowsOf(r.body).split('\n').find(l => /^\| \*\*Redriff Primary/.test(l));
+    const cells = redriff.split('|').map(c => c.trim());
+    expect(cells[4]).toMatch(/^Outstanding/);
+    expect(cells[5]).toBe('—');
+    expect(cells[6]).toBe('Strong (inspection only)');
+  }, SLOW);
+});

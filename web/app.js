@@ -235,11 +235,28 @@
     return line.replace(/^\||\|$/g, "").split("|").map(function (c) { return c.trim(); });
   }
 
+  // "Strong (reading, writing & maths 89%)" -> a coloured "Strong" chip followed by the detail. Ofsted's own words
+  // (Outstanding, Requires improvement, Inadequate) take the colour of the band they map to.
+  var BAND_WORDS = { strong: "strong", outstanding: "strong", exceptional: "strong", good: "good", mixed: "mixed", "requires improvement": "mixed", weak: "weak", inadequate: "weak" };
+  function appendBandChip(td, cell) {
+    if (/out of date/i.test(cell)) return false;      // a stale grade is shown plainly, never as a live colour
+    var m = /^(strong|outstanding|exceptional|good|mixed|requires improvement|weak|inadequate)\b/i.exec(String(cell).trim());
+    if (!m) return false;
+    var chip = document.createElement("span");
+    chip.className = "band-chip rating-" + BAND_WORDS[m[1].toLowerCase()];
+    chip.textContent = m[1];
+    td.appendChild(chip);
+    var rest = String(cell).trim().slice(m[1].length);
+    if (rest) td.appendChild(document.createTextNode(rest));
+    return true;
+  }
+
   function renderTable(container, tableLines) {
     var table = document.createElement("table");
     var tbody = null;
     var colCount = 0;
     var isEvidenceTable = false; // only C1 has "Evidence level" column
+    var bandCols = [];           // area school table: columns whose cells start with a band word get a colour chip
 
     tableLines.forEach(function (line, i) {
       if (isTableSeparator(line)) return;
@@ -248,6 +265,7 @@
         colCount = cells.length;
         // Detect C1 table by "Evidence level" header
         isEvidenceTable = cells.some(function (c) { return /evidence\s*level/i.test(c); });
+        cells.forEach(function (c, ci) { if (/^(inspection|results|overall)$/i.test(c) && cells.indexOf("School") === 0) bandCols.push(ci); });
         var thead = document.createElement("thead");
         var tr = document.createElement("tr");
         cells.forEach(function (cell) {
@@ -280,6 +298,7 @@
               return;
             }
           }
+          if (bandCols.indexOf(ci) !== -1 && appendBandChip(td, cell)) { tr.appendChild(td); return; }
           appendTextWithLinks(td, cell);
           tr.appendChild(td);
         });

@@ -648,6 +648,9 @@ When TD-007 is complete (bundled Ofsted outcomes by URN), each injected school c
 
 ---
 
+
+**RESOLVED 2026-12-01:** the Branch 3 school list now carries Ofsted evidence, results and bands per school (area-schools.js; see TD-031 for what remains).
+
 ## TD-027 · Performance data — live EES queries per request, with known gaps
 **Severity:** Medium — works, but is live per-request and covers less than the old CSV
 **Files:** `functions/research/ees-school.js`, `sources/ees-school-map.json`, `scripts/build-ees-map.mjs`
@@ -857,3 +860,26 @@ Facts worth keeping:
 - Not available school-level in the API at all: absence, SEN, workforce, admissions offers, exclusions (LA-level only). Branches 3 and 4 need the
   LA-level sets; not yet audited.
 - Contract tests for these three sets run daily (`ees.contract.test.js`): they check the labels we look up by name still exist.
+
+
+## TD-031 · Branch 3 area table: provisional scoring, and dependencies to watch (2026-12-01)
+**Severity:** Medium — new, works, but built on a free routing service and ~45 per-request page and API reads
+**Files:** `functions/research/area-schools.js`, `index.js` (Branch 3), `.md/prompt_branch_3_postcode_or_area.md`
+
+- **Scoring is "let's try".** Thresholds (primary +/-10 points, secondary Attainment 8 +/-5, six-year staleness, report-card
+  mapping) are the owner's starting point, not validated. They are printed under the table, so they are visible and changeable in one place.
+- **Walking routes use a free community service** (`routing.openstreetmap.de`, foot profile; no SLA, fair-use). On any failure the table falls back to
+  straight-line distances, marked. Production should move to a keyed service (OpenRouteService has a free tier) or a self-hosted router.
+  The public OSRM demo's "foot" profile returns CAR distances: do not use it. A live contract test watches the service daily.
+- **Ofsted is read per school** (the page only, no PDF: `getOfstedData(urn, { light: true })`), 2 requests for some. Live: 25 schools ~10 s.
+  The page often lacks a single grade now (report cards): we use area grades, and never present a grade over six years old as current. The real fix is
+  the bundled Ofsted file already tracked as TD-007.
+- **No Progress 8 anywhere**: the DfE has not published it for the 2024/25 and 2025/26 cohorts (the 2020 KS2 tests that feed it were cancelled), so secondary
+  scoring uses Attainment 8, which is attainment, not progress, and says so.
+- **Freshness (open decision):** the KS4 data set already holds provisional 2025/26 results (Reigate School Attainment 8: 51.3 vs 52.4 in 2024/25), but the whole
+  pipeline is pinned to 2024/25 (`period` in `ees-school-map.json`, the hard-coded national averages, the LA lookups). KS2 stops at 2024/25. Moving to 2025/26 for KS4 is a
+  deliberate change across Branches 1-3, not a tweak.
+- **Intake is not in the table** (free school meals % from the census would be one more request per school); the roll comes from the bundled GIAS index.
+- **One mile for all phases** (owner's call). Around SE16 5LQ that leaves only two secondary schools, one across the river; the table says so when there are fewer than three.
+- Branch 3 is still a single model call: no header summary or traffic-light scorecard yet (planned for every branch).
+**Done when:** thresholds are agreed, a keyed or self-hosted router is in place, and Ofsted is bundled (TD-007).

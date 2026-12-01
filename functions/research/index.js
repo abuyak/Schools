@@ -1,7 +1,8 @@
 import { readFileSync } from 'fs';
 import { join, dirname } from 'path';
 import { fileURLToPath } from 'url';
-import { fetchGovDataForPrompt, renderPartA, renderPartAComparison, computeFlags, getAreaData, renderPartBArea, fetchSchoolsInArea, renderPartASchools } from './govuk.js';
+import { fetchGovDataForPrompt, renderPartA, renderPartAComparison, computeFlags, getAreaData, renderPartBArea, fetchSchoolsInArea, renderPartASchools, getOfstedData, safeFetchJson, NATIONAL_AVG } from './govuk.js';
+import { buildAreaSchoolRows, renderAreaSchools, areaSchoolsModelBlock, RADIUS_MILES } from './area-schools.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 
@@ -1648,27 +1649,32 @@ export const handler = async (event) => {
         partBSections = renderPartBArea(area);
         govukMs = Date.now() - govukT0;
 
-        // Find nearby schools using the bundled GIAS index (TD-008)
+        // Schools within a mile (any postcode district), sorted and banded by code (area-schools.js; TD-008 index)
         const lat = area?.lat, lon = area?.lon;
         if (lat != null && lon != null) {
-          const outward = (postcode || '').replace(/\s+/g, '').match(/^[A-Z]{1,2}\d{1,2}[A-Z]?/i)?.[0]?.toUpperCase();
-          let schools = [];
-          if (outward) {
-            const nearby = fetchSchoolsInArea(lat, lon, 5, 500);
-            schools = nearby.filter(s => {
-              const pc = (s.Postcode || s['Postcode'] || '').toUpperCase().trim();
-              const schoolOutward = pc.match(/^[A-Z]{1,2}\d{1,2}[A-Z]?/i)?.[0]?.toUpperCase();
-              return schoolOutward === outward;
-            });
-          }
-          if (!schools.length) {
-            schools = fetchSchoolsInArea(lat, lon, 0.5, 20);
-          }
-          if (schools.length) {
-            const a2Section = renderPartASchools(schools, postcode, outward);
-            if (a2Section) {
-              a2Section._partLabel = 'Part A — Official Record';
-              partASections = [a2Section];
+          const isOpen = (s) => !s['EstablishmentStatus (name)'] || /open/i.test(s['EstablishmentStatus (name)']);
+          let candidates = fetchSchoolsInArea(lat, lon, RADIUS_MILES, 80).filter(isOpen);
+          let widened = false;
+          if (candidates.length < 3) { candidates = fetchSchoolsInArea(lat, lon, 2, 80).filter(isOpen); widened = true; }
+          const where = (postcode || '').toUpperCase();
+          if (candidates.length) {
+            try {
+              const { rows, walkingAvailable } = await buildAreaSchoolRows({
+                origin: { lat, lon }, schools: candidates,
+                deps: { fetchJson: (u) => safeFetchJson(u), getOfsted: (urn) => getOfstedData(urn, { light: true }), national: NATIONAL_AVG, log },
+              });
+              const a2Section = renderAreaSchools(rows, { where, walkingAvailable, widened });
+              if (a2Section) {
+                a2Section._partLabel = 'Part A — Official Record';
+                partASections = [a2Section];
+                instructions += areaSchoolsModelBlock(rows, where, NATIONAL_AVG);
+                log('area_schools_ok', { where, candidates: candidates.length, banded: rows.filter(r => r.bands?.overall).length, walkingAvailable, widened });
+              }
+            } catch (err) {
+              // Never lose the list: fall back to the plain one
+              log('area_schools_error', { error: String(err.message ?? err).slice(0, 200) });
+              const a2Section = renderPartASchools(candidates, postcode, null);
+              if (a2Section) { a2Section._partLabel = 'Part A — Official Record'; partASections = [a2Section]; }
             }
           }
         }

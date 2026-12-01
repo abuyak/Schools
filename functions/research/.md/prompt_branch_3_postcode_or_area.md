@@ -20,27 +20,17 @@ The unit of analysis is the **area ecosystem** — the mix of schools, the depth
 
 ---
 
-## School Discovery (CRITICAL — do before writing any section)
+## Schools: use the pre-fetched table (CRITICAL)
 
-You MUST run a thorough multi-step school search before writing A2 or A3. Do not rely on a single search.
-
-**Step 1 — Government school register:**
-Search `[postcode/area] schools get-information-schools.service.gov.uk` or `GIAS schools near [postcode]` to get the authoritative list of all schools in the area.
-
-**Step 2 — Ofsted area search:**
-Search `site:reports.ofsted.gov.uk [area name]` to find all inspected schools in the area with their grades.
-
-**Step 3 — Cross-reference with performance data:**
-For each promising school found, search `[school name] compare-school-performance` to get Attainment 8 / Progress 8 / KS2 results.
-
-**Step 4 — Fill gaps:**
-Search `[postcode/area] best schools` and `[area name] primary schools` to catch any schools missed by steps 1–3.
+The end of these instructions contains a **pre-fetched school table**: every open school within a mile (as the crow flies) of the postcode, with its phase and ages, WALKING distance, latest Ofsted evidence, headline results and a band (Strong / Good / Mixed / Weak). The same table is already shown to the user as section A2. It is the single source of truth for which schools exist and how they score.
 
 **Rules:**
-- You MUST run steps 1–3 before writing A2. A shortlist built from incomplete data is a failure.
-- If you haven't found at least 5 schools in the area, keep searching.
-- Prefer schools within a realistic commute radius (~2 miles for primary, ~4 miles for secondary).
-- When in doubt, include a school in A2 — parents want to know it exists even if it's not perfect.
+- Do NOT run a web search to build a school list, and do NOT re-score, re-rank or contradict the bands. Copy bands and numbers exactly as given; never invent a figure that is not in the table.
+- Walking distance beats straight-line distance. A school marked LONG DETOUR is much further on foot than it looks (a river, railway or tunnel in the way): say so, and do not recommend it as "close".
+- Use web search ONLY for what the table cannot tell you: how hard it is to get in (oversubscription, catchment, faith or selective criteria, sibling priority), and anything notable in a school's latest inspection report.
+- If the table has no secondary or all-through school, say so plainly. Secondary schools often draw from further than a mile: you may name the nearest secondary options you find by search, clearly marked as outside the one-mile table.
+- Independent, special and nursery schools are listed but not scored. Independents' GCSE figures are not comparable with state schools (they sit IGCSEs, which the DfE figures do not count); never rank them on those figures.
+- All-through schools (for example ages 4–18) cover both phases: consider them for primary AND secondary families.
 
 ---
 
@@ -69,7 +59,7 @@ If a child description was provided, include a one-line fit verdict. Do not pre-
 
 ### A2. Nearby Schools
 
-**This section is rendered server-side from the GIAS school register and will already be shown to the user.** Do NOT output an A2 section. The full list of all schools within 2 miles, grouped by phase, is already displayed.
+**This section is rendered server-side and will already be shown to the user.** Do NOT output an A2 section. It is one table of every open school within a mile (as the crow flies), sorted by phase then WALKING distance, with Ofsted, results and an overall band for each state school.
 
 ---
 
@@ -77,7 +67,7 @@ If a child description was provided, include a one-line fit verdict. Do not pre-
 
 **Output heading:** `## A3. Quick Comparison Grid`
 
-A lightweight side-by-side table for the shortlisted schools. This is a SCAN, not a deep comparison (Prompt 2 does that). Keep it compact.
+A lightweight shortlist: choose the 3–5 best-fitting schools FROM THE PRE-FETCHED TABLE (include at least one primary and one secondary or all-through school where the table has them). This is a SCAN, not a deep comparison (Prompt 2 does that). Keep it compact. Do not change a band or a number from the table.
 
 ```
 | School | Academic | Access realism | Best for | Flag |
@@ -85,7 +75,7 @@ A lightweight side-by-side table for the shortlisted schools. This is a SCAN, no
 ```
 
 **Column rules:**
-- **Academic**: one short phrase (e.g. "Strong — P8 +0.5", "Good — KS2 above avg", "Mixed")
+- **Academic**: the table's own results band and figure (e.g. "Strong — reading, writing & maths 89%", "Good — Attainment 8 47.2")
 - **Access realism**: "Open", "Competitive", "Tight catchment", "Faith-limited", "Highly selective"
 - **Best for**: one phrase describing the ideal family/child for this school
 - **Flag**: 🟢 = strong recommendation, 🟡 = conditional/niche, 🔴 = avoid

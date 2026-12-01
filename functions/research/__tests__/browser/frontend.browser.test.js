@@ -173,6 +173,58 @@ describe('Branch 3 — area report', () => {
   }, SLOW);
 });
 
+describe('Branch 3 — the area school table: band words become colour chips', () => {
+  let site;
+  beforeAll(async () => { site = await answered({ branch: 'prompt_branch_3', name: 'b3-se16-area' }); }, SLOW);
+  afterAll(() => site?.close());
+
+  test('the table is a real <table> with the six columns, one row per school, scrollable on its own', async () => {
+    const t = await site.page.$$eval('#answer-sections table.md-table', ts => ts.map(x => [...x.querySelectorAll('thead th')].map(h => h.textContent)).find(h => h[0] === 'School'));
+    expect(t).toEqual(['School', 'Phase · ages', 'Walk', 'Inspection', 'Results', 'Overall']);
+    const rows = await site.page.$$eval('#answer-sections table.md-table tbody tr', rs => rs.filter(r => r.cells.length === 6 && r.cells[1].textContent.includes('·')).length);
+    expect(rows).toBeGreaterThanOrEqual(25);
+  });
+
+  test('Inspection, Results and Overall cells get a coloured chip for their band word; Ofsted\'s own words take their band\'s colour', async () => {
+    const chips = await site.page.$$eval('#answer-sections .band-chip', cs => cs.map(c => ({ text: c.textContent, cls: c.className })));
+    expect(chips.length).toBeGreaterThan(40);
+    const byText = (t) => chips.filter(c => c.text === t).map(c => c.cls);
+    for (const [text, band] of [['Strong', 'strong'], ['Outstanding', 'strong'], ['Good', 'good'], ['Mixed', 'mixed']]) {
+      const found = byText(text);
+      if (found.length) for (const cls of found) expect(cls).toContain(`rating-${band}`);
+    }
+    expect(byText('Strong').length).toBeGreaterThan(0);
+    expect(byText('Outstanding').length).toBeGreaterThan(0);
+  });
+
+  test('a grade marked "out of date" is plain text with no colour chip; so are "ungraded visit" and "not scored"', async () => {
+    const stale = await site.page.$$eval('#answer-sections tbody td', tds => tds.filter(td => /out of date/.test(td.textContent)).map(td => td.querySelectorAll('.band-chip').length));
+    expect(stale.length).toBeGreaterThan(0);
+    expect(stale.every(n => n === 0)).toBe(true);
+    const plain = await site.page.$$eval('#answer-sections tbody td', tds => tds.filter(td => /^(ungraded visit|not scored)/.test(td.textContent.trim())).map(td => td.querySelectorAll('.band-chip').length));
+    expect(plain.every(n => n === 0)).toBe(true);
+  });
+
+  test('the chip is only for the three band columns: school names, phases and walks never get one', async () => {
+    const bad = await site.page.$$eval('#answer-sections tbody tr', rs => rs.filter(r => r.cells.length === 6 && [0, 1, 2].some(i => r.cells[i].querySelector('.band-chip'))).length);
+    expect(bad).toBe(0);
+  });
+
+  test('other tables are untouched: Branch 1\'s inspection table ("Overall grade | Good") gets no chips', async () => {
+    const b1 = await answered({ branch: 'prompt_branch_1', name: 'b1-redriff-primary' });
+    try { expect(await b1.page.$$eval('#answer-sections .band-chip', c => c.length)).toBe(0); } finally { await b1.close(); }
+  }, SLOW);
+
+  test('the walk detour marker ⚠ is visible, and the page does not scroll sideways on a phone', async () => {
+    expect(await site.page.$$eval('#answer-sections tbody td', tds => tds.filter(td => td.textContent.includes('⚠')).length)).toBeGreaterThan(3);
+    const phone = await answered({ branch: 'prompt_branch_3', name: 'b3-se16-area', viewport: { width: 375, height: 812 } });
+    try {
+      const m = await phone.page.evaluate(() => ({ page: document.documentElement.scrollWidth, view: window.innerWidth }));
+      expect(m.page).toBeLessThanOrEqual(m.view);
+    } finally { await phone.close(); }
+  }, SLOW);
+});
+
 describe('when the backend degrades, the page says so and keeps what it has', () => {
   test('a PARTIAL report (call 2 failed) still draws the header and the Part A tables', async () => {
     const site = await answered({ branch: 'prompt_branch_1', name: 'b1-partial' });

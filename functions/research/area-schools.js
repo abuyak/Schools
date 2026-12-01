@@ -1,0 +1,301 @@
+/**
+ * area-schools.js — Branch 3 "what are the schools like near here": a sorted, scored table made by code.
+ *
+ * Why this exists: the Branch 3 list used to be every school in the same POSTCODE DISTRICT, with no quality data,
+ * so schools just across a district border vanished and there was nothing to rank by. Now:
+ *
+ *   1. Candidates = every open school within a mile in a straight line (any district).
+ *   2. A free walking-route service gives the REAL walking distance for all of them in one request, because a
+ *      straight line ignores rivers, railways and tunnels (St Peter's London Docks: 0.85 mi as the crow flies,
+ *      1.76 mi / 40 min on foot). A walk much longer than the line is flagged.
+ *   3. One row per school: phase and ages, walk, Ofsted grade, headline results, an overall band. Fixed, published
+ *      criteria (see CRITERIA_TEXT); independent, special and nursery schools are listed but not scored.
+ *   4. One table, sorted so no school type is lost: primary, secondary, ALL-THROUGH, sixth form, then special,
+ *      independent, nursery; nearest walk first inside each.
+ *
+ * Every external call is injected (`deps`), so the whole thing is testable offline against recorded traffic.
+ */
+
+import { eesQueryUrl, buildNamespace, loadEesMap } from './ees-school.js';
+
+export const RADIUS_MILES = 1;
+export const WALK_URL = 'https://routing.openstreetmap.de/routed-foot/table/v1/driving';
+
+// ── Fixed criteria ───────────────────────────────────────────────────────────────────────────────────────────────
+export const BANDS = ['weak', 'mixed', 'good', 'strong'];           // index = score 0..3
+const OFSTED_BAND = { outstanding: 'strong', good: 'good', 'requires improvement': 'mixed', inadequate: 'weak' };
+
+/** Primary results: % meeting the expected standard in reading, writing and maths, in points vs the national figure. */
+export function bandPrimaryResults(rwmPct, national) {
+  if (rwmPct == null || national == null) return null;
+  const d = rwmPct - national;
+  return d >= 10 ? 'strong' : d >= 0 ? 'good' : d >= -10 ? 'mixed' : 'weak';
+}
+/** Secondary results: Attainment 8 vs the national average (Progress 8 is not published for recent cohorts). */
+export function bandSecondaryResults(att8, national) {
+  if (att8 == null || national == null) return null;
+  const d = att8 - national;
+  return d >= 5 ? 'strong' : d >= 0 ? 'good' : d >= -5 ? 'mixed' : 'weak';
+}
+export function bandOfsted(overall) { return OFSTED_BAND[String(overall ?? '').trim().toLowerCase()] ?? null; }
+
+const OLD_POINTS = { outstanding: 3, good: 2, 'requires improvement': 1, inadequate: 0 };
+const OLD_AREAS = ['qualityOfEducation', 'behaviour', 'personalDevelopment', 'leadership'];
+export const STALE_YEARS = 6;
+const ageYears = (d, now) => { const t = Date.parse(d); return Number.isNaN(t) ? null : (now - t) / (365.25 * 864e5); };
+
+/**
+ * What the Ofsted page lets us say about inspection, newest evidence first, and never a stale grade as current:
+ *   1. the latest inspection's own overall grade;  2. its area grades (old framework: average of the four main areas;
+ *   report card: see bandReportCard);  3. the last graded inspection, but only if it is at most 6 years old.
+ * An older grade is still SHOWN (with its date and "out of date") but not banded.
+ * @returns {{band:string|null, text:string, basis:string}|null}
+ */
+export function inspectionSignal(o, now = Date.now()) {
+  if (!o) return null;
+  const month = (d) => (d ? String(d).replace(/^\d{1,2}\s+/, '') : '');
+  const latest = o.pageDate ?? o.date ?? null;
+  const direct = bandOfsted(o.pageOverall);
+  if (direct) return { band: direct, text: `${o.pageOverall}${latest ? ` (${month(latest)})` : ''}`, basis: 'overall' };
+  const oldPts = OLD_AREAS.map(k => OLD_POINTS[String(o[k] ?? '').trim().toLowerCase()]).filter(x => x !== undefined);
+  if (oldPts.length >= 3) {
+    const band = BANDS[Math.round(oldPts.reduce((a, b) => a + b, 0) / oldPts.length + 1e-9)];
+    return { band, text: `${cap(band)} (from area grades${latest ? `, ${month(latest)}` : ''})`, basis: 'areas' };
+  }
+  const card = bandReportCard(o);
+  if (card) return { band: card, text: `${cap(card)} (report card${latest ? `, ${month(latest)}` : ''})`, basis: 'report-card' };
+  const graded = bandOfsted(o.overall);
+  if (graded) {
+    const age = ageYears(o.date, now);
+    if (age != null && age <= STALE_YEARS) return { band: graded, text: `${o.overall}${o.date ? ` (${month(o.date)})` : ''}`, basis: 'overall' };
+    return { band: null, text: `${o.overall}${o.date ? ` (${month(o.date)}, out of date)` : ' (out of date)'}`, basis: 'stale' };
+  }
+  return latest ? { band: null, text: `ungraded visit (${month(latest)})`, basis: 'ungraded' } : null;
+}
+
+// Report cards (Ofsted, from Nov 2025) rate several areas and give no overall grade. Points per area: Exceptional 3,
+// Strong standard / Expected standard 2 (Ofsted's "expected standard" is what a good school should be), Needs attention 1,
+// Urgent improvement 0; the band is the rounded average over the areas present.
+const REPORT_CARD_POINTS = { exceptional: 3, 'strong standard': 2, strong: 2, 'expected standard': 2, expected: 2, 'needs attention': 1, 'urgent improvement': 0 };
+const REPORT_CARD_AREAS = ['achievement', 'attendance', 'curriculum', 'inclusion', 'leadershipGov', 'wellbeing', 'post16'];
+export function bandReportCard(ofsted) {
+  const pts = REPORT_CARD_AREAS.map(k => REPORT_CARD_POINTS[String(ofsted?.[k] ?? '').trim().toLowerCase()]).filter(x => x !== undefined);
+  if (!pts.length) return null;
+  return BANDS[Math.min(3, Math.max(0, Math.round(pts.reduce((a, b) => a + b, 0) / pts.length + 1e-9)))];
+}
+
+/** The average of the bands we could score (at least one needed), rounded to the nearest band. */
+export function overallBand(bands) {
+  const scored = bands.filter(Boolean).map(b => BANDS.indexOf(b));
+  if (!scored.length) return null;
+  const mean = scored.reduce((a, b) => a + b, 0) / scored.length;
+  return BANDS[Math.min(3, Math.max(0, Math.round(mean + 1e-9)))];
+}
+
+// ── Phase ────────────────────────────────────────────────────────────────────────────────────────────────────────
+export const GROUPS = {
+  primary:       { order: 1, label: 'Primary',     scored: true },
+  secondary:     { order: 2, label: 'Secondary',   scored: true },
+  'all-through': { order: 3, label: 'All-through', scored: true },
+  'sixth-form':  { order: 4, label: 'Sixth form',  scored: false },
+  special:       { order: 5, label: 'Special',     scored: false },
+  independent:   { order: 6, label: 'Independent', scored: false },
+  nursery:       { order: 7, label: 'Nursery',     scored: false },
+  other:         { order: 8, label: 'Other',       scored: false },
+};
+
+/** From the GIAS record: the statutory age range decides phase, so all-through schools are never lost in "Other". */
+export function classifySchool(s) {
+  const type = String(s['TypeOfEstablishment (name)'] ?? '').toLowerCase();
+  const phase = String(s['PhaseOfEducation (name)'] ?? '').toLowerCase();
+  const lo = Number(s.StatutoryLowAge), hi = Number(s.StatutoryHighAge);
+  if (/special/.test(type)) return 'special';
+  if (/independent/.test(type)) return 'independent';
+  if (phase === 'nursery' || (!Number.isNaN(hi) && hi <= 5)) return 'nursery';
+  if (Number.isNaN(lo) || Number.isNaN(hi)) return 'other';
+  if (lo >= 14) return 'sixth-form';
+  if (lo <= 8 && hi >= 15) return 'all-through';
+  if (hi <= 12) return 'primary';                       // infant, junior, first and primary schools
+  if (lo >= 7 && hi <= 14) return 'other';              // middle schools
+  if (lo >= 9 && hi >= 13) return 'secondary';
+  return 'other';
+}
+
+// ── Walking distance ─────────────────────────────────────────────────────────────────────────────────────────────
+/** Walking is "much longer" when it is at least 1.5x the straight line AND at least 0.3 mi further. */
+export function isDetour(straightMi, walkMi) {
+  return walkMi != null && straightMi != null && walkMi >= 1.5 * straightMi && walkMi - straightMi >= 0.3;
+}
+
+/**
+ * One request for every school: origin first, then each school. Free OpenStreetMap-based service with no SLA, so any
+ * failure returns null and the table falls back to (labelled) straight-line distances.
+ * @returns {Promise<Map<string,{miles:number, minutes:number}>|null>}
+ */
+export async function fetchWalking(origin, schools, { fetchFn = fetch, timeoutMs = 7000 } = {}) {
+  if (!schools.length) return new Map();
+  const coords = [origin, ...schools].map(p => `${p.lon},${p.lat}`).join(';');
+  try {
+    const res = await fetchFn(`${WALK_URL}/${coords}?sources=0&annotations=distance,duration`, {
+      headers: { 'User-Agent': 'SchoolScanner/1.0 (school choice research)' }, signal: AbortSignal.timeout(timeoutMs),
+    });
+    if (!res.ok) return null;
+    const d = await res.json();
+    if (d.code !== 'Ok' || !d.distances?.[0]) return null;
+    const out = new Map();
+    schools.forEach((s, i) => {
+      const m = d.distances[0][i + 1], t = d.durations?.[0]?.[i + 1];
+      if (m != null && t != null) out.set(String(s.urn), { miles: m / 1609.344, minutes: t / 60 });
+    });
+    return out;
+  } catch { return null; }
+}
+
+// ── Headline results (reuses the parity-verified EES mapping) ─────────────────────────────────────────────────────
+async function headline(urn, key, fetchJson) {
+  const spec = loadEesMap()[key];
+  const data = await fetchJson(eesQueryUrl(spec.dataSetId, urn));
+  if (!data || !Array.isArray(data.results)) return { failed: true };
+  if (!data.results.length) return {};
+  const vars = Object.fromEntries(buildNamespace(spec, data.results).map(r => [r.variable, r.value]));
+  const num = (v) => (v == null ? null : Number(String(v).replace('%', '')));
+  return key === 'KS2' ? { rwm: num(vars.PTRWM_EXP) } : { att8: num(vars.ATT8SCR) };
+}
+
+/** Runs `fn` over `items`, at most `n` at a time, keeping order. */
+export async function mapLimit(items, n, fn) {
+  const out = new Array(items.length);
+  let next = 0;
+  await Promise.all(Array.from({ length: Math.min(n, items.length) }, async () => {
+    while (next < items.length) { const i = next++; out[i] = await fn(items[i], i); }
+  }));
+  return out;
+}
+
+// ── Rows ─────────────────────────────────────────────────────────────────────────────────────────────────────────
+/**
+ * @param {object} p
+ * @param {{lat:number, lon:number}} p.origin
+ * @param {object[]} p.schools  GIAS index records with distanceMiles (straight line)
+ * @param {object} p.deps  { fetchJson(url), getOfsted(urn)->{overall,date}|null, national:{KS2:{PTRWM_EXP},KS4:{ATT8SCR}}, fetchFn?, log? }
+ */
+export async function buildAreaSchoolRows({ origin, schools, deps }) {
+  const { fetchJson, getOfsted, national, fetchFn, log = () => {} } = deps;
+  const walking = await fetchWalking(origin, schools, { fetchFn });
+  log('area_schools_walking', { requested: schools.length, ok: walking ? walking.size : 0, available: !!walking });
+
+  const rows = await mapLimit(schools, 8, async (s) => {
+    const group = classifySchool(s);
+    const urn = String(s.urn);
+    const row = {
+      urn, name: s.EstablishmentName, group, label: GROUPS[group].label,
+      ages: s.StatutoryLowAge != null && s.StatutoryHighAge != null ? `${s.StatutoryLowAge}–${s.StatutoryHighAge}` : null,
+      roll: s.NumberOfPupils ? Number(s.NumberOfPupils) : null,
+      type: s['TypeOfEstablishment (name)'] ?? null, gender: s['Gender (name)'] ?? null, admissions: s['AdmissionsPolicy (name)'] ?? null,
+      straightMi: s.distanceMiles, walk: walking?.get(urn) ?? null,
+      ofsted: null, ks2: null, ks4: null, bands: {},
+    };
+    row.detour = isDetour(row.straightMi, row.walk?.miles);
+    if (!GROUPS[group].scored) return row;                    // listed, not scored
+
+    const wantKs2 = group === 'primary' || group === 'all-through';
+    const wantKs4 = group === 'secondary' || group === 'all-through';
+    const [ofsted, ks2, ks4] = await Promise.all([
+      getOfsted(urn).catch(() => null),
+      wantKs2 ? headline(urn, 'KS2', fetchJson) : null,
+      wantKs4 ? headline(urn, 'KS4', fetchJson) : null,
+    ]);
+    const insp = inspectionSignal(ofsted, deps.now ?? Date.now());
+    row.ofsted = insp;                                        // { band, text, basis } | null
+    row.ks2 = ks2; row.ks4 = ks4;
+    row.bands.inspection = insp?.band ?? null;
+    row.bands.ks2 = bandPrimaryResults(ks2?.rwm, national.KS2.PTRWM_EXP);
+    row.bands.ks4 = bandSecondaryResults(ks4?.att8, national.KS4.ATT8SCR);
+    row.bands.results = overallBand([row.bands.ks2, row.bands.ks4]);
+    row.bands.overall = overallBand([row.bands.inspection, row.bands.ks2, row.bands.ks4]);
+    // an overall that rests on one measure says so, rather than looking as solid as one with both
+    row.bands.basis = row.bands.inspection && row.bands.results ? 'both' : row.bands.inspection ? 'inspection only' : row.bands.results ? 'results only' : null;
+    return row;
+  });
+
+  rows.sort((a, b) => GROUPS[a.group].order - GROUPS[b.group].order
+    || (a.walk?.miles ?? a.straightMi) - (b.walk?.miles ?? b.straightMi)
+    || a.name.localeCompare(b.name));
+  return { rows, walkingAvailable: !!walking };
+}
+
+// ── Rendering ────────────────────────────────────────────────────────────────────────────────────────────────────
+const cap = (b) => (b ? b[0].toUpperCase() + b.slice(1) : '');
+const BAND_FOR_WORD = { strong: 'Strong', good: 'Good', mixed: 'Mixed', weak: 'Weak' };
+
+export const CRITERIA_TEXT = [
+  '**How the bands work** (the same rules for every school):',
+  '- **Inspection** — the latest Ofsted inspection: Outstanding = Strong, Good = Good, Requires improvement = Mixed, Inadequate = Weak. Where a page shows area grades but no single grade we average them (old framework: the four main areas; newer report cards: Exceptional = Strong, Strong standard or Expected standard = Good, Needs attention = Mixed, Urgent improvement = Weak). A grade more than six years old is shown but not banded.',
+  '- **Results** — primary: % of pupils meeting the expected standard in reading, writing and maths against the national figure (Strong = 10+ points above, Good = at or above, Mixed = up to 10 below, Weak = more than 10 below). Secondary: Attainment 8 against the national average (Strong = 5+ above, Good = at or above, Mixed = up to 5 below, Weak = more than 5 below). Progress 8 is not published for recent year groups. All-through schools are banded on both.',
+  '- **Overall** — the average of the bands we could score (at least one is needed).',
+  '- Independent, special and nursery schools are listed but not scored: independents are inspected by ISI, and their GCSE figures are not comparable with state schools.',
+];
+
+function resultsCell(r) {
+  const parts = [];
+  if (r.ks2?.rwm != null) parts.push(`reading, writing & maths ${r.ks2.rwm}%`);
+  if (r.ks4?.att8 != null) parts.push(`Attainment 8 ${r.ks4.att8}`);
+  if (!parts.length) {
+    if (r.ks2?.failed || r.ks4?.failed) return '—';
+    const hi = Number(String(r.ages ?? '').split('–')[1]);
+    return hi && hi <= 8 ? 'n/a (infant school)' : 'no results yet';        // infants sit no KS2 tests
+  }
+  return `${cap(r.bands.results)} (${parts.join(' · ')})`;
+}
+function inspectionCell(r) { return r.ofsted?.text ?? '—'; }
+function walkCell(r, walkingAvailable) {
+  if (r.walk) return `${r.walk.miles.toFixed(1)} mi · ${Math.round(r.walk.minutes)} min${r.detour ? ' ⚠' : ''}`;
+  return walkingAvailable ? `${r.straightMi} mi (straight line)` : `${r.straightMi} mi*`;
+}
+function schoolCell(r) {
+  const extras = [r.roll ? `${r.roll} pupils` : null, r.gender && !/not applicable|mixed/i.test(r.gender) ? r.gender : null,
+    /selective/i.test(r.admissions ?? '') && !/non-selective/i.test(r.admissions ?? '') ? 'selective' : null,
+    /church|catholic|roman|jewish|muslim|faith/i.test(r.name) ? 'faith' : null].filter(Boolean);
+  return `**${r.name}**${extras.length ? ` (${extras.join(', ')})` : ''}`;
+}
+
+/** The A2 section: intro, one sorted table, criteria and distance notes. */
+export function renderAreaSchools(rows, { where, walkingAvailable, widened = false }) {
+  if (!rows.length) return null;
+  const lines = [];
+  const scored = rows.filter(r => GROUPS[r.group].scored).length;
+  lines.push(`${rows.length} schools within ${widened ? '2 miles' : 'a mile'} of ${where} as the crow flies (${scored} state schools banded; the rest are listed, not scored). Sorted by phase, then by walking distance, which is the number that matters.\n`);
+  lines.push('| School | Phase · ages | Walk | Inspection | Results | Overall |');
+  lines.push('|---|---|---:|---|---|---|');
+  for (const r of rows) {
+    const phase = `${r.label}${r.ages ? ` · ${r.ages}` : ''}`;
+    const sc = GROUPS[r.group].scored;
+    lines.push(`| ${schoolCell(r)} | ${phase} | ${walkCell(r, walkingAvailable)} | ${sc ? inspectionCell(r) : '—'} | ${sc ? resultsCell(r) : '—'} | ${sc ? (r.bands.overall ? `${cap(r.bands.overall)}${r.bands.basis === 'both' ? '' : ` (${r.bands.basis})`}` : '—') : 'not scored'} |`);
+  }
+  lines.push('');
+  if (rows.some(r => r.detour)) lines.push('⚠ The walk is at least 1.5 times the straight-line distance (a river, railway or tunnel is in the way), so it is further than it looks on a map.\n');
+  const nSecondary = rows.filter(r => r.group === 'secondary' || r.group === 'all-through').length;
+  if (nSecondary < 3) lines.push(`_Only ${nSecondary === 0 ? 'no' : nSecondary} secondary or all-through school${nSecondary === 1 ? ' is' : 's are'} within a mile. Secondary schools often draw from much further away, so check the wider area before deciding._\n`);
+  lines.push(walkingAvailable
+    ? '_Walking distances use OpenStreetMap routes from the postcode centre; check the route and crossings yourself._'
+    : '_*Straight-line distances (the walking-route service did not answer). Rivers, railways and tunnels can make the real walk much longer._');
+  lines.push('');
+  lines.push(CRITERIA_TEXT.join('\n'));
+  return { heading: 'A2. Nearby Schools', body: lines.join('\n'), flag: 'none' };
+}
+
+/** Compact text for the model: the same facts the reader sees, so its shortlist cannot contradict the table. */
+export function areaSchoolsModelBlock(rows, where, national) {
+  const lines = rows.map(r => {
+    const bits = [`${r.name} (URN ${r.urn})`, `${r.label}${r.ages ? ` ${r.ages}` : ''}`];
+    bits.push(r.walk ? `walk ${r.walk.miles.toFixed(1)} mi/${Math.round(r.walk.minutes)} min${r.detour ? ' (LONG DETOUR vs straight line)' : ''}` : `${r.straightMi} mi straight line`);
+    if (GROUPS[r.group].scored) {
+      bits.push(`Ofsted: ${r.ofsted?.text ?? 'none'}`);
+      if (r.ks2?.rwm != null) bits.push(`KS2 RWM expected ${r.ks2.rwm}% (national ${national.KS2.PTRWM_EXP}%)`);
+      if (r.ks4?.att8 != null) bits.push(`Attainment 8 ${r.ks4.att8} (national ${national.KS4.ATT8SCR})`);
+      bits.push(`overall band: ${r.bands.overall ?? 'unscored'}`);
+    } else bits.push('not scored');
+    return `- ${bits.join(' | ')}`;
+  });
+  return `\n\n---\n## Pre-fetched school table for ${where} (already shown to the user as section A2; do NOT repeat or re-derive it)\n${lines.join('\n')}\n---\n`;
+}
