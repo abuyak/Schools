@@ -3,6 +3,16 @@ name: Test and Deploy
 on:
   push:
     branches: [master]
+    # A push whose changed files are ALL in this list does not deploy (docs-only merges used to redeploy
+    # production with identical code). Listed explicitly, NOT as **/*.md: the prompt files in
+    # functions/research/.md/ are Markdown that the Lambda reads at runtime, so changing one must deploy.
+    paths-ignore:
+      - 'README.md'
+      - 'CLAUDE.md'
+      - 'PROJECT_LOG.md'
+      - 'TECH_DEBT.md'
+      - 'KANBAN.md'
+      - 'docs/**'
   pull_request:
     branches: [master]
   schedule:
