@@ -78,6 +78,18 @@ describe('a government source is down', () => {
     expect(partA(r.body).length).toBeGreaterThanOrEqual(5);        // the other tables are unaffected
   }, SLOW);
 
+  test('only the school census is down → exam data and destinations are unaffected; the cause is logged; intake falls back to a dash, not a zero', async () => {
+    const censusDown = (e) => (/api\.education\.gov\.uk/.test(e.url) && /019e7403-4523/.test(e.url) ? { ...e, status: 503, blob: undefined } : null);
+    const r = await runScenario('b1-reigate-secondary', { override: censusDown });
+    expect(r.body.status).toBe('completed');
+    expect(r.manifests[0]).toMatchObject({ identity: true, performance: true });
+    expect(r.logs.find(l => l.event === 'govuk_perf_fail' && l.dataset === 'CENSUS')).toBeTruthy();
+    const a3 = r.body.sections.find(s => /^A3\. Academic/.test(s.heading)).body;
+    expect(a3).toContain('**Post-16 destinations (2024 leavers)**');                       // destinations still there
+    const a4 = r.body.sections.find(s => /^A4\. Intake/.test(s.heading)).body;
+    expect(a4).not.toMatch(/Pupils on roll \| 1252/);                                      // no census → no roll, and no invented number
+  }, SLOW);
+
   test('Ofsted down → the school still resolves and the report completes', async () => {
     const r = await runScenario('b1-redriff-primary', { override: (e) => (/ofsted\.gov\.uk/.test(e.url) && !/parentview/.test(e.url) ? { ...e, status: 503, blob: undefined } : null) });
     expect(r.body.status).toBe('completed');

@@ -2163,6 +2163,9 @@ export async function fetchParentView(urn) {
  *   govuk_perf_no_data  the school has no exam-data rows in any data set we queried
  *   govuk_perf_ok       at least one namespace was built
  */
+/** KS2_25 / KS4_25 / KS5_25: exam results. (L = identity rows, CENSUS_25 = pupil numbers, *_PUPDEST_/_STUDEST_ = destinations.) */
+const isExamNamespace = (k) => /^KS[245]_\d+$/.test(k);
+
 export async function getPerformanceData(urn, religiousCharacter = null) {
   const { namespaces, status } = await getEesSchoolPerformance(urn, {
     fetchJson: (url) => safeFetchJson(url),
@@ -2170,10 +2173,10 @@ export async function getPerformanceData(urn, religiousCharacter = null) {
   });
 
   for (const [dataset, st] of Object.entries(status)) {
-    if (st === 'fail') glog('govuk_perf_fail', { urn, dataset });
+    if (st === 'fail') glog('govuk_perf_fail', { urn, dataset });   // includes CENSUS, KS4_DEST, DEST_1618
   }
 
-  const examNamespaces = Object.keys(namespaces).filter(k => k !== 'L');
+  const examNamespaces = Object.keys(namespaces).filter(isExamNamespace);
   if (!examNamespaces.length) {
     glog('govuk_perf_no_data', { urn, status });
     // Keep the identity (L) rows if we have them: they feed A1 and need no network.
@@ -3133,7 +3136,7 @@ function fmtAcademicResultsSlim(perf, phase, fallbackNor = null, laPerf = null, 
       { label: "Humanities", var: "PTEBACHUM_E_PTQ_EE", la: "ebEhum" },
       { label: "Languages", var: "PTEBACLAN_E_PTQ_EE", la: "ebElan" },
     ]},
-    { heading: "Post-16 destinations (2023 leavers)", cols: "al", rows: [
+    { heading: "Post-16 destinations", yearVar: "DEST_LEAVERS_YEAR", cols: "al", rows: [
       { label: "% sustained education or employment", var: "OVERALL_DESTPER", la: "destOver" },
       { label: "% in education", var: "EDUCATIONPER", la: "destEdu" },
       { label: "% sixth form college", var: "SIXTH_COLPER" },
@@ -3192,7 +3195,7 @@ const KS5_TOPICS = [
         { label: '% achieving advanced maths', var: 'L3M_PER', eng: String(nat5.advMaths) },
         { label: '% retained to end of course', var: 'PT_RETAINED_ALEV_RET', eng: String(nat5.retained) },
         { label: '% to higher education', var: 'TOT_HEPER' },
-        { label: '% to any sustained destination', var: 'ALL_PROGRESSED' },
+        { label: '% to any sustained destination', var: 'DEST_SUSTAINEDPER' },
       ],
     },
     {
@@ -3224,7 +3227,7 @@ const KS5_TOPICS = [
 
   // A sub-table with no data is kept as its heading plus one italic line, not silently dropped (same rule as the
   // Branch 2 comparison: see COMPARISON_A3_HEADINGS). Only in the user-facing render, not in the model's data block.
-  const STATE_ONLY = new Set(['Progress 8', 'Post-16 destinations (2023 leavers)']);
+  const STATE_ONLY = new Set(['Progress 8', 'Post-16 destinations']);
   const none = (heading) => {
     if (!tablesOnly) return;
     lines.push('');
@@ -3236,7 +3239,8 @@ const KS5_TOPICS = [
     if (!hasData(topic.rows)) { none(topic.heading); return; }
 
     lines.push('');
-    lines.push(`**${topic.heading}**`);
+    const leavers = topic.yearVar ? v(topic.yearVar) : null;   // destinations: "(2024 leavers)"
+    lines.push(`**${topic.heading}${leavers ? ` (${leavers} leavers)` : ''}**`);
 
     const cols = topic.cols;
     const isAll   = cols === 'all' || cols === 'a';
@@ -3988,7 +3992,7 @@ function fmtCensusSlim(performance, schoolEthnicity) {
   };
 
   const nor  = anyNsField('NOR');
-  const fsm  = anyNsField('PNUMFSMEVER');
+  const fsm  = anyNsField('PNUMFSM') ?? anyNsField('PNUMFSMEVER');
   const eal  = anyNsField('PNUMEAL');
   const senK = anyNsField('PSENELK');
   const senE = anyNsField('PSENELSE');
@@ -4003,7 +4007,7 @@ function fmtCensusSlim(performance, schoolEthnicity) {
     lines.push('| Category | School | National avg |');
     lines.push('|---|---:|---:|');
     if (nor)  lines.push(`| Pupils on roll | ${nor} | ~280 primary / ~1,000 secondary |`);
-    if (fsm)  lines.push(`| FSM eligible (last 6 years) | ${fsm} | ~25% primary / ~20% secondary |`);
+    if (fsm)  lines.push(`| FSM eligible | ${fsm} | ~25% primary / ~20% secondary |`);
     if (eal)  lines.push(`| EAL pupils | ${eal} | — |`);
     if (senK) lines.push(`| SEN support | ${senK} | ~13% |`);
     if (senE) lines.push(`| EHC plans | ${senE} | ~4.5% |`);
@@ -4170,13 +4174,13 @@ export const COMPARISON_A3_HEADINGS = {
     'A3.6. Cohort Characteristics', 'A3.7. Disadvantage Gap', 'A3.8. Test Participation',
     'A3.9. Progress — KS1 to KS2', 'A3.10. Results Over Time — KS2'],
   KS4: ['A3.1. Attainment 8', 'A3.2. Progress 8', 'A3.3. Cohort Characteristics', 'A3.4. Grade 5+ and 4+ English & Maths',
-    'A3.5. EBacc Entry by Subject', 'A3.6. Post-16 Destinations (2023 leavers)', 'A3.7. Entry Volumes',
+    'A3.5. EBacc Entry by Subject', 'A3.6. Post-16 Destinations', 'A3.7. Entry Volumes',
     'A3.8. EBacc Subject Achievement', 'A3.9. Results Over Time — KS4', 'A3.10. Subjects Entered — KS4'],
   KS5: ['A3.11. A-level Attainment', 'A3.12. A-level Progress', 'A3.13. A-level Value-Added — Disadvantaged',
     'A3.14. Facilitating Subjects & Destinations', 'A3.15. Tech Levels & Applied General',
     'A3.16. Results Over Time — KS5', 'A3.17. Subjects Entered — KS5'],
 };
-const A3_STATE_ONLY = new Set(['A3.2. Progress 8', 'A3.6. Post-16 Destinations (2023 leavers)']);
+const A3_STATE_ONLY = new Set(['A3.2. Progress 8', 'A3.6. Post-16 Destinations']);
 
 
 function buildComparisonBlock(schools) {
@@ -4234,8 +4238,8 @@ function buildComparisonBlock(schools) {
     rows.push(nsRow('% to higher education', 'TOT_HEPER', '%'));
   }
 
-  const pctOrDash = (s, v) => { const x = _nsField(s, v); return x != null && String(x).trim() !== '' ? String(x).replace(/%$/, '') + '%' : '—'; };
-  rows.push(['FSM eligible %', s => isState(s) ? pctOrDash(s, 'PNUMFSMEVER') : '(indep — near 0%)']);
+  const pctOrDash = (s, ...vars) => { const x = vars.map(n => _nsField(s, n)).find(y => y != null && String(y).trim() !== ''); return x != null ? String(x).replace(/%$/, '') + '%' : '—'; };
+  rows.push(['FSM eligible %', s => isState(s) ? pctOrDash(s, 'PNUMFSM', 'PNUMFSMEVER') : '(indep — near 0%)']);
   rows.push(['SEN support %', s => pctOrDash(s, 'PSENELK')]);
   rows.push(['EHC plan %', s => pctOrDash(s, 'PSENELSE')]);
 
@@ -4445,7 +4449,7 @@ export async function fetchGovDataForPrompt(question, branch, apiKey, baseUrl, m
       ofstedGrade:     s.ofsted?.overall          ?? null,
       pdfParsed,                                  // → A3 narrative + A4 next steps
       parentView:      !!s.ofsted?.parentView,    // → B1 Parent View
-      performance:     !!(s.performance && Object.keys(s.performance).some(k => k !== 'L')), // → Academic Results / A6 (exam data only; L rows are local)
+      performance:     !!(s.performance && Object.keys(s.performance).some(isExamNamespace)), // → Academic Results / A6 (exam data only: not the L rows, census or destinations)
       financial:       !!s.financial,             // → Financial / A8
       area:            !!s.area,                  // → Area Profile / A9
       schoolEthnicity: !!s.schoolEthnicity,       // → Pupil Census / A5
@@ -4501,7 +4505,7 @@ export function computeFlags(school) {
     flags[paFlag('improvement')] = 'green';
 
   // A4 — Intake & Cohort: high FSM or EHC
-  const fsmPct = parseFloat(vv('PNUMFSMEVER') ?? '');
+  const fsmPct = parseFloat(vv('PNUMFSM') ?? vv('PNUMFSMEVER') ?? '');
   const ehcPct = parseFloat(vv('PSENELSE') ?? '');
   const isPrimary5 = /primary|junior|infant|middle.*primary/i.test(identity?.phase ?? '');
   if ((!isNaN(fsmPct) && fsmPct > (isPrimary5 ? 35 : 30)) ||
@@ -4883,11 +4887,13 @@ export function renderPartAComparison(schools) {
     // A3.6 — Post-16 Destinations (state only)
     if (anyState) {
       const hasDest = schools.some(s => isState(s) && nsField(s, 'OVERALL_DESTPER') != null);
+      const lvYear = schools.map(s => nsField(s, 'DEST_LEAVERS_YEAR')).find(Boolean);
+      const leaverNote = lvYear ? ` (${lvYear} leavers)` : '';
       if (hasDest) {
         sections.push({
-          heading: 'A3.6. Post-16 Destinations (2023 leavers)',
+          heading: 'A3.6. Post-16 Destinations',
           body: buildTable4('National', [
-            ['% sustained education or employment', s => val(() => fmtPct(nsField(s, 'OVERALL_DESTPER'))), '—'],
+            [`% sustained education or employment${leaverNote}`, s => val(() => fmtPct(nsField(s, 'OVERALL_DESTPER'))), '—'],
             ['% in education', s => val(() => fmtPct(nsField(s, 'EDUCATIONPER'))), '—'],
             ['% further education', s => val(() => fmtPct(nsField(s, 'FEPER'))), '—'],
             ['% apprenticeships', s => val(() => fmtPct(nsField(s, 'APPRENPER'))), '—'],
@@ -5002,13 +5008,15 @@ export function renderPartAComparison(schools) {
     });
 
     // A3.14 — Facilitating Subjects & Destinations
+    const kS5LvYear = schools.map(s => nsField(s, 'DEST_LEAVERS_YEAR')).find(Boolean);
+    const kS5Leavers = kS5LvYear ? ` (${kS5LvYear} leavers)` : '';
     sections.push({
       heading: 'A3.14. Facilitating Subjects & Destinations',
       body: buildTable4('National', [
         ['% AAB in ≥2 facilitating subjects', s => val(() => fmtPct(nsField(s, 'PTAAB_2FAC'))), '—'],
         ['% achieving advanced maths', s => val(() => fmtPct(nsField(s, 'L3M_PER'))), () => nat5.ADV_MATHS != null ? nat5.ADV_MATHS + '%' : '—'],
-        ['% to higher education', s => val(() => fmtPct(nsField(s, 'TOT_HEPER'))), '—'],
-        ['% to any sustained destination', s => val(() => fmtPct(nsField(s, 'ALL_PROGRESSED'))), '—'],
+        [`% to higher education${kS5Leavers}`, s => val(() => fmtPct(nsField(s, 'TOT_HEPER'))), '—'],
+        ['% to any sustained destination', s => val(() => fmtPct(nsField(s, 'DEST_SUSTAINEDPER'))), '—'],
       ]),
       flag: 'none',
     });
@@ -5055,7 +5063,7 @@ export function renderPartAComparison(schools) {
   sections.push({
     heading: pa('A4'),
     body: buildTable4('National', [
-      ['FSM eligible %', s => isState(s) ? val(() => fmtPct(nsField(s, 'PNUMFSMEVER'))) : '(indep — near 0%)', () => schools.some(s => (s.identity?.phase ?? '').toLowerCase().includes('secondary')) ? '~20%' : '~25%'],
+      ['FSM eligible %', s => isState(s) ? val(() => fmtPct(nsField(s, 'PNUMFSM') ?? nsField(s, 'PNUMFSMEVER'))) : '(indep — near 0%)', () => schools.some(s => (s.identity?.phase ?? '').toLowerCase().includes('secondary')) ? '~20%' : '~25%'],
       ['EAL %', s => val(() => fmtPct(nsField(s, 'PNUMEAL'))), '—'],
       ['SEN support %', s => val(() => fmtPct(nsField(s, 'PSENELK'))), '~13%'],
       ['EHC plan %', s => val(() => fmtPct(nsField(s, 'PSENELSE'))), '~4.5%'],
@@ -5255,7 +5263,8 @@ export function renderPartAComparison(schools) {
 
     if (h.startsWith('A4.')) {
       const getPct = (s, v) => { const r = _nsField(s, v); if (!r) return null; const n = parseFloat(String(r).replace(/%/g,'')); return isNaN(n) ? null : n; };
-      const fsma = getPct(schools[0], 'PNUMFSMEVER'), fsmb = getPct(schools[1], 'PNUMFSMEVER');
+      const fsmOf = (sc) => getPct(sc, 'PNUMFSM') ?? getPct(sc, 'PNUMFSMEVER');
+      const fsma = fsmOf(schools[0]), fsmb = fsmOf(schools[1]);
       const sena = getPct(schools[0], 'PSENELK'), senb = getPct(schools[1], 'PSENELK');
       if (fsma != null && fsmb != null) {
         analysis = fsmb > fsma ? names[1] + ' has a more disadvantaged intake (FSM ' + fsmb.toFixed(1) + '% vs ' + fsma.toFixed(1) + '%).'
@@ -5495,7 +5504,7 @@ export function renderPartA(school, flags = {}) {
   // ────────────────────────────────────────────────────────────────────────────
   {
     const nor  = v('NOR');
-    const fsm  = v('PNUMFSMEVER');
+    const fsm  = v('PNUMFSM') ?? v('PNUMFSMEVER');
     const eal  = v('PNUMEAL');
     const senK = v('PSENELK');
     const senE = v('PSENELSE');
@@ -5503,7 +5512,7 @@ export function renderPartA(school, flags = {}) {
     // Metric rows first; the header is added only if there is at least one row (an empty table is just a header).
     const rows = [];
     if (nor)  rows.push(`| Pupils on roll | ${nor} | ~280 primary / ~1,000 secondary |`);
-    if (fsm)  rows.push(`| Free School Meals (FSM) eligible — last 6 years | ${fsm} | ~25% primary / ~20% secondary |`);
+    if (fsm)  rows.push(`| Free School Meals (FSM) eligible | ${fsm} | ~25% primary / ~20% secondary |`);
     if (eal)  rows.push(`| English as Additional Language (EAL) pupils | ${eal} | — |`);
     if (senK) rows.push(`| Special Educational Needs (SEN) support | ${senK} | ~13% |`);
     if (senE) rows.push(`| Education, Health and Care (EHC) plans | ${senE} | ~4.5% |`);

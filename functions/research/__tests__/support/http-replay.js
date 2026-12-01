@@ -95,9 +95,19 @@ export function installHttp({ mode, name, model, stubs = DEFAULT_STUBS, override
   return {
     unmatched, modelCalls, recorded,
     restore: () => { globalThis.fetch = realFetch; },
-    save: (meta = {}) => {
+    save: (meta = {}, { merge = false } = {}) => {
       mkdirSync(HTTP_DIR, { recursive: true });
-      writeFileSync(join(HTTP_DIR, `${name}.json`), JSON.stringify({ meta: { recordedAt: new Date().toISOString(), ...meta }, entries: recorded }, null, 0) + '\n');
+      const file = join(HTTP_DIR, `${name}.json`);
+      if (merge && existsSync(file)) {
+        // Append only requests the cassette does not have yet; everything already recorded is left untouched.
+        const old = JSON.parse(readFileSync(file, 'utf8'));
+        const have = new Set(old.entries.map(e => keyOf(e.method, e.url)));
+        const added = recorded.filter(r => !have.has(keyOf(r.method, r.url)) && !r.error);
+        writeFileSync(file, JSON.stringify({ meta: old.meta, entries: [...old.entries, ...added] }, null, 0) + '\n');
+        return added;
+      }
+      writeFileSync(file, JSON.stringify({ meta: { recordedAt: new Date().toISOString(), ...meta }, entries: recorded }, null, 0) + '\n');
+      return recorded;
     },
   };
 }

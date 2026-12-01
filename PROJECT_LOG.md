@@ -144,6 +144,25 @@ inferred from behaviour. **Add a row for every deploy.**
 
 ## Change Log
 
+### 2026-12-01 — TD-030: school census and leavers' destinations from the EES API
+
+- PR #63 merged (`7c9914a`) and deployed: Jest, browser, contract, deploy and smoke all green (run 46649950205).
+- New (branch after #63, `772effd`): `ees-school.js` queries three more EES data sets by URN and rebuilds the old variable names, so the
+  renderers needed almost no change: school census (`NOR`, `NORG`, `NORB`, `PNUMFSM`, `PNUMEAL`, `NUMBOARD`), 16-18 destinations
+  (`TOT_HEPER`, …), KS4 destinations (`OVERALL_DESTPER`, …). IDs are resolved by name at runtime (cached per container).
+- What the reader now sees: Branch 2 A1 "Pupils on roll" for both schools (was a dash); A4 FSM/EAL from the census; Branch 1 A4 for
+  independents shows the roll instead of "no data"; "% to higher education" for independents and state schools (Caterham 85.8%, UCS
+  75.4%); "Post-16 destinations (2024 leavers)" with the year taken from the data. Verified against the old CSV: its destination values equal
+  the API's 2022/23 row, so the API is one year newer than the old data.
+- Behaviour changes to know: FSM is now the census "FSM eligible" figure (the old "last 6 years" label is gone); the unexplained
+  `ALL_PROGRESSED` row is replaced by the API's sustained-destination %; headings "(2023 leavers)" → "(2024 leavers)" (the A3.6 spec heading
+  has no year); the 9 frozen slim-block snapshots were regenerated and the diff reviewed (only those labels).
+- Tests: `ees-extra.test.js` (decoding, parity with the old captures, suppression, failure isolation, metadata fetched once, phase
+  gating), 5 acceptance tests through the whole pipeline, a census-down failure-mode test, 5 live contract tests. `record-cassettes`
+  gained `--merge` (add only requests a cassette lacks, no re-recording drift); 231 orphan blobs from earlier re-recordings removed.
+- Correction to an earlier message of mine: the SCHOOL census does not replace Crystal Roof (area-level income and qualifications) or
+  the ethnicity index; TD-030 now says so.
+
 ### 2026-12-01 — browser test layer (seam 8); two defects it found
 
 - New `__tests__/browser/` (31 tests, `npm run test:browser`): Playwright + Chromium load the real `web/` page; the Lambda

@@ -821,22 +821,39 @@ Items imported from `docs/requirements/SchoolScanner-Backlog.docx`. Priority/Eff
 - **Total:** 45 product backlog items + 21 tech debt entries = 66 tracked items
 
 
-## TD-030 · EES school-level data sets we do not use yet (audit 2026-12-01)
-**Severity:** Medium — fills visible gaps and replaces model web-search guesses with official figures
-**Found by:** scanning every data set in the EES API (159 across 25 publications); only 14 have `School` level.
+## TD-030 · EES school-level data sets: census and leavers' destinations now used; the rest not yet (audit 2026-12-01)
+**Severity:** Low (was Medium) — the two highest-value sets are built; remaining ones are smaller
+**Found by:** scanning every data set in the EES API (159 across 25 publications); only 14 have `School` level. We used 3.
 
-Used today: KS2 performance, KS4 performance (`Performance tables schools data`), KS5 performance (`Schools and colleges - performance`).
-Queried the same way for all of them: `locations.in=SCH|urn|<URN>`, `geographicLevels.eq=SCH`.
+**Done (2026-12-01):** `ees-school.js` now also queries, by URN (`locations.in=SCH|urn|<URN>`), three long-format data sets and
+rebuilds the OLD variable names the renderers read, so no renderer needed a new data path. Indicator and filter IDs are resolved
+by NAME at runtime from the metadata (cached per Lambda container; the census metadata is 2.6 MB, ~1.5 s once), never hard-coded.
 
-| Data set (publication) | Year | What it would fill | Checked for Caterham / UCS / state school |
-|---|---|---|---|
-| School level (Schools, pupils and their characteristics) | 2025/26 | A1 "Pupils on roll" (blank today), A4 intake: FSM, first language (EAL), ethnicity by group, young carers, boarders, year-group sizes. Replaces the bundled ethnicity index and the 405-ing Crystal Roof census. Long format: one row per breakdown (`breakdown_topic`, `pupil_count`, `pupil_percent`) | state: full (Reigate 1,252 pupils, FSM 20.3%, 7.5% EAL); independents: totals, age and boarders only (Caterham 1,029 pupils, 169 boarders), the rest suppressed |
-| 16-18 study leavers destinations (16-19 destination measures) | 2023/24 | B5 "Where pupils go next" and A3.14 "% to higher education", today model web-search and blank. Caterham: cohort 160, 89.5% sustained, 85.8% UK higher education, 0.6% apprenticeship | independents and state sixth forms |
-| Key stage 4 leavers destinations | 2023/24 | A3.6 post-16 destinations for state schools | Reigate 240 rows (independents: none) |
-| Schools and colleges - qualification and subject value added; A level maths and science | 2024/25 | A3.12 A-level progress, A3.13 value-added | Caterham 34 / 18 rows |
-| Schools and colleges - institution information | 2024/25 | address, age range, phone | tiny |
+| Data set | Becomes | Now filled |
+|---|---|---|
+| School census, School level (2025/26) | `CENSUS_25`: `NOR`, `NORG`, `NORB`, `NUMFSM`, `PNUMFSM`, `PNUMEAL`, `NUMBOARD` | A1 "Pupils on roll" (was blank, Branch 2), A4 intake for state schools (FSM, EAL), A4 for independents now shows the roll (was "no data") |
+| 16-18 study leavers destinations (2023/24) | `KS5_STUDEST_25`: `TOT_HEPER`, `TOT_APPRENPER`, `TOT_EMPLOYMENTPER`, `DEST_SUSTAINEDPER`, `DEST_COHORT`, `DEST_LEAVERS_YEAR` | A3.14 / Branch 1 "% to higher education" for state AND independent schools (Caterham 85.8%, UCS 75.4%) |
+| Key stage 4 leavers destinations (2023/24) | `KS4_PUPDEST_25`: `OVERALL_DESTPER`, `EDUCATIONPER`, `FEPER`, `APPRENPER`, `NOT_SUSTAINEDPER` | Post-16 destinations (state schools only; independents are not in this data set) |
 
-Not available school-level in the API: absence (LA only), SEN (LA only), workforce, admissions/applications and offers (LA only),
-exclusions. Branch 3/4 need LA-level sets (admissions, absence, SEN); not yet audited.
-**Done when:** census and destinations are mapped (resolve columns by name at runtime, as for KS4 LA data: IDs are not stable),
-each with a contract test and a recorded fixture.
+Facts worth keeping:
+- **The year label.** Period `2023/24` is the leavers' year: pupils who left in summer 2024 ("2024 leavers"); their destinations
+  are measured the year after (the publication is "2024/25", released 2026-10-15). The old DfE CSV's destinations equal the API's
+  **2022/23** row (Reigate School overall 92.7% = old 93%; Latymer UK higher education 71.1% = old 71%), so the API is one year
+  NEWER than the old data. Headings now read "(2024 leavers)" from the data (`DEST_LEAVERS_YEAR`) instead of a hard-coded "(2023 leavers)".
+- **Parity is tested** (`ees-extra.test.js`): the 2022/23 rows are compared with the 2026-10-09 captures. Old rounding differs by up to
+  1 point on some small figures (12.6 → "12%").
+- **FSM:** the census figure is "FSM eligible" (`PNUMFSM`), not the old "FSM eligible in the last 6 years" (`PNUMFSMEVER`); the labels
+  say "FSM eligible", and legacy captures that only have `PNUMFSMEVER` still render (fallback).
+- **`ALL_PROGRESSED` was dropped.** Its old values (Latymer 96%, Reigate College 69%) match no API measure; the row now shows the
+  API's "sustained education, employment or apprenticeship" % (`DEST_SUSTAINEDPER`).
+- `performance` in the log manifest means exam data only (`KS2/4/5_nn`); census and destinations are not exam data.
+- **Not replaced:** Crystal Roof (area-level census: income, qualifications; TD-001, HTTP 405) is a different thing from the SCHOOL
+  census and is not affected. The bundled ethnicity index stays: the census has ethnicity by 19 groups for state schools
+  (`breakdown_topic = Ethnicity minor`) but it is not mapped yet.
+
+**Still open (smaller):**
+- School census ethnicity (state schools) to replace the annual bundled index; boarders (`NUMBOARD`) are fetched but not shown (Caterham 169 of 1,029).
+- 16-19 `qualification and subject value added` and `A level maths and science` (A3.12, A3.13): Caterham 34 and 18 rows.
+- Not available school-level in the API at all: absence, SEN, workforce, admissions offers, exclusions (LA-level only). Branches 3 and 4 need the
+  LA-level sets; not yet audited.
+- Contract tests for these three sets run daily (`ees.contract.test.js`): they check the labels we look up by name still exist.

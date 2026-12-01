@@ -176,6 +176,16 @@ export async function getEesSchoolPerformance(urn, { fetchJson, religiousCharact
     return [key, 'ok', buildNamespace(spec, data.results)];
   }));
 
+  // School census and leavers' destinations: long-format data sets, decoded by name (see below).
+  const extraKeys = extraDatasetsFor(gias);
+  const extras = await Promise.all(extraKeys.map(async (key) => {
+    const spec = EES_EXTRA[key];
+    const rows = await getEesDecodedRows(spec.dataSetId, urn, fetchJson);
+    if (!rows) return [key, 'fail', []];
+    if (!rows.length) return [key, 'no_rows', []];
+    return [key, 'ok', spec.build(rows)];
+  }));
+
   const namespaces = {};
   const status = {};
   const L = deriveLNamespace(gias, religiousCharacter);
@@ -183,6 +193,10 @@ export async function getEesSchoolPerformance(urn, { fetchJson, religiousCharact
   for (const [key, st, rows] of results) {
     status[key] = st;
     if (rows.length) namespaces[map[key].namespace] = rows;
+  }
+  for (const [key, st, rows] of extras) {
+    status[key] = st;
+    if (rows.length) namespaces[EES_EXTRA[key].namespace] = rows;
   }
   return { namespaces, status };
 }
@@ -211,7 +225,7 @@ export const KS4_LA_COLUMNS = {
 // — so the old labels were misaligned and a guess by column name would show a wrong number.
 
 const _lookupCache = new Map();
-export function resetEesLookupCache() { _lookupCache.clear(); }
+export function resetEesLookupCache() { _lookupCache.clear(); _decoderCache.clear(); }
 
 /** @returns {Promise<{idByColumn:Record<string,string>, totalFilterIds:string[], periods:string[]}|null>} */
 export async function getEesLookup(dataSetId, fetchJson) {
@@ -225,4 +239,126 @@ export async function getEesLookup(dataSetId, fetchJson) {
   };
   _lookupCache.set(dataSetId, lookup);
   return lookup;
+}
+
+
+// ── School census and leavers' destinations (long-format data sets) ──────────────────────────────
+// These data sets are not "one column per measure" like the performance tables: each row is one measure (a
+// destination, a census breakdown) for one school and one year, described by filter options. Indicator and
+// filter-option IDs are NOT stable across re-issues, so they are resolved at runtime from the data set's metadata
+// by NAME (column and option label), and cached for the life of the Lambda container (the census metadata is 2.6 MB).
+//
+// The results are rebuilt as the OLD variable names the renderers already read (OVERALL_DESTPER, TOT_HEPER, NOR, ...),
+// so no renderer needs a new data path. Verified against the 2026-10-09 captures: the old destination values equal the
+// API's 2022/23 rows exactly (e.g. Reigate School overall 92.7% = old 93%, Latymer UK higher education 71.1% = old 71%),
+// and the API also carries a NEWER year (2023/24) than the old data had.
+//   - "2023/24" in these data sets is the LEAVERS' year: pupils who left in summer 2024 ("2024 leavers").
+//   - Independent schools: no KS4 destinations; the census suppresses everything except totals, sex, age and boarders.
+
+const _decoderCache = new Map();
+export function resetEesDecoderCache() { _decoderCache.clear(); }
+
+async function getEesDecoder(dataSetId, fetchJson) {
+  if (_decoderCache.has(dataSetId)) return _decoderCache.get(dataSetId);
+  const meta = await fetchJson(`${EES_BASE}/data-sets/${dataSetId}/meta`);
+  if (!Array.isArray(meta?.indicators) || !Array.isArray(meta?.filters)) return null;   // never cache a failure
+  const decoder = {
+    column: Object.fromEntries(meta.indicators.map(i => [i.id, i.column])),
+    option: Object.fromEntries(meta.filters.flatMap(f => f.options.map(o => [o.id, [f.label, o.label]]))),
+  };
+  _decoderCache.set(dataSetId, decoder);
+  return decoder;
+}
+
+/** @returns {Promise<Array<{period:string, f:Record<string,string>, v:Record<string,string>}>|null>}  null = request failed */
+export async function getEesDecodedRows(dataSetId, urn, fetchJson) {
+  const [decoder, data] = await Promise.all([getEesDecoder(dataSetId, fetchJson), fetchJson(eesQueryUrl(dataSetId, urn))]);
+  if (!decoder || !data || !Array.isArray(data.results)) return null;
+  return decodeEesRows(data.results, decoder);
+}
+
+export function decodeEesRows(results, decoder) {
+  return results.map(r => ({
+    period: r.timePeriod.period,
+    f: Object.fromEntries(Object.values(r.filters ?? {}).map(id => decoder.option[id] ?? ['?', id])),
+    v: Object.fromEntries(Object.entries(r.values ?? {}).map(([id, x]) => [decoder.column[id] ?? id, x])),
+  }));
+}
+
+const usable = (x) => x !== undefined && x !== null && !SUPPRESSED.has(String(x).trim().toLowerCase());
+const pctText = (x) => `${Number(x)}%`;
+
+/** Pupil numbers and census breakdowns. State schools: full. Independents: totals, sex and boarders only. */
+export function buildCensusNamespace(rows) {
+  const cell = (breakdown, sex = 'Total') => rows.find(r =>
+    r.f['Breakdown'] === breakdown && r.f['Attendance'] === 'Total' && r.f['Sex'] === sex);
+  const out = [];
+  const add = (variable, value, description) => { if (usable(value)) out.push({ variable, value: String(value).trim(), description }); };
+  const total = cell('Total');
+  add('NOR', total?.v.pupil_count, 'Number of pupils on roll (school census)');
+  add('NORG', cell('Total', 'Female')?.v.pupil_count, 'Number of girls on roll');
+  add('NORB', cell('Total', 'Male')?.v.pupil_count, 'Number of boys on roll');
+  const fsm = cell('FSM eligible');
+  add('NUMFSM', fsm?.v.pupil_count, 'Number of pupils eligible for free school meals');
+  if (usable(fsm?.v.pupil_percent)) add('PNUMFSM', pctText(fsm.v.pupil_percent), '% of pupils eligible for free school meals (school census)');
+  const eal = cell('First language other than English');
+  if (usable(eal?.v.pupil_percent)) add('PNUMEAL', pctText(eal.v.pupil_percent), '% of pupils with a first language other than English (school census)');
+  add('NUMBOARD', cell('Boarders')?.v.pupil_count, 'Number of boarders');
+  return out;
+}
+
+const isBaseRow = (r) => Object.entries(r.f).every(([k, o]) => /^Destination measure|^Establishment/.test(k) || o === 'Total');
+const leaversYear = (period) => String(period).split('/')[1] ?? String(period);   // "2023/2024" -> "2024"
+
+function buildDestinations(rows, measures) {
+  const base = rows.filter(isBaseRow);
+  const latest = [...new Set(base.map(r => r.period))].sort().pop();
+  if (!latest) return [];
+  const out = [];
+  const pick = (measure) => base.find(r => r.period === latest && r.f['Destination measure'] === measure);
+  for (const [variable, measure, description] of measures) {
+    const r = pick(measure);
+    if (usable(r?.v.pupil_percent)) out.push({ variable, value: pctText(r.v.pupil_percent), description });
+  }
+  if (!out.length) return [];
+  const cohort = pick('Sustained education, employment & apprenticeships')?.v.cohort_count;
+  if (usable(cohort)) out.push({ variable: 'DEST_COHORT', value: String(cohort), description: 'Number of leavers in the destinations cohort' });
+  out.push({ variable: 'DEST_LEAVERS_YEAR', value: leaversYear(latest), description: 'Year the leavers left school (the destinations are measured the year after)' });
+  return out;
+}
+
+/** Key stage 4 leavers: where Year 11 leavers went (state schools only; independents are not in this data set). */
+export function buildKs4DestinationsNamespace(rows) {
+  return buildDestinations(rows, [
+    ['OVERALL_DESTPER', 'Sustained education, employment & apprenticeships', '% of leavers in a sustained education, apprenticeship or employment destination'],
+    ['EDUCATIONPER', 'Sustained education destination', '% of leavers in a sustained education destination'],
+    ['FEPER', 'Further education', '% of leavers in further education'],
+    ['APPRENPER', 'Sustained apprenticeships', '% of leavers in a sustained apprenticeship'],
+    ['NOT_SUSTAINEDPER', 'Not recorded as a sustained destination', '% of leavers with no sustained destination recorded'],
+  ]);
+}
+
+/** 16-18 study leavers: where sixth-formers went (state and independent schools and colleges). */
+export function buildDestinations1618Namespace(rows) {
+  return buildDestinations(rows, [
+    ['DEST_SUSTAINEDPER', 'Sustained education, employment & apprenticeships', '% of leavers in a sustained education, apprenticeship or employment destination'],
+    ['TOT_HEPER', 'UK higher education institution', '% of leavers going to UK higher education'],
+    ['TOT_APPRENPER', 'Sustained apprenticeships', '% of leavers in a sustained apprenticeship'],
+    ['TOT_EMPLOYMENTPER', 'Sustained employment destination', '% of leavers in sustained employment'],
+  ]);
+}
+
+export const EES_EXTRA = {
+  CENSUS:   { dataSetId: '019e7403-4523-7749-b530-159f451dd83c', namespace: 'CENSUS_25',       build: buildCensusNamespace },
+  KS4_DEST: { dataSetId: '019d4f41-22d1-71b2-a1a7-f3b91026815b', namespace: 'KS4_PUPDEST_25',  build: buildKs4DestinationsNamespace },
+  DEST_1618:{ dataSetId: '019d4e73-6440-7523-b60c-bfab1ad4a30d', namespace: 'KS5_STUDEST_25',  build: buildDestinations1618Namespace },
+};
+
+/** Which of the extra data sets are worth querying: the census always; destinations by phase. */
+export function extraDatasetsFor(gias) {
+  const flags = gias ? phaseFlags(gias.StatutoryLowAge, gias.StatutoryHighAge) : null;
+  const keys = ['CENSUS'];
+  if (!flags || flags.secondary) keys.push('KS4_DEST');
+  if (!flags || flags.post16) keys.push('DEST_1618');
+  return keys;
 }

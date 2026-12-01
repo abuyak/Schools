@@ -40,8 +40,12 @@ Every source we fetch from, what we extract, and what's left behind.
 - `1ae39901-...` (Subject school level) — SCH codes unmapped, filter codes undocumented → TD-013
 - `019d913a-...` (KS5 regional) — LA level available, filter codes undocumented → TD-014
 - `19e39901-560d-...` (National characteristics) — England summary not needed (we use NATIONAL_AVG)
-- `b70e71fa-...` (KS4 destinations) — not explored
-- `657a20f6-...` (16-18 destinations) — not explored
+- (KS4 destinations and 16-18 destinations are now used: see the TD-030 paragraph below)
+
+**EES school-level census and destinations (added 2026-12-01, TD-030).** Three more data sets, queried by URN and decoded by name
+(see `ees-school.js`): *Schools, pupils and their characteristics / School level* (pupil roll, sex, FSM eligible, first language,
+boarders; independents only roll, sex, boarders), *16-18 study leavers destinations* (higher education, apprenticeship, employment,
+sustained; state and independent), *Key stage 4 leavers destinations* (state only). Period `2023/24` = leavers of summer 2024.
 
 ### 6. ISI — Independent Schools Inspectorate
 **Source:** `reports.isi.net` (index: `isi-institutions.json`)  
