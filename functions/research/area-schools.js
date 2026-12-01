@@ -132,7 +132,7 @@ export function isDetour(straightMi, walkMi) {
  * failure returns null and the table falls back to (labelled) straight-line distances.
  * @returns {Promise<Map<string,{miles:number, minutes:number}>|null>}
  */
-export async function fetchWalking(origin, schools, { fetchFn = fetch, timeoutMs = 8000, retries = 1, outcome = {} } = {}) {
+async function walkOnce(origin, schools, { fetchFn = fetch, timeoutMs = 8000, retries = 1, backoffMs = 400, outcome = {} } = {}) {
   if (!schools.length) return new Map();
   const coords = [origin, ...schools].map(p => `${p.lon},${p.lat}`).join(';');
   // A free service with no SLA: one retry for a timeout or a 5xx, and the REASON is recorded so a failure explains itself.
@@ -141,7 +141,7 @@ export async function fetchWalking(origin, schools, { fetchFn = fetch, timeoutMs
       const res = await fetchFn(`${WALK_URL}/${coords}?sources=0&annotations=distance,duration`, {
         headers: { 'User-Agent': 'SchoolScanner/1.0 (school choice research)' }, signal: AbortSignal.timeout(timeoutMs),
       });
-      if (!res.ok) { outcome.reason = `HTTP ${res.status}`; if (res.status >= 500 || res.status === 429) continue; return null; }
+      if (!res.ok) { outcome.reason = `HTTP ${res.status}`; if (res.status >= 500 || res.status === 429) { if (attempt < retries) await sleep(backoffMs * (attempt + 1)); continue; } return null; }
       const d = await res.json();
       if (d.code !== 'Ok' || !d.distances?.[0]) { outcome.reason = `routing code ${d.code ?? 'none'}`; return null; }
       const out = new Map();
@@ -151,9 +151,19 @@ export async function fetchWalking(origin, schools, { fetchFn = fetch, timeoutMs
       });
       delete outcome.reason;
       return out;
-    } catch (err) { outcome.reason = `${err?.name ?? 'Error'}: ${String(err?.message ?? err).slice(0, 80)}`; }
+    } catch (err) { outcome.reason = `${err?.name ?? 'Error'}: ${String(err?.message ?? err).slice(0, 80)}`; if (attempt < retries) await sleep(backoffMs * (attempt + 1)); }
   }
   return null;
+}
+
+const sleep = (ms) => (ms > 0 ? new Promise(r => setTimeout(r, ms)) : Promise.resolve());
+// The schools table and the stations lookup both use this one free router. Asked at the same instant, one of them sometimes failed on the
+// live Lambda (seen twice in a row after stations were added), so calls take turns: each normally takes about half a second.
+let routerQueue = Promise.resolve();
+export function fetchWalking(origin, schools, opts = {}) {
+  const run = routerQueue.then(() => walkOnce(origin, schools, opts));
+  routerQueue = run.catch(() => {});
+  return run;
 }
 
 // ── Headline results (reuses the parity-verified EES mapping) ─────────────────────────────────────────────────────

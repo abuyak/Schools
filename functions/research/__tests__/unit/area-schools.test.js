@@ -113,6 +113,26 @@ describe('walking distance: a river, railway or tunnel makes the walk much longe
     expect(m.get('A').miles).toBe(1);
     expect(outcome.reason).toBeUndefined();
   });
+  test('two lookups at the same instant take turns: never two in flight at once (the schools table and the stations share one free router)', async () => {
+    let inFlight = 0, peak = 0;
+    const fetchFn = async () => { inFlight++; peak = Math.max(peak, inFlight); await new Promise(r => setTimeout(r, 20)); inFlight--; return { ok: true, json: async () => ({ code: 'Ok', distances: [[0, 800]], durations: [[0, 600]] }) }; };
+    const [a, b, c] = await Promise.all([fetchWalking(origin, [schools[0]], { fetchFn }), fetchWalking(origin, [schools[0]], { fetchFn }), fetchWalking(origin, [schools[0]], { fetchFn })]);
+    expect(peak).toBe(1);
+    expect([a, b, c].every(m => m instanceof Map)).toBe(true);
+  });
+  test('a failed lookup does not block the next one in the queue', async () => {
+    const bad = fetchWalking(origin, schools, { fetchFn: async () => { throw new Error('boom'); }, retries: 0 });
+    const good = fetchWalking(origin, [schools[0]], { fetchFn: async () => ({ ok: true, json: async () => ({ code: 'Ok', distances: [[0, 800]], durations: [[0, 600]] }) }) });
+    expect(await bad).toBeNull();
+    expect((await good) instanceof Map).toBe(true);
+  });
+  test('a 429 or 5xx is retried after a pause, not instantly', async () => {
+    const times = []; let n = 0;
+    const fetchFn = async () => { times.push(Date.now()); return n++ === 0 ? { ok: false, status: 429 } : { ok: true, json: async () => ({ code: 'Ok', distances: [[0, 800]], durations: [[0, 600]] }) }; };
+    const m = await fetchWalking(origin, [schools[0]], { fetchFn, backoffMs: 60 });
+    expect(m instanceof Map).toBe(true);
+    expect(times[1] - times[0]).toBeGreaterThanOrEqual(55);
+  });
   test('the reason for a failure is recorded (so the log says why, not just "unavailable")', async () => {
     const o1 = {}; await fetchWalking(origin, schools, { fetchFn: async () => ({ ok: false, status: 403 }), outcome: o1 });
     expect(o1.reason).toBe('HTTP 403');                                         // a block is not retried
