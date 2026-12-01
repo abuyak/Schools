@@ -912,3 +912,9 @@ input[type="email"]:focus,
 
 /* Area school table (Branch 3): a coloured chip for the band word at the start of Inspection / Results / Overall cells. */
 .band-chip { display: inline-block; padding: 0.05rem 0.5rem; margin-right: 0.3rem; border-radius: 999px; font-family: "Trebuchet MS", "Segoe UI", sans-serif; font-size: 0.78rem; font-weight: 700; white-space: nowrap; }
+
+/* The header summary is a block of paragraphs and bullets (a verdict, then a Reality check), not one run-on paragraph. */
+.result-summary p { margin: 0 0 0.7rem; }
+.result-summary ul { margin: 0.2rem 0 0.7rem; padding-left: 1.25rem; }
+.result-summary li { margin: 0 0 0.45rem; }
+.result-summary > :last-child { margin-bottom: 0; }

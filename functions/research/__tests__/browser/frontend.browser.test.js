@@ -11,6 +11,7 @@
  * Not part of `npm test` (which stays browser-free and offline); CI runs it as its own job, and deploy waits for it.
  */
 import { runScenario } from '../support/run-scenario.js';
+import { renderPartBArea } from '../../govuk.js';
 import { startStaticServer, launch, openSite, ask } from '../support/site.js';
 
 const SLOW = 120_000;
@@ -22,6 +23,11 @@ const real = {};   // name -> the backend's real JSON response
 beforeAll(async () => {
   // Sequential on purpose: each scenario swaps the global fetch while it runs.
   for (const name of ['b1-redriff-primary', 'b2-caterham-vs-ucs', 'b3-se16-area']) real[name] = (await runScenario(name)).body;
+  const C1 = '| Dimension | Rating | Note |\n|---|---:|---|\n| State primary depth | Good | x |\n| Fallback strength | Good | model only |\n| Commute practicality | Mixed | y |';
+  real['b3-c1'] = (await runScenario('b3-se16-area', { model: { analysis: { title: 'T', summary: 'Verdict paragraph.', scorecard: [], sections: [{ heading: 'C1. Area Assessment', body: C1, flag: 'none' }] } } })).body;
+  // Land Registry is blocked from the recording machine, so B3 is the REAL renderer fed synthetic sales, swapped into the real response
+  const b3 = renderPartBArea({ postcode: 'SE16 5LQ', pricePaid: { radiusM: 800, yearsBack: 5, totalTransactions: 119, medianAllTypes: '£450,000', byType: { 'Flat / Maisonette': '£450,000', Terraced: '£740,000' }, byTypeCounts: { 'Flat / Maisonette': 98, Terraced: 8 }, truncatedPostcodes: 0 } }).find(x => /^B3\./.test(x.heading));
+  real['b3-housing'] = { ...real['b3-se16-area'], sections: real['b3-se16-area'].sections.map(x => (/^B3\./.test(x.heading) ? { ...x, body: b3.body } : x)) };
   real['b1-partial'] = (await runScenario('b1-redriff-primary', { model: { analysis: 500 } })).body;
   real['b1-rate-limited'] = (await runScenario('b1-redriff-primary', { model: { quickTake: 429 } })).body;
   server = await startStaticServer();
@@ -475,4 +481,53 @@ describe('on a phone (375 px wide) — the product is mobile-first', () => {
       expect(m.page).toBeLessThanOrEqual(m.view);
     } finally { await site.close(); }
   }, SLOW);
+});
+
+describe('Branch 3 — header layout, C1 rating chips, housing and stations tables', () => {
+  let site, c1;
+  beforeAll(async () => {
+    site = await answered({ branch: 'prompt_branch_3', name: 'b3-se16-area' });
+    c1 = await answered({ branch: 'prompt_branch_3', name: 'b3-c1' });
+  }, SLOW);
+  afterAll(async () => { await site?.close(); await c1?.close(); });
+
+  test('the header answer is paragraphs and a real bulleted list, not one block of plain text', async () => {
+    const h = await site.page.$eval('#result-summary', el => ({ ps: el.querySelectorAll('p').length, lis: el.querySelectorAll('ul > li').length, strong: el.querySelector('strong')?.textContent, raw: el.textContent.includes('**') || /^\s*- /m.test(el.textContent) }));
+    expect(h.ps).toBeGreaterThanOrEqual(1);
+    expect(h.lis).toBe(3);
+    expect(h.strong).toBe('Reality check');
+    expect(h.raw).toBe(false);
+  });
+
+  test('a one-line header still draws (Branch 1 keeps its plain summary)', async () => {
+    expect(await c1.page.textContent('#result-summary')).toMatch(/^Verdict paragraph\./);
+  });
+
+  test('C1: the Rating column is colour-coded, in the computed colours; other columns get no chip', async () => {
+    const t = await c1.page.$$eval('#answer-sections .answer-section', as => as.filter(a => /^C1\./.test(a.querySelector('h4').textContent)).flatMap(a => [...a.querySelectorAll('tbody tr')].map(r => ({ dim: r.cells[0].textContent, chip: r.cells[1].querySelector('.band-chip')?.className ?? null, text: r.cells[1].textContent, noteChip: !!r.cells[2].querySelector('.band-chip'), dimChip: !!r.cells[0].querySelector('.band-chip') }))));
+    expect(t).toHaveLength(3);
+    for (const r of t) { expect(r.chip).toMatch(/band-chip rating-(strong|good|mixed|weak)/); expect(r.noteChip).toBe(false); expect(r.dimChip).toBe(false); }
+    expect(t.find(r => r.dim === 'Commute practicality').chip).toContain('rating-mixed');
+  });
+
+  test('B3 Housing is a table with the median, the number of sales and their share, a rough-guide marker and the explanation', async () => {
+    const h = await answered({ branch: 'prompt_branch_3', name: 'b3-housing' });
+    try {
+      const t = await h.page.$$eval('#answer-sections .answer-section', as => as.filter(a => /^B3\./.test(a.querySelector('h4').textContent)).map(a => ({ heads: [...a.querySelectorAll('thead th')].map(x => x.textContent), rows: [...a.querySelectorAll('tbody tr')].map(r => r.textContent), text: a.textContent })));
+      expect(t).toHaveLength(1);
+      expect(t[0].heads).toEqual(['Property type', 'Median price', 'Sales', 'Share of sales']);
+      expect(t[0].rows[0]).toContain('All sales');
+      expect(t[0].rows.find(r => r.startsWith('Terraced'))).toContain('few sales');
+      expect(t[0].text).toMatch(/not an average of the types below it/);
+    } finally { await h.close(); }
+  }, SLOW);
+
+  test('B4 Connectivity is a real table of stations with a walk column, and the "stations only" caveat is on the page', async () => {
+    const t = await site.page.$$eval('#answer-sections .answer-section', as => as.filter(a => /^B4\./.test(a.querySelector('h4').textContent)).map(a => ({ heads: [...a.querySelectorAll('thead th')].map(h => h.textContent), rows: a.querySelectorAll('tbody tr').length, first: a.querySelector('tbody tr')?.textContent, text: a.textContent })));
+    expect(t).toHaveLength(1);
+    expect(t[0].heads).toEqual(['Station', 'Type', 'Walk']);
+    expect(t[0].rows).toBeGreaterThanOrEqual(4);
+    expect(t[0].first).toMatch(/Canada Water/);
+    expect(t[0].text).toMatch(/Stations only\./);
+  });
 });

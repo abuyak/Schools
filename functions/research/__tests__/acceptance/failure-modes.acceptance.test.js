@@ -201,3 +201,15 @@ describe('the census service (Nomis) is down', () => {
     expect(r.body.sections.find(x => /^A2\./.test(x.heading))).toBeTruthy();
   }, SLOW);
 });
+
+describe('Branch 3: stations lookup degrades honestly', () => {
+  const down = (re) => (e) => (re.test(e.url) ? { ...e, status: 503, blob: undefined } : null);
+  test('the walking router down → the station list stays, in straight-line order, with the asterisk note', async () => {
+    const r = await runScenario('b3-se16-area', { override: down(/routing\.openstreetmap\.de/) });
+    const b4 = r.body.sections.find(x => /^B4\./.test(x.heading)).body;
+    expect(b4).toMatch(/\| \*\*[^|]+\*\* \| [^|]+ \| \d\.\d+ mi\* \|/);
+    expect(b4).toMatch(/_\*Straight-line distances/);
+    expect(r.logs.find(l => l.event === 'stations_walking')).toMatchObject({ available: false });
+    expect(r.body.status).toBe('completed');
+  }, SLOW);
+});

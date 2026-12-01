@@ -298,7 +298,7 @@ export function areaScorecard(a) {
 }
 
 /** A plain-English reality check, added to the headline so an optimistic summary cannot stand alone. */
-export function realityCheck(a) {
+export function realityCheckLines(a) {
   const parts = [];
   const resultsOnly = a.primary.good.filter(r => r.bands.basis !== 'both' && !r.restrictions?.length).length;
   parts.push(`${a.primary.open.length} of ${a.primary.all.length} state primaries within a mile are Strong or Good on both inspection and results, open to any child and within a ${REACHABLE_MINUTES}-minute walk${resultsOnly ? ` (${resultsOnly} more look good on results alone, without a current graded inspection)` : ''}.`);
@@ -308,7 +308,16 @@ export function realityCheck(a) {
     parts.push(`For secondary the picture is thinner: ${a.secondary.open.length} of ${a.secondary.all.length} state secondaries within a mile${a.secondary.open.length ? ` (${names(a.secondary.open)})` : ''} meet the same test${secResultsOnly.length ? `; ${names(secResultsOnly)} look${secResultsOnly.length === 1 ? 's' : ''} good on results alone, without a current graded inspection` : ''}${restricted.length ? `; the strongest-looking others are restricted: ${restricted.join('; ')}` : ''}${a.secondary.weak.length ? `; ${names(a.secondary.weak)} ${a.secondary.weak.length === 1 ? 'is' : 'are'} banded Mixed or Weak` : ''}.`);
   } else parts.push('There is no state secondary school within a mile.');
   parts.push(`Only ${a.currentCount} of ${a.stateCount} state schools have a graded Ofsted inspection from the last six years, and results are attainment, not progress (Progress 8 is not published), so they partly reflect who each school admits. Check admissions rules and visit before relying on any of this.`);
-  return parts.join(' ');
+  return parts;
+}
+/** The same text as one string (kept for callers and tests that want a single paragraph). */
+export function realityCheck(a) { return realityCheckLines(a).join(' '); }
+
+/** The headline block: the model's own summary, then a bulleted Reality check (paragraphs and bullets render on the page). */
+export function summaryWithRealityCheck(modelSummary, a) {
+  const [primary, secondary, evidence] = realityCheckLines(a);
+  const lead = String(modelSummary ?? '').trim();
+  return `${lead ? `${lead}\n\n` : ''}**Reality check**\n- ${primary}\n- ${secondary}\n- ${evidence}`;
 }
 
 // ── Rendering ────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -402,4 +411,47 @@ export function liftChildFitOut(body) {
   lines.splice(idx, 1);
   const kept = lines.join('\n').replace(/\s+$/, '');
   return text ? `${kept}\n\n**Child fit:** ${text}` : kept;
+}
+
+/**
+ * C1 "Area Scorecard" is written by the model and could contradict the computed scorecard in the header. Rows that match a computed
+ * dimension get the computed rating; the model's other rows are left alone. Rows may be malformed (no trailing pipe).
+ */
+export function alignC1Ratings(body, scorecard) {
+  const key = (d) => String(d ?? '').toLowerCase().replace(/\s*\(.*\)\s*$/, '').trim();
+  const computed = scorecard.map(x => [key(x.dimension), x.rating]);
+  const lines = String(body ?? '').split('\n');
+  return lines.map((line) => {
+    if (!/^\s*\|/.test(line) || /^\s*\|[\s|:-]+\|?\s*$/.test(line)) return line;                // not a table row, or the separator
+    const cells = line.trim().replace(/^\|/, '').replace(/\|\s*$/, '').split('|').map(c => c.trim());
+    if (cells.length < 2 || /^dimension$/i.test(cells[0])) return line;                         // too short, or the header
+    const hit = computed.find(([k]) => k && (key(cells[0]) === k || key(cells[0]).startsWith(k)));
+    if (!hit) return line;
+    cells[1] = hit[1][0].toUpperCase() + hit[1].slice(1);
+    return `| ${cells.join(' | ')} |`;
+  }).join('\n');
+}
+
+/**
+ * C4 for Branch 3, written by code: the government data actually behind the tables, with real links. The model used to write
+ * this section from memory (it listed school home pages it had never retrieved). Web pages the model DID retrieve are added by the
+ * response pipeline as "Secondary Sources"; `hasSecondary` says whether any exist, so the page can say so plainly when none do.
+ */
+export function branch3Sources(used, { hasSecondary = false } = {}) {
+  const L = ['**Primary Sources** (the data behind the tables above, fetched when you asked):'];
+  L.push('- [Get Information About Schools](https://www.get-information-schools.service.gov.uk/): the school register (ages, type, size, location)');
+  L.push('- [Ofsted inspection reports](https://reports.ofsted.gov.uk/): inspection grades and dates');
+  L.push('- [DfE Explore Education Statistics](https://explore-education-statistics.service.gov.uk/): key stage 2 and key stage 4 results');
+  if (used.crime) L.push('- [Police UK](https://data.police.uk/): street-level crime');
+  if (used.census) L.push('- [Census 2021 via Nomis](https://www.nomisweb.co.uk/): age, qualifications, housing and cars');
+  if (used.imd) L.push('- [Indices of Multiple Deprivation (MHCLG)](https://www.gov.uk/government/collections/english-indices-of-deprivation): deprivation deciles');
+  if (used.income) L.push('- [ONS small area income estimates](https://www.ons.gov.uk/employmentandlabourmarket/peopleinwork/earningsandworkinghours/bulletins/smallareamodelbasedincomeestimates/previousReleases): household income (financial year ending 2018)');
+  if (used.pricePaid) L.push('- [HM Land Registry Price Paid Data](https://www.gov.uk/government/collections/price-paid-data): house sales');
+  if (used.stations) L.push('- [NaPTAN (Department for Transport)](https://www.gov.uk/government/publications/national-public-transport-access-node-schema): station positions');
+  L.push('- [OpenStreetMap routing](https://routing.openstreetmap.de/): walking distances and times');
+  L.push('');
+  L.push(hasSecondary
+    ? '**Secondary Sources** are the web pages the AI retrieved while checking admissions and school reports; they are listed in the section below.'
+    : '**Secondary Sources:** none. The AI retrieved no web pages for this answer, so admissions rules were NOT checked.');
+  return L.join('\n');
 }

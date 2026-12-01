@@ -49,6 +49,8 @@ sustained; state and independent), *Key stage 4 leavers destinations* (state onl
 
 **Police UK (added 2026-12-01).** `data.police.uk/api`: `crime-last-updated` and `crimes-street/all-crime?lat&lng&date=YYYY-MM` (free, keyless; crimes within about a mile, England, Wales and Northern Ireland). Used only by Branch 3 B2 (`police-uk.js`).
 
+**NaPTAN (added 2026-12-01).** `naptan.api.dft.gov.uk/v1/access-nodes?dataFormat=csv` (DfT, free, keyless, ~100 MB national CSV). Used only at BUILD time by `scripts/build-stations-index.mjs`, which keeps stop types RSE (rail station entrance) and TMU (tram/metro/underground), groups entrances within 500 m and writes `sources/stations-uk.json` (2,999 stations, 182 KB). Runtime use: `stations.js` (Branch 3 B4), walking times via the same OpenStreetMap router as the school table. NOT in the data: timetables, frequency, lines served, bus stops. Tube vs DLR is not distinguishable in NaPTAN, so metro stops share one label.
+
 **Nomis 2021 Census, LSOA tables (added 2026-12-01).** `NM_2084_1` (TS067 qualifications), `NM_2020_1` (TS007A age), `NM_2072_1` (TS054 tenure), `NM_2063_1` (TS045 cars and vans), `geography=<LSOA GSS code>&measures=20301` (percent). Used by B1 and as the source of area qualifications (`census-area.js`).
 
 ### 6. ISI — Independent Schools Inspectorate

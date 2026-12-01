@@ -227,23 +227,20 @@ Rental data requires new data source.
 
 ### B4. Connectivity
 
-Server-rendered table. Transport links near the postcode.
+Server-rendered table (implemented 2026-12-01, `stations.js`): the nearest stations by walking time, up to eight, within two miles as the crow flies.
 
 ```
-| Transport | Nearest | Distance | Travel time |
-|---|---:|---:|---:|
-| Tube / Metro | Canada Water (Jubilee) | 0.6 mi | 12 min walk |
-| National Rail | Canada Water | 0.6 mi | 12 min walk |
-| Bus stop | Surrey Quays Rd | 0.1 mi | 2 min walk |
-| Major road | A200 | 0.3 mi | — |
-| Airport | London City | 5.2 mi | 25 min drive |
+| Station | Type | Walk |
+|---|---|---:|
+| **Canada Water** | Rail station | 0.8 mi · 17 min |
+| **Rotherhithe** | Rail station | 0.9 mi · 19 min |
+| **Heron Quays** | Underground, DLR or metro stop | 1.1 mi · 25 min ⚠ |
 ```
 
-Travel time: walking time for stations <1 mi, drive time for airports.
+⚠ = walk at least 1.5x the straight line (river, railway, tunnel). If the router is down: straight-line miles marked `*`.
+Always followed by the "Stations only" caveat: no timetables, frequency, lines served, journey times or buses.
 
-**Note:** Connectivity data not yet pre-fetched server-side. This section is AI-populated
-via web search. Server-side transport lookup would require TfL API or similar for London
-(Google Maps Distance Matrix for other regions).
+**Not built:** bus stops, major roads, airports, journey times to a destination (need the commute feature).
 
 ---
 
@@ -337,9 +334,9 @@ Secondary Sources
 | Section | Status | Data source |
 |---|---|---|
 | B1. Area Profile | ✅ Implemented (`getAreaData` + `fmtAreaDataSlim`) | IMD, ONS, Nomis, Crystal Roof |
-| B2. Crime & Safety | ❌ Not yet implemented | Police UK API (`data.police.uk`) |
+| B2. Crime & Safety | ✅ Counts by category, 6-month trend | Police UK API (`data.police.uk`) |
 | B3. Housing | ⚠️ Partial — overall median only | Land Registry (buy), Rightmove (rent — AI) |
-| B4. Connectivity | ❌ Not yet implemented | TfL / Google Maps API (AI web search for now) |
+| B4. Connectivity | ⚠️ Stations only | NaPTAN (bundled), OSM walking routes |
 
 ### What's AI-written
 

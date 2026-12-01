@@ -144,6 +144,16 @@ inferred from behaviour. **Add a row for every deploy.**
 
 ## Change Log
 
+### 2026-12-01 (late night) — Branch 3: stations (B4), a readable header, C1 colours, honest housing and sources
+
+Owner's six points after testing SE16:
+- **Header answer was plain text.** The model's summary is now "verdict, blank line, **Reality check**, three bullets"; the front end draws the header with the same block renderer as section bodies (`#result-summary`), so paragraphs and bullets show. Branch 1 and 2 quick-take prompts ask for two short paragraphs separated by a blank line.
+- **B3 housing.** Nothing was fabricated, but "All types" was the median of ALL sales (82% were flats, so it sat at the flat price), and an even count took the upper middle value instead of averaging the two. Fixed, and the table now shows median, number of sales and share per type, marks types with under 10 sales as a rough guide, explains the "all sales" figure, and warns when a postcode returned the 100-sale page limit (not paginated: TD-033). Cannot be verified live from the sandbox (Land Registry blocks non-UK IPs), so B3 is covered by unit tests and a browser test fed synthetic sales.
+- **B4 Connectivity implemented** (TD-024): `stations.js` + bundled NaPTAN register (2,999 stations; rail 2,268, metro 511, tram 220) by walking time through the existing OSM router, ⚠ for river/railway detours, explicit "stations only" caveat. The model is told it has no timetable or line data.
+- **C1 rating colours**: `Rating` under a `Dimension` header gets the same chips; `alignC1Ratings` forces the computed rating onto matching rows so the table cannot disagree with the header.
+- **C4 had no sources beyond pre-fetched data** because the prompt allowed web search only for admissions and `tool_choice` was `auto`, so the model skipped it and listed guessed URLs. Branch 3 now requires web search (`tool_choice: required`), the prompt makes admissions searches of the shortlisted schools mandatory, and C4 is written by the server (government sources actually used, with links; says plainly "admissions rules were NOT checked" when no web pages were retrieved).
+- Tests: 797 offline (24 suites) + 47 browser. Stations were sorted by walking minutes (not distance) after the acceptance test caught a mismatch with the on-page wording.
+
 ### 2026-12-01 (night) — B1 Area Profile: census facts, and no dash cells
 
 - Crime deploy (PR #67, `9a26bdc`): all five jobs green (run 46729200304).
