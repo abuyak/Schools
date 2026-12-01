@@ -81,7 +81,7 @@ Run from `functions/research`:
 
 ```bash
 npm ci
-npm test -- --testPathPatterns='handler|govuk-logging|govuk-fixtures|name-resolution|response-pipeline|govuk-coverage'
+npm test -- --testPathPatterns='handler|govuk-logging|govuk-fixtures|name-resolution|response-pipeline|govuk-coverage|ees-school|branch2-comparison'
 ```
 
 The Jest suite covers the Lambda handler, government-data rendering against captured

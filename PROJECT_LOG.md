@@ -155,7 +155,25 @@ The first live Caterham report after the PR #59 deploy showed A1/A3 populated, b
   filter groups. `getLAPerformanceKS4` now resolves ids by column name at runtime and passes every Total.
   Found while verifying: the old EBacc-entry LA numbers were misaligned (see TD-027), so those rows are
   now "—" instead of a plausible-looking wrong number.
-- Tests: 388 offline (adds LA replay of real responses incl. a simulated id re-issue, format regression
+- **Branch 2 (compare) rendering — reported by the owner after reading the Caterham vs UCS output
+  ("like reading an endless newspaper", KS5 seemed thin).** Findings, reproduced locally with the 2026-10-09
+  captures (so none of it was caused by the data migration, except the VA score):
+  1. No dividers between phases: the comparison tables are separate sections with flat `A3.n` headings.
+     Fix: the first section of each phase carries `_phaseLabel` ("Primary — Key Stage 2", "Secondary — Key
+     Stage 4 (GCSE)", "Sixth form — Key Stage 5 (A-level)"); `web/app.js` draws a `.phase-divider` above it.
+  2. KS5 was only partly rendered: the wiremock's A3.16 (KS5 results over time) and A3.17 (KS5 subjects
+     entered) were never implemented in `renderPartAComparison`. Both added (A3.13 / A3.15 are "hidden when
+     no data" in the spec and remain unimplemented).
+  3. **Missing figures rendered as `0.0` / `0.0%`** (disadvantaged, EAL, SEN, "to higher education", A-level
+     VA...). Root cause, present since the helpers were written: `_parseNum(null)` returned `Number(null)`
+     = 0. Fixed at the source (null → NaN) and the comparison renderer now treats DfE's `0 / 0% / 0.0%` as the
+     suppression markers they are ("—"), except progress/VA/gap rows where 0.0 can be real. Rows with no data
+     for any school are dropped, and a section left empty is removed (wiremock: "hidden when no data").
+  4. Regression from the data migration: the A-level value-added score (0.3 / 0.2 with band 2 in the old
+     output) is not available at school level in the new API, so A3.12 is now hidden rather than showing a
+     fake 0.0 (VA for 2024 still appears in A3.16 from the prior-year column).
+- Tests: 399 offline (adds `branch2-comparison.test.js` — dividers, KS5 sections, no fake zeros, labels survive
+  the handler pipeline; CI subset widened), 388 before that (adds LA replay of real responses incl. a simulated id re-issue, format regression
   tests) and 19 live contract tests (adds KS4 LA columns/values and KS2/KS5 LA plausibility). The contract
   suite previously did not cover the LA data sets — that is how the KS4 LA break was missed.
 - **Not fixed / noticed:** the AI's A7 observations quoted "mean household income £38,600" while the table

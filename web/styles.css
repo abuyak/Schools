@@ -359,6 +359,21 @@ input[type="email"]:focus,
   margin-top: 0;
 }
 
+/* ── Phase dividers (KS2 / KS4 / KS5 inside A3) — lighter than the Part dividers */
+.phase-divider {
+  font-size: 0.85rem;
+  font-weight: 700;
+  color: #11203b;
+  background: #f3ede2;
+  border-left: 4px solid #c9b99a;
+  border-radius: 4px;
+  margin: 2rem 0 0.75rem;
+  padding: 0.5rem 0.75rem;
+}
+.answer-section--has-phase-label {
+  margin-top: 0;
+}
+
 /* ── Flag variants ─────────────────────────────────────────────────── */
 .answer-section--red {
   border-left: 4px solid #d93025;

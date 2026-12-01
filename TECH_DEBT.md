@@ -671,6 +671,10 @@ DfE Explore Education Statistics API (school-level data sets, by URN) and rebuil
   current column: Surrey's old "Humanities 48.8%" equals today's "entering a foreign language", so the old IDs
   were already misaligned (the old output showed a wrong comparator). Mapped keys are verified against the
   2026-10-09 captures (Surrey Attainment 8 50.8, grade 4+ E&M 73.5, languages 76.8/64.2/98.2, ...).
+- **Branch 2 renderer gaps:** spec sections A3.13 (A-level value-added, disadvantaged) and A3.15 (tech levels /
+  applied general) are not implemented; "A3.12 A-level Progress" (VA score, progress band) is hidden because the
+  school-level API has no such indicator. KS5 results-over-time shows points and VA only (average grade
+  is not mapped).
 - **ID fragility:** the KS4 LA lookup now resolves indicators by column name at runtime (EES IDs change when
   a data set is re-issued, and may be reused for other measures). The KS2 LA and KS5 LA lookups still use
   hardcoded ids/filter pairs; today they return plausible values (live contract tests check plausibility) but
