@@ -16,6 +16,11 @@ The business case emphasizes trust, interpretation, and a future freemium model.
 - OpenAI Responses API integration for live web research
 - no browser-side question parsing
 
+## Architecture and test map
+
+- [`docs/architecture.html`](docs/architecture.html) — components, the request path through the two model calls, the planned paywall, and the nine seams where tests, mocks and evals belong. It is a standalone page: download it or open it from a local clone in a browser (GitHub shows HTML as source).
+- [`docs/Sequence-Diagram.md`](docs/Sequence-Diagram.md) — older step-by-step sequence for Branch 1 (written 2026-05-19, before the EES data-source change; may be out of date).
+
 ## Run locally
 
 Start the local server:

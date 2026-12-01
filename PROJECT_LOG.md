@@ -85,6 +85,7 @@ hardcoded in `govuk.js` (`NATIONAL_AVG`), refreshed annually.
 | `template.yaml` | AWS SAM template |
 | `docs/requirements/` | Business docs (business case, backlog, architecture notes) |
 | `TECH_DEBT.md` | Tracked compromises |
+| `docs/architecture.html` | Architecture + test-seam map (standalone page; update it in the same PR as any change to branches, model calls or data flow) |
 
 ## Testing & deploy
 
@@ -98,7 +99,9 @@ hardcoded in `govuk.js` (`NATIONAL_AVG`), refreshed annually.
   plain `npm test`. CI job `contract` runs on every push/PR and daily; it does not gate deploys.
 - `npm run test:smoke` — real call to the deployed Lambda (costs a few cents).
 - **Deploy path:** push/merge to `master` → CI: Jest → SAM build/deploy → S3/CloudFront →
-  smoke. Every push to `master` deploys, including docs-only ones. Manual `sam build &&
+  smoke. Every push to `master` deploys, **except** pushes that only touch `README.md`, `CLAUDE.md`,
+  `PROJECT_LOG.md`, `TECH_DEBT.md`, `KANBAN.md` or `docs/**` (`paths-ignore`; the prompt files in
+  `functions/research/.md/` are deliberately NOT ignored — the Lambda reads them at runtime). Manual `sam build &&
   sam deploy` / `deploy.ps1` is possible but leaves no trace in git or GitHub — record any
   manual deploy in the Deployment history table below.
 - Node `fetch` ignores `HTTPS_PROXY`; behind a proxy (e.g. cloud sandboxes) run with
@@ -132,10 +135,23 @@ inferred from behaviour. **Add a row for every deploy.**
 | 2026-05-19 → 2026-11-30 | manual (inferred, unconfirmed) | a newer branch (Branch 3 was live and the feedback widget existed, neither of which was on `master`) | unknown commit |
 | 2026-11-30 (PR #58) | CI | `master` `3ba1d2a` — wiremock branch (71 commits) + audit fix + Pester retired. First CI deploy since 2026-05-19; the AWS OIDC role was still valid. Run 46528218778 | success |
 | 2026-11-30 23:36–23:38 (PR #59) | CI | `master` `2f647e2` — EES API repoint + contract tests. Run 46538035940 | Jest, contract, deploy: success; smoke: success |
+| 2026-12-01 00:12 (PR #60) | CI | `master` `52122b1` — Branch 1 text-format + KS4 LA fixes, Branch 2 phase dividers + KS5 sections. Run 46543291282 | success (Jest, contract, deploy, smoke) |
 
 ---
 
 ## Change Log
+
+### 2026-12-01 — architecture page; docs-only merges no longer deploy
+
+- Added `docs/architecture.html`: components (front end, `govuk.js`, model call 1 header assessment, model
+  call 2 section assessments, response pipeline, analytics), the four branches, the planned paywall between the
+  two calls, and a table of nine test seams saying what to mock, what to run for real and what to eval.
+  Recorded design intent from the owner: **every branch makes two model calls** — call 1 builds the summary /
+  traffic-light header (the free tier), call 2 assesses each section from the government data (behind a future
+  paywall). Branches 1 and 2 do this today; branches 3 and 4 still make one call ("split planned").
+- `deploy.yml`: `push` now has `paths-ignore` for the root docs files and `docs/**`, so a docs-only merge no
+  longer redeploys production. Markdown under `functions/research/.md/` (runtime prompts) still deploys.
+- PR #60 deployed at `52122b1` (CI run 46543291282: Jest, contract, deploy, smoke all green).
 
 ### 2026-11-30 (evening) — follow-up fixes after the live Caterham check (PR #60)
 
@@ -199,8 +215,8 @@ The first live Caterham report after the PR #59 deploy showed A1/A3 populated, b
   could not be read from git; the Deployment history table above now records it. A silent
   failure (redirect → HTML → quietly discarded) is why the outage was invisible for weeks;
   hence the always-logged events and the contract tests.
-- Merging docs-only changes redeploys production (CI deploys on every push to `master`);
-  consider `paths-ignore` for `*.md`.
+- Merging docs-only changes redeployed production (CI deployed on every push to `master`); fixed on
+  2026-12-01 with `paths-ignore` (see Testing & deploy).
 
 ### 2026-11-30 — Part A performance data repointed to the EES API (incident fix)
 

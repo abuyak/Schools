@@ -1,0 +1,328 @@
+<title>School Scanner Architecture</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500&display=swap">
+<style>
+/* Layout concept: one wide figure (browser → Lambda → services) read left to right, then two reference tables.
+   Colour carries ONE meaning: who owns the box. Blue = our deterministic code, violet = model call,
+   amber dashed = someone else's service, plain = data we ship. */
+:root {
+  --bg: #f6f5f1;
+  --surface: #ffffff;
+  --ink: #14213d;
+  --muted: #566074;
+  --line: #c8ccd6;
+  --code-bg: #e6edf8;   --code-line: #3b5b9a;
+  --model-bg: #eee7f7;  --model-line: #7a52b3;
+  --ext-bg: #fbefd8;    --ext-line: #b06f12;
+  --seam-bg: #14213d;   --seam-fg: #ffffff;
+  --ok: #1e7a46;  --gap: #b4361f;
+  --font: "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --mono: "IBM Plex Mono", ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #0f1626; --surface: #172036; --ink: #e8ecf5; --muted: #9aa5bb; --line: #36415a;
+    --code-bg: #1b2a4a;  --code-line: #7d9ede;
+    --model-bg: #2a2142; --model-line: #b093e0;
+    --ext-bg: #3a2c14;   --ext-line: #dba744;
+    --seam-bg: #e8ecf5;  --seam-fg: #0f1626;
+    --ok: #5cc98a; --gap: #ff8a73;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #0f1626; --surface: #172036; --ink: #e8ecf5; --muted: #9aa5bb; --line: #36415a;
+  --code-bg: #1b2a4a;  --code-line: #7d9ede;
+  --model-bg: #2a2142; --model-line: #b093e0;
+  --ext-bg: #3a2c14;   --ext-line: #dba744;
+  --seam-bg: #e8ecf5;  --seam-fg: #0f1626;
+  --ok: #5cc98a; --gap: #ff8a73;
+  color-scheme: dark;
+}
+
+* { box-sizing: border-box; }
+body {
+  background: var(--bg); color: var(--ink); font-family: var(--font); line-height: 1.5;
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+  padding-block: 28px 56px;
+}
+.wrap { max-width: 1120px; margin: 0 auto; display: grid; grid-template-columns: minmax(0, 1fr); gap: 40px; }
+.wrap > * { min-width: 0; }
+.eyebrow { font: 600 12px/1 var(--font); letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+h1 { font: 700 clamp(26px, 4vw, 36px)/1.15 var(--font); margin: 8px 0 12px; text-wrap: balance; letter-spacing: -.01em; }
+h2 { font: 650 20px/1.25 var(--font); margin: 0 0 6px; text-wrap: balance; }
+.lede { max-width: 66ch; color: var(--muted); margin: 0; font-size: 16px; }
+p { margin: 0; }
+.mono { font-family: var(--mono); font-size: .92em; }
+
+figure { margin: 0; }
+.fig-scroll { overflow-x: auto; background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 8px; }
+.fig-scroll svg { display: block; min-width: 860px; width: 100%; height: auto; color: var(--ink); font-family: var(--font); }
+figcaption { margin-top: 10px; font-size: 14px; color: var(--muted); max-width: 90ch; }
+
+/* SVG parts */
+.box   { fill: var(--code-bg);  stroke: var(--code-line);  stroke-width: 1.4; }
+.model { fill: var(--model-bg); stroke: var(--model-line); stroke-width: 1.4; }
+.ext   { fill: var(--ext-bg);   stroke: var(--ext-line);   stroke-width: 1.4; stroke-dasharray: 6 4; }
+.data  { fill: var(--surface);  stroke: var(--ink);        stroke-width: 1.2; }
+.lane  { fill: none; stroke: var(--line); stroke-width: 1.4; stroke-dasharray: 2 5; }
+.inner { fill: var(--bg); stroke: var(--code-line); stroke-width: 1; opacity: .95; }
+.t  { font: 600 13px var(--font); fill: var(--ink); }
+.s  { font: 400 11px var(--font); fill: var(--muted); }
+.sm { font: 400 11px var(--mono); fill: var(--muted); }
+.lbl { font: 500 11px var(--font); fill: var(--ink); }
+.cap { font: 650 11px var(--font); fill: var(--muted); letter-spacing: .08em; }
+.arrow { stroke: currentColor; stroke-width: 1.5; fill: none; }
+.bypass { stroke: var(--code-line); stroke-width: 2; fill: none; }
+.seam-c { fill: var(--seam-bg); }
+.seam-n { font: 700 11px var(--font); fill: var(--seam-fg); text-anchor: middle; dominant-baseline: central; }
+
+/* legend */
+.legend { display: flex; flex-wrap: wrap; gap: 10px 22px; font-size: 13px; color: var(--muted); margin-top: 12px; }
+.legend span { display: inline-flex; align-items: center; gap: 8px; }
+.sw { width: 18px; height: 12px; border-radius: 3px; border: 1.4px solid; display: inline-block; }
+.sw.code { background: var(--code-bg); border-color: var(--code-line); }
+.sw.model { background: var(--model-bg); border-color: var(--model-line); }
+.sw.ext { background: var(--ext-bg); border-color: var(--ext-line); border-style: dashed; }
+.sw.data { background: var(--surface); border-color: var(--ink); }
+.dot { width: 18px; height: 18px; border-radius: 50%; background: var(--seam-bg); color: var(--seam-fg); font: 700 10px/18px var(--font); text-align: center; display: inline-block; }
+
+/* tables */
+.tbl-scroll { overflow-x: auto; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); }
+table { border-collapse: collapse; width: 100%; font-size: 14px; }
+th, td { text-align: left; vertical-align: top; padding: 10px 12px; border-bottom: 1px solid var(--line); }
+th { font: 600 12px var(--font); letter-spacing: .04em; text-transform: uppercase; color: var(--muted); background: color-mix(in srgb, var(--surface) 82%, var(--line)); white-space: nowrap; }
+tr:last-child td { border-bottom: 0; }
+td.n { white-space: nowrap; font-weight: 600; }
+.b-tbl { min-width: 760px; }
+.t-tbl { min-width: 980px; }
+.pill { display: inline-block; font: 600 11px/1 var(--font); padding: 4px 7px; border-radius: 999px; border: 1px solid; margin: 0 4px 4px 0; white-space: nowrap; }
+.pill.mock { color: var(--ext-line); border-color: var(--ext-line); }
+.pill.real { color: var(--code-line); border-color: var(--code-line); }
+.pill.eval { color: var(--model-line); border-color: var(--model-line); }
+.have { color: var(--ok); font-weight: 600; }
+.gapt { color: var(--gap); font-weight: 600; }
+
+.rules { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 12px; margin-top: 14px; }
+.rule { background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 12px 14px; font-size: 14px; }
+.rule b { display: block; margin-bottom: 4px; }
+.note { font-size: 13px; color: var(--muted); max-width: 100ch; }
+:focus-visible { outline: 2px solid var(--code-line); outline-offset: 2px; }
+</style>
+
+<div class="wrap">
+
+<header>
+  <div class="eyebrow">School Scanner</div>
+  <h1>How a question becomes a report</h1>
+  <p class="lede">Every branch is meant to make two model calls: a free header with a traffic-light assessment, then an assessment of each section from the government data, which is where a paywall will go. The circled numbers mark the seams where a test can sit; the tables below say what to mock, what to run for real, and what to evaluate.</p>
+</header>
+
+<figure>
+  <div class="fig-scroll">
+  <svg viewBox="0 0 1100 734" role="img" aria-label="Request path: the browser posts a question to the research Lambda. The handler routes by branch, govuk.js fetches government data and renders the tables without a model, model call 1 writes the free header assessment, a planned paywall sits below it, model call 2 assesses each section with web search, and a response pipeline merges everything and returns JSON to the browser. Analytics events and logs flow to CloudWatch. Nine numbered seams and the paywall mark where tests attach.">
+    <defs>
+      <marker id="arr" markerWidth="9" markerHeight="9" refX="8" refY="4.5" orient="auto-start-reverse" markerUnits="userSpaceOnUse">
+        <path d="M0,0 L9,4.5 L0,9 z" fill="currentColor"/>
+      </marker>
+      <marker id="arrB" markerWidth="9" markerHeight="9" refX="8" refY="4.5" orient="auto" markerUnits="userSpaceOnUse">
+        <path d="M0,0 L9,4.5 L0,9 z" style="fill: var(--code-line)"/>
+      </marker>
+    </defs>
+
+    <!-- ===== Web front end ===== -->
+    <rect class="box" x="16" y="88" width="200" height="162" rx="6"/>
+    <text class="t" x="30" y="112">Web front end</text>
+    <text class="sm" x="30" y="134">app.js · index.html</text>
+    <text class="s" x="30" y="154">branch picker, question box</text>
+    <text class="s" x="30" y="172">draws sections, part and</text>
+    <text class="s" x="30" y="188">phase dividers</text>
+    <text class="s" x="30" y="232">hosted on S3 + CloudFront</text>
+
+    <rect class="box" x="16" y="292" width="200" height="92" rx="6"/>
+    <text class="t" x="30" y="316">Analytics + feedback</text>
+    <text class="s" x="30" y="336">branch_selected, question_</text>
+    <text class="s" x="30" y="350">submitted, thumbs, clicks</text>
+    <text class="s" x="30" y="368">fire-and-forget</text>
+
+    <!-- ===== Backend lane ===== -->
+    <rect class="lane" x="340" y="56" width="380" height="654" rx="8"/>
+    <text class="cap" x="356" y="76">BACKEND · RESEARCH LAMBDA</text>
+
+    <rect class="box" x="376" y="88" width="320" height="60" rx="6"/>
+    <text class="t" x="390" y="112">Handler + branch router</text>
+    <text class="s" x="390" y="132">validate · load the branch prompt (.md)</text>
+
+    <rect class="box" x="376" y="172" width="320" height="140" rx="6"/>
+    <text class="t" x="390" y="193">govuk.js — data layer</text>
+    <rect class="inner" x="388" y="202" width="296" height="48" rx="4"/>
+    <text class="t" x="400" y="221">Pre-fetch</text>
+    <text class="s" x="400" y="239">name → URN → government data, live + bundled</text>
+    <rect class="inner" x="388" y="258" width="296" height="44" rx="4"/>
+    <text class="t" x="400" y="276">Server-rendered tables</text>
+    <text class="s" x="400" y="293">Part A / B tables + flags · no model involved</text>
+
+    <rect class="model" x="376" y="338" width="320" height="60" rx="6"/>
+    <text class="t" x="390" y="362">Model call 1 — header assessment</text>
+    <text class="s" x="390" y="382">summary + traffic lights · no web search</text>
+
+    <rect class="model" x="376" y="444" width="320" height="70" rx="6"/>
+    <text class="t" x="390" y="468">Model call 2 — section assessments</text>
+    <text class="s" x="390" y="486">observations on each table, from the data</text>
+    <text class="s" x="390" y="503">plus web research and the verdict</text>
+
+    <rect class="box" x="376" y="538" width="320" height="70" rx="6"/>
+    <text class="t" x="390" y="562">Response pipeline</text>
+    <text class="s" x="390" y="580">parse · enforce observations · normalise</text>
+    <text class="s" x="390" y="596">tables · merge with server tables · label parts</text>
+
+    <rect class="box" x="376" y="644" width="320" height="46" rx="6"/>
+    <text class="t" x="390" y="664">log() — one JSON line per event</text>
+    <text class="sm" x="390" y="680">research_request · govuk_* · feedback</text>
+
+    <!-- ===== Right column: services ===== -->
+    <rect class="data" x="800" y="84" width="284" height="84" rx="6"/>
+    <text class="t" x="814" y="108">Shipped with the code</text>
+    <text class="s" x="814" y="128">GIAS index · ethnicity · subject entries</text>
+    <text class="s" x="814" y="146">ISI index · EES variable map</text>
+
+    <rect class="ext" x="800" y="188" width="284" height="146" rx="6"/>
+    <text class="t" x="814" y="212">UK government sources</text>
+    <text class="s" x="814" y="232">EES API — results, LA comparisons</text>
+    <text class="s" x="814" y="248">GIAS — school details, URN lookup</text>
+    <text class="s" x="814" y="264">Ofsted / ISI — inspection reports</text>
+    <text class="s" x="814" y="280">FBIT · Parent View</text>
+    <text class="s" x="814" y="296">postcodes.io · IMD · Land Registry</text>
+    <text class="s" x="814" y="312">Crystal Roof · ONS income</text>
+
+    <rect class="ext" x="800" y="350" width="284" height="210" rx="6"/>
+    <text class="t" x="814" y="374">OpenAI Responses API</text>
+    <text class="s" x="814" y="394">serves both model calls</text>
+    <text class="s" x="814" y="420">call 1: no tools</text>
+    <text class="s" x="814" y="438">call 2: web search tool, which</text>
+    <text class="s" x="814" y="454">reads school sites, reviews, forums</text>
+    <text class="s" x="814" y="486">key and model name come from</text>
+    <text class="s" x="814" y="502">AWS SSM parameters</text>
+
+    <rect class="ext" x="800" y="644" width="284" height="46" rx="6"/>
+    <text class="t" x="814" y="664">CloudWatch Logs → dashboard</text>
+    <text class="s" x="814" y="680">charts are built from the event names</text>
+
+    <!-- ===== Arrows: browser <-> backend ===== -->
+    <line class="arrow" x1="216" y1="120" x2="376" y2="120" marker-end="url(#arr)"/>
+    <text class="lbl" x="254" y="102">POST</text>
+    <text class="lbl" x="254" y="114">branch + question</text>
+    <circle class="seam-c" cx="236" cy="120" r="9"/><text class="seam-n" x="236" y="120">1</text>
+
+    <path class="arrow" d="M376,594 L330,594 L330,220 L216,220" marker-end="url(#arr)"/>
+    <text class="lbl" x="224" y="200">JSON: title, summary,</text>
+    <text class="lbl" x="224" y="213">scorecard, sections[]</text>
+    <circle class="seam-c" cx="330" cy="400" r="9"/><text class="seam-n" x="330" y="400">8</text>
+
+    <path class="arrow" d="M116,384 L116,667 L376,667" marker-end="url(#arr)"/>
+    <text class="lbl" x="130" y="659">POST /api/feedback, /api/analytics/click</text>
+    <circle class="seam-c" cx="116" cy="520" r="9"/><text class="seam-n" x="116" y="520">9</text>
+
+    <!-- ===== Planned paywall: header is free, section assessments sit behind it ===== -->
+    <line x1="372" y1="416" x2="714" y2="416" style="stroke: var(--gap); stroke-width: 1.6; stroke-dasharray: 7 5"/>
+    <text class="lbl" x="380" y="411" style="fill: var(--gap)">paywall (planned): above is free</text>
+    <circle class="seam-c" cx="700" cy="416" r="9"/><text class="seam-n" x="700" y="416">P</text>
+
+    <!-- ===== Arrows inside the Lambda ===== -->
+    <line class="arrow" x1="536" y1="148" x2="536" y2="172" marker-end="url(#arr)"/>
+    <text class="lbl" x="556" y="164">names, postcode</text>
+    <circle class="seam-c" cx="536" cy="160" r="9"/><text class="seam-n" x="536" y="160">2</text>
+
+    <line class="arrow" x1="536" y1="312" x2="536" y2="338" marker-end="url(#arr)"/>
+    <text class="lbl" x="548" y="329">data block</text>
+
+    <line class="arrow" x1="536" y1="398" x2="536" y2="444" marker-end="url(#arr)"/>
+    <text class="lbl" x="548" y="436">data block + prompt</text>
+
+    <line class="arrow" x1="536" y1="514" x2="536" y2="538" marker-end="url(#arr)"/>
+    <text class="lbl" x="548" y="530">analysis JSON</text>
+
+    <!-- bypass: server tables go straight to the pipeline -->
+    <path class="bypass" d="M376,282 L358,282 L358,573 L376,573" marker-end="url(#arrB)"/>
+    <text class="s" transform="translate(351 505) rotate(-90)" text-anchor="middle">tables skip the model</text>
+    <circle class="seam-c" cx="358" cy="336" r="9"/><text class="seam-n" x="358" y="336">4</text>
+    <circle class="seam-c" cx="684" cy="552" r="9"/><text class="seam-n" x="684" y="552">7</text>
+
+    <!-- ===== Arrows to services ===== -->
+    <path class="arrow" d="M696,196 L782,196 L782,126 L800,126" marker-end="url(#arr)"/>
+    <text class="lbl" x="724" y="188">read JSON</text>
+
+    <line class="arrow" x1="696" y1="262" x2="800" y2="262" marker-start="url(#arr)" marker-end="url(#arr)"/>
+    <text class="lbl" x="722" y="250">live HTTP</text>
+    <circle class="seam-c" cx="762" cy="262" r="9"/><text class="seam-n" x="762" y="262">3</text>
+
+    <line class="arrow" x1="696" y1="368" x2="800" y2="368" marker-start="url(#arr)" marker-end="url(#arr)"/>
+    <text class="lbl" x="722" y="356">call 1</text>
+    <circle class="seam-c" cx="762" cy="368" r="9"/><text class="seam-n" x="762" y="368">5</text>
+
+    <line class="arrow" x1="696" y1="479" x2="800" y2="479" marker-start="url(#arr)" marker-end="url(#arr)"/>
+    <text class="lbl" x="722" y="467">call 2</text>
+    <circle class="seam-c" cx="762" cy="479" r="9"/><text class="seam-n" x="762" y="479">6</text>
+
+    <line class="arrow" x1="696" y1="667" x2="800" y2="667" marker-end="url(#arr)"/>
+    <text class="lbl" x="728" y="659">stdout</text>
+  </svg>
+  </div>
+  <figcaption>A request enters at seam 1, gets its data and tables from <span class="mono">govuk.js</span> without any model (seams 2–4), then passes through two model calls (5, 6) and a response pipeline (7) before the browser draws it (8). Call 1 produces the header every user sees; the planned paywall (P) sits between it and the section assessments of call 2. Events leave the browser separately and end up in CloudWatch (9).</figcaption>
+  <div class="legend" aria-label="Legend">
+    <span><i class="sw code"></i>our code, deterministic</span>
+    <span><i class="sw model"></i>model call</span>
+    <span><i class="sw ext"></i>someone else's service</span>
+    <span><i class="sw data"></i>data we ship</span>
+    <span><i class="dot">1</i>a seam where a test sits</span>
+    <span><i class="sw" style="border-style:dashed;border-color:var(--gap);height:0;border-width:0 0 2px;border-radius:0"></i>planned paywall</span>
+  </div>
+</figure>
+
+<section aria-labelledby="h-branches">
+  <h2 id="h-branches">Four branches, one pipeline</h2>
+  <p class="note" style="margin-bottom:12px">Target for every branch: call 1 writes the header (summary and traffic-light scorecard), call 2 assesses each section from the government data, and the paywall sits between them. Branches 1 and 2 work this way today; branches 3 and 4 still make one call.</p>
+  <div class="tbl-scroll"><table class="b-tbl">
+    <thead><tr><th>Branch</th><th>Government data</th><th>Server-rendered (no model)</th><th>Model call 1 — header summary</th><th>Model call 2 — analysis</th></tr></thead>
+    <tbody>
+      <tr><td class="n">1 · Evaluate a school</td><td>one school, by URN</td><td>Part A tables A1–A8 and flags</td><td><span class="have">yes</span> — summary and scorecard</td><td><span class="have">yes</span> — observations per table, Part B research, Part C verdict</td></tr>
+      <tr><td class="n">2 · Compare schools</td><td>two schools</td><td>Part A comparison tables, with phase dividers and KS5</td><td><span class="have">yes</span> — comparison summary and scorecard</td><td><span class="have">yes</span> — observations per table, Part B research, Part C verdict table</td></tr>
+      <tr><td class="n">3 · Check an area*</td><td>postcode → area data; nearby schools from the bundled GIAS index</td><td>Part A school list and Part B area tables</td><td><span class="gapt">one call today</span> — split planned</td><td>web search, Part C verdict, in the same call</td></tr>
+      <tr><td class="n">4 · Admissions strategy*</td><td>none drawn server-side</td><td>none</td><td><span class="gapt">one call today</span> — split planned</td><td>web search, in the same call</td></tr>
+    </tbody>
+  </table></div>
+  <p class="note" style="margin-top:8px">* Read from <span class="mono">index.js</span>, not run. Branch 3 and 4 are the least verified rows in this page.</p>
+</section>
+
+<section aria-labelledby="h-tests">
+  <h2 id="h-tests">What to mock, what to run for real, what to eval</h2>
+  <p class="lede" style="font-size:15px">The line between them follows ownership. You can't repeat or control the model and the government sites; you own everything between them.</p>
+  <div class="rules">
+    <div class="rule"><b>Mock what you don't own</b>The model and the live government sites. Replay recorded responses in every pull request, so runs are free and repeatable.</div>
+    <div class="rule"><b>Don't mock what you own</b>The table renderers and the response pipeline are plain functions. Feed them real recorded data and compare with the wiremock spec.</div>
+    <div class="rule"><b>Contract-test the edges</b>Live and daily for the government endpoints, from a cloud IP. Recorded real responses for the model's shape.</div>
+    <div class="rule"><b>Eval only what needs judgement</b>The wording of both model calls: are the numbers in the prose in the data block, and does the traffic light match the data? On demand, never in CI.</div>
+  </div>
+
+  <div class="tbl-scroll" style="margin-top:16px"><table class="t-tbl">
+    <thead><tr><th>Seam</th><th>What goes wrong here</th><th>Test layer</th><th>Mock / real / eval</th><th>Today</th></tr></thead>
+    <tbody>
+      <tr><td class="n">1 · Request in</td><td>missing branch, bad input, oversized body</td><td>unit, contract</td><td><span class="pill real">real handler</span></td><td><span class="have">covered:</span> handler validation, smoke 400 checks</td></tr>
+      <tr><td class="n">2 · Names → data layer</td><td>wrong school picked; postcode or outward code lost</td><td>unit</td><td><span class="pill mock">mock GIAS lookup</span></td><td><span class="have">covered:</span> name resolution. <span class="gapt">gap:</span> Branch 3 postcode and outward-code rules</td></tr>
+      <tr><td class="n">3 · Government sources</td><td>endpoint moves or blocks cloud IPs; ids re-issued</td><td>contract (live, daily); replay for acceptance</td><td><span class="pill real">real in the contract job</span><span class="pill mock">recorded everywhere else</span></td><td><span class="have">covered:</span> 19 live checks (EES, GIAS). <span class="gapt">gap:</span> Ofsted/ISI, FBIT, Parent View, postcodes.io, IMD, Land Registry, KS2/KS5 LA ids</td></tr>
+      <tr><td class="n">4 · Server tables</td><td>wrong variable, lost % sign, fake zeros, missing KS5 section</td><td>unit, component (wiremock compliance)</td><td><span class="pill real">no mocks: recorded data in, snapshot or spec out</span></td><td><span class="have">covered:</span> fixtures, parity, Branch 2 rendering. <span class="gapt">gap:</span> a checker for section order and headers on all four branches</td></tr>
+      <tr><td class="n">5 · Model call 1 (header)</td><td>invented numbers; a traffic light that contradicts the data; scorecard in the wrong shape. This is all an unpaid user will see</td><td>contract (shape), eval (faithfulness) — the highest-stakes eval</td><td><span class="pill mock">scripted fake model in CI</span><span class="pill eval">real model, on demand</span></td><td><span class="have">covered:</span> handler tests with a mocked fetch. <span class="gapt">gap:</span> no eval</td></tr>
+      <tr><td class="n">6 · Model call 2 (sections)</td><td>hallucinated figures (the £38,600 income), an observation that cites another section's numbers, missing sections, bad links</td><td>contract, component (structure), eval (each observation grounded in its own table)</td><td><span class="pill mock">scripted fake model in CI</span><span class="pill eval">judge model, on demand</span></td><td><span class="have">covered:</span> pipeline tests on canned output. <span class="gapt">gap:</span> no eval, no grounding check</td></tr>
+      <tr><td class="n">P · Paywall gate (planned)</td><td>paid content leaks into the free response; the header depends on a gated section</td><td>contract (two payloads), acceptance per branch</td><td><span class="pill mock">stub the entitlement</span><span class="pill real">real handler and pipeline</span></td><td><span class="gapt">gap:</span> not built. The response would need a clean header / sections split. The opt-in <span class="mono">_async</span> mode already returns the header first, which may be a starting point</td></tr>
+      <tr><td class="n">7 · Response pipeline</td><td>sections lost or reordered, tables broken, labels dropped</td><td>unit</td><td><span class="pill real">no mocks, pure functions</span></td><td><span class="have">covered:</span> 81 pipeline tests plus the divider test</td></tr>
+      <tr><td class="n">8 · Response → browser</td><td>JSON shape drifts; a divider is never drawn</td><td>contract (schema), one thin UI test per branch</td><td><span class="pill mock">recorded response in place of the backend</span><span class="pill real">real browser</span></td><td><span class="gapt">gap:</span> only a source-text guard today</td></tr>
+      <tr><td class="n">9 · Events and logs</td><td>an event is renamed and a chart goes blank; failures go unlogged</td><td>contract (event names and fields)</td><td><span class="pill real">real logger, captured output</span></td><td><span class="have">covered:</span> logging and feedback-route tests. <span class="gapt">gap:</span> a schema for the events the dashboard reads</td></tr>
+    </tbody>
+  </table></div>
+  <p class="note" style="margin-top:10px"><b>Acceptance</b> sits on top: one whole request through seams 1 to 8 per branch, with government HTTP replayed and the model scripted. It proves the wiring and the page structure, not the quality of the writing; that is what the evals at seams 5 and 6 are for.</p>
+</section>
+
+<p class="note">Drawn on 2026-12-01 from <span class="mono">index.js</span>, <span class="mono">govuk.js</span> and <span class="mono">template.yaml</span> at <span class="mono">52122b1</span>. Keep it in step with the code: when a seam, branch or model call changes, change this page in the same pull request. Not drawn: the opt-in async split (<span class="mono">_async</span>, an in-memory job map, not used by the web app) and the health Lambda behind API Gateway.</p>
+
+</div>
