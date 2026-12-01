@@ -3879,7 +3879,7 @@ export function renderPartBArea(area) {
   // Not yet pre-fetched — the AI can fill this in via web search.
   sections.push({
     heading: 'B4. Connectivity',
-    body: '_Transport links and connectivity are assessed in the AI-written sections above. A server-rendered transport table will be added in a future update._',
+    body: '_Transport links are not shown for this area yet (nearest stations and journey times are planned). Check the nearest station and bus routes yourself before relying on a commute._',
     flag: 'none',
   });
 

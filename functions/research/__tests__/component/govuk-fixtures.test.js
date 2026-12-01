@@ -802,7 +802,8 @@ describe('renderPartBArea — area data contract', () => {
     const sections = renderPartBArea(mockArea);
     const b4 = sections.find(s => s.heading === 'B4. Connectivity');
     expect(b4).toBeDefined();
-    expect(b4.body).toContain('future update');
+    expect(b4.body).toMatch(/not shown for this area yet/);
+    expect(b4.body).not.toMatch(/AI-written/);          // it must not claim the model covers transport: it does not
   });
 
   test('all four B sections present in order', () => {

@@ -177,6 +177,19 @@ export async function mapLimit(items, n, fn) {
   return out;
 }
 
+// ── Who can realistically get in ───────────────────────────────────────────────────────────────────────────────────
+// A "Strong" school that admits only one faith, or only girls, is not open to most children. This is derived from what we
+// have (GIAS gender and admissions policy, and the school's name): it is a WARNING, not an admissions check, and says so.
+const FAITH_RE = /\b(church of england|c of e|cofe|catholic|christian|anglican|methodist|jewish|muslim|islamic|hindu|sikh|quaker|orthodox)\b|\brc\b/i;
+export function restrictionsOf({ name, gender, admissions }) {
+  const out = [];
+  if (FAITH_RE.test(name ?? '')) out.push('faith');
+  if (/^girls$/i.test(gender ?? '')) out.push('girls only');
+  if (/^boys$/i.test(gender ?? '')) out.push('boys only');
+  if (/selective/i.test(admissions ?? '') && !/non-selective/i.test(admissions ?? '')) out.push('selective');
+  return out;
+}
+
 // ── Rows ─────────────────────────────────────────────────────────────────────────────────────────────────────────
 /**
  * @param {object} p
@@ -202,6 +215,7 @@ export async function buildAreaSchoolRows({ origin, schools, deps }) {
       ofsted: null, ks2: null, ks4: null, bands: {},
     };
     row.detour = isDetour(row.straightMi, row.walk?.miles);
+    row.restrictions = restrictionsOf(row);
     if (!GROUPS[group].scored) return row;                    // listed, not scored
 
     const wantKs2 = group === 'primary' || group === 'all-through';
@@ -228,6 +242,73 @@ export async function buildAreaSchoolRows({ origin, schools, deps }) {
     || (a.walk?.miles ?? a.straightMi) - (b.walk?.miles ?? b.straightMi)
     || a.name.localeCompare(b.name));
   return { rows, walkingAvailable: !!walking };
+}
+
+// ── A critical reading of the whole table ──────────────────────────────────────────────────────────────────────────
+// The model used to write the headline and the area scorecard from its own impression, and was too kind: "a workable
+// secondary offer" over a table where only one open-access secondary school was well evidenced and Good. These ratings
+// are computed from the table by fixed rules, replace the model's scorecard, and are handed to the model as facts.
+export const REACHABLE_MINUTES = 25;                                   // a child's daily walk: beyond this a school is not "local"
+const current = (r) => ['overall', 'areas', 'report-card'].includes(r.ofsted?.basis);
+const goodPlus = (r) => r.bands?.overall === 'strong' || r.bands?.overall === 'good';
+const minutesOf = (r) => r.walk?.minutes ?? (r.straightMi != null ? r.straightMi * 22 : Infinity);
+const byDepth = (n) => (n >= 3 ? 'strong' : n === 2 ? 'good' : n === 1 ? 'mixed' : 'weak');
+const names = (rs) => rs.map(r => r.name).join(', ');
+
+export function assessArea(rows) {
+  const state = rows.filter(r => GROUPS[r.group].scored);
+  const phase = (groups) => {
+    const all = state.filter(r => groups.includes(r.group));
+    const near = all.filter(r => minutesOf(r) <= REACHABLE_MINUTES);
+    const good = near.filter(goodPlus);
+    const solid = good.filter(r => r.bands.basis === 'both');             // Strong/Good on inspection AND results
+    const open = solid.filter(r => !r.restrictions?.length);
+    const restricted = good.filter(r => r.restrictions?.length);
+    const weak = near.filter(r => r.bands?.overall === 'weak' || r.bands?.overall === 'mixed');
+    return { all, near, good, solid, open, restricted, weak, rating: byDepth(open.length) };
+  };
+  const primary = phase(['primary', 'all-through']);
+  const secondary = phase(['secondary', 'all-through']);
+  const openShare = secondary.good.length ? secondary.good.filter(r => !r.restrictions?.length).length / secondary.good.length : 0;
+  const access = openShare >= 0.8 ? 'strong' : openShare >= 0.6 ? 'good' : openShare >= 0.4 ? 'mixed' : 'weak';
+  const evidenceShare = state.length ? state.filter(current).length / state.length : 0;
+  const evidence = evidenceShare >= 0.75 ? 'good' : evidenceShare >= 0.5 ? 'mixed' : 'weak';
+  const independents = rows.filter(r => r.group === 'independent');
+  const private_ = independents.length >= 4 ? 'good' : independents.length >= 2 ? 'mixed' : 'weak';
+  return { primary, secondary, access, openShare, evidence, evidenceShare, stateCount: state.length, currentCount: state.filter(current).length, independents, private: private_ };
+}
+
+/** The area scorecard, computed. Same shape as the model's scorecard so the page draws it unchanged. */
+export function areaScorecard(a) {
+  const pct = (x) => `${Math.round(x * 100)}%`;
+  return [
+    { dimension: 'State primary depth', rating: a.primary.rating,
+      note: `${a.primary.open.length} state primaries within a ${REACHABLE_MINUTES}-minute walk are Strong or Good on both inspection and results and open to any child (of ${a.primary.all.length} within a mile).` },
+    { dimension: 'State secondary depth', rating: a.secondary.rating,
+      note: a.secondary.all.length
+        ? `Only ${a.secondary.open.length} of ${a.secondary.all.length} state secondary schools within a mile is Strong or Good on both inspection and results and open to any child within a ${REACHABLE_MINUTES}-minute walk${a.secondary.restricted.length ? `; the others that look strong are restricted (${a.secondary.restricted.map(r => `${r.name}: ${r.restrictions.join(', ')}`).join('; ')})` : ''}.`
+        : 'No state secondary school within a mile.' },
+    { dimension: 'Access realism (secondary)', rating: a.access,
+      note: a.secondary.good.length ? `${pct(a.openShare)} of the Strong or Good secondary schools within reach are open to any child (not faith-limited, single-sex or selective). Admissions rules and oversubscription were not checked.` : 'No Strong or Good secondary school within reach to assess.' },
+    { dimension: 'Evidence quality', rating: a.evidence,
+      note: `${a.currentCount} of ${a.stateCount} state schools have a graded Ofsted inspection from the last six years; the others have only an ungraded visit, an older grade, or no inspection evidence. Results are one year of attainment, not progress.` },
+    { dimension: 'Private options', rating: a.private,
+      note: a.independents.length ? `${a.independents.length} independent school${a.independents.length === 1 ? '' : 's'} within a mile (listed, not scored).` : 'No independent school within a mile.' },
+  ];
+}
+
+/** A plain-English reality check, added to the headline so an optimistic summary cannot stand alone. */
+export function realityCheck(a) {
+  const parts = [];
+  const resultsOnly = a.primary.good.filter(r => r.bands.basis !== 'both' && !r.restrictions?.length).length;
+  parts.push(`${a.primary.open.length} of ${a.primary.all.length} state primaries within a mile are Strong or Good on both inspection and results, open to any child and within a ${REACHABLE_MINUTES}-minute walk${resultsOnly ? ` (${resultsOnly} more look good on results alone, without a current graded inspection)` : ''}.`);
+  if (a.secondary.all.length) {
+    const restricted = a.secondary.restricted.map(r => `${r.name} (${r.restrictions.join(', ')})`);
+    const secResultsOnly = a.secondary.good.filter(r => r.bands.basis !== 'both' && !r.restrictions?.length);
+    parts.push(`For secondary the picture is thinner: ${a.secondary.open.length} of ${a.secondary.all.length} state secondaries within a mile${a.secondary.open.length ? ` (${names(a.secondary.open)})` : ''} meet the same test${secResultsOnly.length ? `; ${names(secResultsOnly)} look${secResultsOnly.length === 1 ? 's' : ''} good on results alone, without a current graded inspection` : ''}${restricted.length ? `; the strongest-looking others are restricted: ${restricted.join('; ')}` : ''}${a.secondary.weak.length ? `; ${names(a.secondary.weak)} ${a.secondary.weak.length === 1 ? 'is' : 'are'} banded Mixed or Weak` : ''}.`);
+  } else parts.push('There is no state secondary school within a mile.');
+  parts.push(`Only ${a.currentCount} of ${a.stateCount} state schools have a graded Ofsted inspection from the last six years, and results are attainment, not progress (Progress 8 is not published), so they partly reflect who each school admits. Check admissions rules and visit before relying on any of this.`);
+  return parts.join(' ');
 }
 
 // ── Rendering ────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -259,9 +340,7 @@ function walkCell(r, walkingAvailable) {
   return walkingAvailable ? `${r.straightMi} mi (straight line)` : `${r.straightMi} mi*`;
 }
 function schoolCell(r) {
-  const extras = [r.roll ? `${r.roll} pupils` : null, r.gender && !/not applicable|mixed/i.test(r.gender) ? r.gender : null,
-    /selective/i.test(r.admissions ?? '') && !/non-selective/i.test(r.admissions ?? '') ? 'selective' : null,
-    /church|catholic|roman|jewish|muslim|faith/i.test(r.name) ? 'faith' : null].filter(Boolean);
+  const extras = [r.roll ? `${r.roll} pupils` : null, ...(r.restrictions ?? restrictionsOf(r))].filter(Boolean);
   return `**${r.name}**${extras.length ? ` (${extras.join(', ')})` : ''}`;
 }
 
@@ -295,6 +374,7 @@ export function areaSchoolsModelBlock(rows, where, national) {
   const lines = rows.map(r => {
     const bits = [`${r.name} (URN ${r.urn})`, `${r.label}${r.ages ? ` ${r.ages}` : ''}`];
     bits.push(r.walk ? `walk ${r.walk.miles.toFixed(1)} mi/${Math.round(r.walk.minutes)} min${r.detour ? ' (LONG DETOUR vs straight line)' : ''}` : `${r.straightMi} mi straight line`);
+    if (r.restrictions?.length) bits.push(`RESTRICTED: ${r.restrictions.join(', ')}`);
     if (GROUPS[r.group].scored) {
       bits.push(`Ofsted: ${r.ofsted?.text ?? 'none'}`);
       if (r.ks2?.rwm != null) bits.push(`KS2 RWM expected ${r.ks2.rwm}% (national ${national.KS2.PTRWM_EXP}%)`);
@@ -303,5 +383,23 @@ export function areaSchoolsModelBlock(rows, where, national) {
     } else bits.push('not scored');
     return `- ${bits.join(' | ')}`;
   });
-  return `\n\n---\n## Pre-fetched school table for ${where} (already shown to the user as section A2; do NOT repeat or re-derive it)\n${lines.join('\n')}\n---\n`;
+  const a = assessArea(rows);
+  const facts = areaScorecard(a).map(x => `- ${x.dimension}: ${x.rating.toUpperCase()}. ${x.note}`).join('\n');
+  return `\n\n---\n## Pre-fetched school table for ${where} (already shown to the user as section A2; do NOT repeat or re-derive it)\n${lines.join('\n')}\n\n## Computed area assessment (fixed rules; your summary, A1, A4 and C1 MUST agree with these ratings; never call an area good where they say mixed or weak)\n${facts}\n---\n`;
+}
+
+/**
+ * The model sometimes puts "Child fit" as the last ROW of the shortlist table. It is a comment about the child, not a
+ * school, so it belongs under the table as its own line. Done in code, because a prompt rule alone is not reliable.
+ */
+export function liftChildFitOut(body) {
+  const lines = String(body ?? '').split('\n');
+  const idx = lines.findIndex(l => /^\|\s*child fit\s*\|/i.test(l.trim()));
+  if (idx < 0) return body;
+  const text = lines[idx].split('|').slice(1, -1).map(c => c.trim())
+    .filter(c => c && c !== '—' && c !== '-' && !/^child fit$/i.test(c) && !/^(?:🟢|🟡|🔴|\s)+$/u.test(c))
+    .sort((a, b) => b.length - a.length)[0] ?? '';
+  lines.splice(idx, 1);
+  const kept = lines.join('\n').replace(/\s+$/, '');
+  return text ? `${kept}\n\n**Child fit:** ${text}` : kept;
 }

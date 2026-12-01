@@ -32,6 +32,12 @@ The end of these instructions contains a **pre-fetched school table**: every ope
 - Independent, special and nursery schools are listed but not scored. Independents' GCSE figures are not comparable with state schools (they sit IGCSEs, which the DfE figures do not count); never rank them on those figures.
 - All-through schools (for example ages 4–18) cover both phases: consider them for primary AND secondary families.
 
+**Be critical. A child's future depends on this, so do not cheerlead.**
+- The pre-fetched block ends with a **Computed area assessment** (fixed rules). Your summary, A1, A4 and C1 MUST agree with its ratings and numbers. Never call an area "good", "solid" or "workable" where it says MIXED or WEAK; say what is thin instead.
+- Schools marked **RESTRICTED** (faith, girls only, boys only, selective) are not open to most children. Never present one as a general option: say who it excludes. A girls-only school is not a "local secondary" for a boy.
+- Name the weak and doubtful schools too (a Weak or Mixed band, a long detour, no current graded inspection), not only the good ones.
+- Say plainly what the evidence cannot show: the results are attainment (Progress 8 is not published), so they partly reflect who each school admits; many inspection grades are old or ungraded visits; admissions and oversubscription are not in the table. Do not state an admissions fact (for example "Open", "Competitive", "tight catchment") unless a source you retrieved says so; otherwise write "not checked".
+
 ---
 
 ## Response Structure
@@ -70,19 +76,20 @@ If a child description was provided, include a one-line fit verdict. Do not pre-
 A lightweight shortlist: choose the 3–5 best-fitting schools FROM THE PRE-FETCHED TABLE (include at least one primary and one secondary or all-through school where the table has them). This is a SCAN, not a deep comparison (Prompt 2 does that). Keep it compact. Do not change a band or a number from the table.
 
 ```
-| School | Academic | Access realism | Best for | Flag |
-|---|---:|---:|---:|---:|
+| School | Academic | Access | Fit | Watch-out | Flag |
+|---|---|---|---|---|---|
 ```
 
 **Column rules:**
 - **Academic**: the table's own results band and figure (e.g. "Strong — reading, writing & maths 89%", "Good — Attainment 8 47.2")
-- **Access realism**: "Open", "Competitive", "Tight catchment", "Faith-limited", "Highly selective"
-- **Best for**: one phrase describing the ideal family/child for this school
-- **Flag**: 🟢 = strong recommendation, 🟡 = conditional/niche, 🔴 = avoid
+- **Access**: from the table's RESTRICTED flags ("Faith-limited", "Girls only", "Boys only", "Selective"); otherwise "Admissions not checked". Only write "Competitive", "Tight catchment" or "Open" if a source you retrieved says so.
+- **Fit**: one phrase describing the ideal family/child for this school
+- **Watch-out**: the honest caveat, always filled in: a restriction (faith, girls only, selective), a long detour, no current graded inspection, a small cohort, weak or mixed results, or "none found in the data". Never blank, never flattering.
+- **Flag**: 🟢 = strong recommendation, 🟡 = conditional/niche, 🔴 = avoid. A RESTRICTED school is never 🟢 for a family it excludes.
 
 Max 6 columns total. Do NOT add: class size, fees detail, destinations, inspection sub-grades.
 
-If the parent described a child, add a "Child fit" row at the bottom of the table.
+If the parent described a child, put **Child fit** as its OWN line AFTER the table (`**Child fit:** ...`), never as a row inside the table.
 
 ---
 
