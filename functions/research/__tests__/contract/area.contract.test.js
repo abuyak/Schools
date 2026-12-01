@@ -8,6 +8,7 @@
 import { findSchoolsNear, getGiasSchool } from '../../local-data.js';
 import { fetchWalking, buildAreaSchoolRows, isDetour } from '../../area-schools.js';
 import { getOfstedData, safeFetchJson, NATIONAL_AVG } from '../../govuk.js';
+import { fetchCrimeSummary, CATEGORY_LABELS } from '../../police-uk.js';
 
 const T = 120_000;
 const pt = (urn) => { const s = getGiasSchool(urn); return { urn, lat: s.lat, lon: s.lon }; };
@@ -60,5 +61,19 @@ describe('the whole table, for three real schools', () => {
     expect(redriff.walk.miles).toBeLessThan(1);
     expect(rows.find(r => r.urn === BACONS).group).toBe('secondary');
     expect(rows.map(r => r.group)).toEqual(['primary', 'secondary']);
+  }, T);
+});
+
+describe('Police UK street-level crime (B2)', () => {
+  test('answers for a known London point: a last-updated month, six months of crimes, only categories we know how to label', async () => {
+    const events = [];
+    const c = await fetchCrimeSummary(51.501926, -0.036629, { fetchJson: (u) => safeFetchJson(u), log: (e, d) => events.push([e, d]) });
+    expect({ ok: c !== null, why: events.find(([e]) => e === 'crime_fail')?.[1] }).toMatchObject({ ok: true });
+    expect(c.status).toBe('ok');
+    expect(c.total).toBeGreaterThan(100);                                      // a month or three in inner London is well over 100
+    expect(c.months.length).toBeGreaterThanOrEqual(3);
+    expect(c.latest).toMatch(/^20\d\d-\d\d$/);
+    const unknown = Object.keys(c.categories).filter(k => !(k in CATEGORY_LABELS));
+    expect(unknown).toEqual([]);                                               // a new category would show as a raw slug: add its label
   }, T);
 });

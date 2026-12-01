@@ -18,6 +18,7 @@
 import { readFileSync } from 'fs';
 import { getEesSchoolPerformance, getEesLookup, KS4_LA_COLUMNS } from './ees-school.js';
 import { getSchoolEthnicity, findSchoolsNear } from './local-data.js';
+import { renderCrimeSection } from './police-uk.js';
 import { getISIInspection, getIndependentFees } from './independent.js';
 
 const FETCH_TIMEOUT_MS      =  8000;  // standard HTML / JSON fetches
@@ -3756,7 +3757,7 @@ function fmtAreaDataSlim(area) {
 // area data tables: B1 Area Profile, B2 Crime & Safety, B3 Housing, B4 Connectivity.
 // These are appended after the AI-written Part A sections.
 
-export function renderPartBArea(area) {
+export function renderPartBArea(area, { crime = null, where } = {}) {
   if (!area) return [];
   const sections = [];
   const na = '_Not available_';
@@ -3845,11 +3846,10 @@ export function renderPartBArea(area) {
   sections.push({ heading: 'B1. Area Profile', body: b1Rows.join('\n'), flag: 'none' });
 
   // ── B2. Crime & Safety ───────────────────────────────────────────────────
-  // Not yet pre-fetched — render placeholder so the section exists in the structure.
-  // TODO: wire up Police UK API (data.police.uk) to fill this table.
+  // From Police UK (police-uk.js), fetched by the handler in parallel with the school table; null = could not be retrieved.
   sections.push({
     heading: 'B2. Crime & Safety',
-    body: '_Crime data is not yet available for this area. We are adding Police UK data soon._',
+    body: renderCrimeSection(crime, where ?? (area.postcode ?? 'the postcode')),
     flag: 'none',
   });
 

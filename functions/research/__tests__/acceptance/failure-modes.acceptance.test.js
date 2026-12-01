@@ -175,3 +175,16 @@ describe('Branch 3: the area table degrades honestly', () => {
     expect(cells[6]).toBe('Strong (inspection only)');
   }, SLOW);
 });
+
+describe('Branch 3: Police UK down', () => {
+  test('B2 says the crime data could not be retrieved (never "no crime"), the model is told to claim nothing, and the report completes', async () => {
+    const r = await runScenario('b3-se16-area', { override: (e) => (/data\.police\.uk/.test(e.url) ? { ...e, status: 503, blob: undefined } : null) });
+    expect(r.body.status).toBe('completed');
+    const b2 = r.body.sections.find(x => /^B2\./.test(x.heading)).body;
+    expect(b2).toMatch(/could not be retrieved/);
+    expect(b2).not.toMatch(/\*\*counts, not rates\*\*/);
+    expect(r.modelPayloads[0].instructions).toMatch(/No crime data was retrieved\. Do not make any claim about crime or safety\./);
+    expect(r.logs.some(l => l.event === 'crime_fail')).toBe(true);                          // the cause is logged
+    expect(r.body.sections.find(x => /^A2\./.test(x.heading))).toBeTruthy();                // the schools table is unaffected
+  }, SLOW);
+});

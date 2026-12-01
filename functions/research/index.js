@@ -2,6 +2,7 @@ import { readFileSync } from 'fs';
 import { join, dirname } from 'path';
 import { fileURLToPath } from 'url';
 import { fetchGovDataForPrompt, renderPartA, renderPartAComparison, computeFlags, getAreaData, renderPartBArea, fetchSchoolsInArea, renderPartASchools, getOfstedData, safeFetchJson, NATIONAL_AVG } from './govuk.js';
+import { fetchCrimeSummary, crimeModelBlock } from './police-uk.js';
 import { buildAreaSchoolRows, renderAreaSchools, areaSchoolsModelBlock, assessArea, areaScorecard, realityCheck, liftChildFitOut, RADIUS_MILES } from './area-schools.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -1652,6 +1653,10 @@ export const handler = async (event) => {
 
         // Schools within a mile (any postcode district), sorted and banded by code (area-schools.js; TD-008 index)
         const lat = area?.lat, lon = area?.lon;
+        // Crime (Police UK) runs alongside the schools: 7 small requests, never blocks the report
+        const crimeP = lat != null && lon != null
+          ? fetchCrimeSummary(lat, lon, { fetchJson: (u) => safeFetchJson(u), log }).catch((err) => { log('crime_fail', { reason: String(err?.message ?? err).slice(0, 120) }); return null; })
+          : null;
         if (lat != null && lon != null) {
           const isOpen = (s) => !s['EstablishmentStatus (name)'] || /open/i.test(s['EstablishmentStatus (name)']);
           let candidates = fetchSchoolsInArea(lat, lon, RADIUS_MILES, 80).filter(isOpen);
@@ -1679,6 +1684,11 @@ export const handler = async (event) => {
               if (a2Section) { a2Section._partLabel = 'Part A — Official Record'; partASections = [a2Section]; }
             }
           }
+        }
+        if (crimeP) {
+          const crime = await crimeP;
+          partBSections = renderPartBArea(area, { crime, where: (postcode || '').toUpperCase() });
+          instructions += crimeModelBlock(crime);
         }
       }
     } catch (err) {

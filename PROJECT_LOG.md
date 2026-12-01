@@ -144,6 +144,21 @@ inferred from behaviour. **Add a row for every deploy.**
 
 ## Change Log
 
+### 2026-12-01 (night) — Branch 3 B2 Crime & Safety from Police UK; a README mishap
+
+- Branch 3's critical-assessment change (PR #66, `15fd652`) deployed: Jest, browser, contract, deploy and smoke all green (run 46724908404).
+- **Mistake, fixed:** the #66 commit (`a31f180`) accidentally EMPTIED `README.md` (a one-line helper opened the file for writing before reading it). It reached `master`; the site and Lambda do not use the file.
+  Restored from `f320f8e` in this PR. Lesson: read the whole file before opening it for write, and check file sizes after a scripted edit.
+- B2 was a placeholder ("not yet available"). New `police-uk.js`: reads the Police UK street-level API (free, keyless) for the postcode point: the last-updated month and the five before it
+  (7 small requests, in parallel with the school table, Branch 3 only). Shows the newest three months by category (top eight, rest rolled up, share, total) and six monthly totals with the
+  change. Real example (SE16 5LQ, Jul-Sep 2026): 3,643 crimes, Violence and sexual offences 26%, Anti-social behaviour 25%.
+- Honest by design: the section says these are COUNTS, not rates (busy, central and nightlife areas record more whatever life is like for residents), that there is no per-head rate or comparison with other
+  areas yet, that crimes sit at the nearest anonymised street point, that data runs about two months behind, and that Police UK covers England, Wales and Northern Ireland. A month the API refuses (an area over
+  its result cap) is skipped; fewer than three months answering gives "could not be retrieved", never a partial picture and never "no crime". The model gets the facts and is told to make no other claim about crime.
+- Still placeholders: B4 Connectivity (TfL StopPoint works but covers London only; a national source is needed) and the "—" Value cells and missing qualifications row in B1 (Crystal Roof, TD-001).
+- Architecture page brought in step: sources box now lists census and destinations, Police UK, OpenStreetMap walking routes, and marks Crystal Roof as blocked (TD-001); the Branch 3 row describes the scored table.
+- Tests: 17 unit (months, aggregation, failures, rendering, model block), 4 acceptance on real recorded responses, a Police-UK-down failure mode, 1 live contract, 1 browser. Offline 716, browser 41.
+
 ### 2026-12-01 (late) — Branch 3: a critical headline, a computed scorecard, and Part B findings
 
 - Owner feedback on a live `SE16` result: the model's headline said the secondary offer was "good" over a table where only one open-access secondary

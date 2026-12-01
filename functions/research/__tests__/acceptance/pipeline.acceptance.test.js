@@ -349,3 +349,31 @@ describe('Branch 3: a critical headline and a computed scorecard (the model\'s o
     expect(text).toMatch(/Never call an area "good", "solid" or "workable" where it says MIXED or WEAK/);
   });
 });
+
+describe('Branch 3: B2 Crime & Safety from Police UK (real recorded responses)', () => {
+  const b2 = async () => (await run('b3-se16-area')).body.sections.find(x => /^B2\./.test(x.heading));
+
+  test('a category table with real counts for the newest three months, the total, and a six-month trend', async () => {
+    const body = (await b2()).body;
+    expect(body).toMatch(/^Crimes recorded by the police within about a mile of SE16 5LQ, Jul–Sep 2026 \(3 months\)\./);
+    expect(body).toMatch(/\| Violence and sexual offences \| 959 \| 26% \|/);
+    expect(body).toMatch(/\| Anti-social behaviour \| 911 \| 25% \|/);
+    expect(body).toContain('| **All recorded crime** | **3,643** | 100% |');
+    expect(body).toMatch(/Last 6 months, month by month: Apr 1,119 · May 1,195 · Jun 1,130 · Jul 1,301 · Aug 1,285 · Sep 1,057 \(-6% from Apr to Sep\)/);
+  });
+
+  test('the section says plainly that these are counts, not rates', async () => {
+    expect((await b2()).body).toMatch(/\*\*counts, not rates\*\*/);
+  });
+
+  test('the model is given the crime facts and told to make no other claim (it used to invent them)', async () => {
+    const { modelPayloads } = await run('b3-se16-area');
+    expect(modelPayloads[0].instructions).toMatch(/## Crime \(Police UK; already shown to the user as section B2\)\n3643 crimes recorded within about a mile/);
+    expect(modelPayloads[0].instructions).toMatch(/make no other claim about crime/);
+  });
+
+  test('Branch 1 and 2 reports do not ask Police UK at all (no wasted requests)', async () => {
+    const r = await run('b1-redriff-primary');
+    expect(r.unmatched.filter(u => /data\.police\.uk/.test(u))).toEqual([]);
+  });
+});
