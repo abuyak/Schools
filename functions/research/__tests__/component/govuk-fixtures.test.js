@@ -773,11 +773,12 @@ describe('renderPartBArea — area data contract', () => {
     expect(b1.body).toContain('42%');
   });
 
-  test('B2 Crime & Safety placeholder exists', () => {
+  test('B2 Crime & Safety exists; with no crime data it says it could not be retrieved (never "no crime")', () => {
     const sections = renderPartBArea(mockArea);
     const b2 = sections.find(s => s.heading === 'B2. Crime & Safety');
     expect(b2).toBeDefined();
-    expect(b2.body).toContain('not yet available');
+    expect(b2.body).toMatch(/could not be retrieved/);
+    expect(b2.body).not.toMatch(/no crimes?\b/i);
   });
 
   test('B3 Housing includes price breakdown by property type', () => {

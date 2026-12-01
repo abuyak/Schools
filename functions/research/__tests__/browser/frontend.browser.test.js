@@ -215,6 +215,15 @@ describe('Branch 3 — the area school table: band words become colour chips', (
     try { expect(await b1.page.$$eval('#answer-sections .band-chip', c => c.length)).toBe(0); } finally { await b1.close(); }
   }, SLOW);
 
+  test('B2 Crime & Safety is a real table with a total row, and the "counts, not rates" warning is on the page', async () => {
+    const t = await site.page.$$eval('#answer-sections .answer-section', as => as.filter(a => /^B2\./.test(a.querySelector('h4').textContent)).map(a => ({ headers: [...a.querySelectorAll('thead th')].map(h => h.textContent), rows: a.querySelectorAll('tbody tr').length, last: a.querySelector('tbody tr:last-child')?.textContent, text: a.textContent })));
+    expect(t).toHaveLength(1);
+    expect(t[0].headers).toEqual(['Category', 'Crimes', 'Share']);
+    expect(t[0].rows).toBeGreaterThanOrEqual(8);
+    expect(t[0].last).toMatch(/All recorded crime/);
+    expect(t[0].text).toMatch(/counts, not rates/);
+  });
+
   test('the walk detour marker ⚠ is visible, and the page does not scroll sideways on a phone', async () => {
     expect(await site.page.$$eval('#answer-sections tbody td', tds => tds.filter(td => td.textContent.includes('⚠')).length)).toBeGreaterThan(3);
     const phone = await answered({ branch: 'prompt_branch_3', name: 'b3-se16-area', viewport: { width: 375, height: 812 } });
