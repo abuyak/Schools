@@ -1985,45 +1985,61 @@ export async function getOfstedData(urn) {
  * Parses a Parent View print page and returns structured question results.
  * Returns null if the page has no data.
  */
-function parseParentViewHtml(html) {
-  if (!html || !html.includes('question-result')) return null;
+/**
+ * Parses an Ofsted Parent View "result-print" page into { totalResponses, academicYear, <metrics> }.
+ *
+ * The page markup changed (seen 2026-12-01): results used to be Google-chart image URLs
+ * (`chd=t:67,28,...`); they are now CSS-variable bars:
+ *   <h2 data-question="1">1. My child is happy at this school.</h2>
+ *   <dl class="answer-graph"> <div class="answer-graph__item" style="--percentage: 67;">
+ *      <dt class="answer-graph__label">Strongly agree</dt> <dd class="answer-graph__value">67%</dd> ...
+ * The old parser found nothing, so Parent View was blank for every state school. A page with no
+ * responses (a new survey year starts empty) returns null so the caller can look further back.
+ */
+export function parseParentViewHtml(html) {
+  if (!html || !html.includes('answer-graph')) return null;
 
-  const totalMatch   = html.match(/Responses for this school[\s\S]*?<div class="field__item">(\d+)<\/div>/);
-  const yearStrMatch = html.match(/Responses for year[\s\S]*?<div class="field__item">([^<]+)<\/div>/);
-  const total        = totalMatch ? parseInt(totalMatch[1], 10) : 0;
-  const academicYear = yearStrMatch?.[1]?.trim() ?? null;
-
-  const questionBlocks = html.matchAll(
-    /<a[^>]+class="[^"]*question-result[^"]*"[^>]*>([^<]+)<\/a>[\s\S]{0,1200}?chd=t(%3A|:)([\d%2C,]+)/g,
-  );
-
-  const findPct = (text, ...keywords) =>
-    keywords.some(kw => text.toLowerCase().includes(kw.toLowerCase()));
+  const totalMatch = html.match(/Responses for year:?\s*<\/div>\s*<div class="field__item">\s*(\d+)\s*<\/div>/);
+  const total = totalMatch ? parseInt(totalMatch[1], 10) : 0;
+  const text = html.replace(/<script[\s\S]*?<\/script>|<style[\s\S]*?<\/style>/g, '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ');
+  const academicYear = (text.match(/\b(20\d{2}\/\d{2})\b(?=[^]{0,200}?Responses for year)/) ?? [])[1] ?? null;
 
   const questions = {};
-  for (const m of questionBlocks) {
-    const qText  = m[1].replace(/^\d+\.\s*/, '').trim();
-    const chdRaw = decodeURIComponent(m[3]);
-    const vals   = chdRaw.split(',').map(v => parseInt(v, 10) || 0);
-    const agreeAndAbove = (vals[0] ?? 0) + (vals[1] ?? 0);
+  const blocks = html.matchAll(/<h2[^>]*data-question="\d+"[^>]*>\s*([^<]+?)\s*<\/h2>([\s\S]*?)(?=<li class="accordion|<\/ul>|$)/g);
+  for (const m of blocks) {
+    const qText = m[1].replace(/^\d+\.\s*/, '').trim();
+    const pct = {};
+    for (const a of m[2].matchAll(/answer-graph__label">\s*([^<]+?)\s*<\/dt>\s*<dd class="answer-graph__value">\s*(\d+)\s*%/g)) {
+      pct[a[1].replace(/&#0?39;/g, "'").toLowerCase()] = parseInt(a[2], 10);
+    }
+    if (!Object.keys(pct).length) continue;
+    // Some questions include a "doesn't apply" answer ("My child has not been bullied" 69%, "I have not
+    // raised any concerns" 26%). Those parents are neither for nor against, and the renderer's warning
+    // thresholds (bullying < 70%, concerns < 75%) are about parents who had the experience, so agreement
+    // is taken over the applicable answers only. Plain questions are unchanged (denominator 100).
+    const notApplicable = Object.entries(pct).filter(([k]) => /^(i have not|my child has not|not applicable|n\/a)/.test(k)).reduce((s, [, v]) => s + v, 0);
+    const denominator = Math.max(100 - notApplicable, 1);
+    const agreeRaw = (pct['strongly agree'] ?? 0) + (pct['agree'] ?? 0);
+    const agree = notApplicable ? Math.round((agreeRaw / denominator) * 100) : agreeRaw;
+    const has = (...kw) => kw.some(k => qText.toLowerCase().includes(k.toLowerCase()));
 
-    if      (findPct(qText, 'happy'))                             questions.childHappy      = agreeAndAbove;
-    else if (findPct(qText, 'feels safe', 'feel safe'))           questions.childSafe       = agreeAndAbove;
-    else if (findPct(qText, 'well behaved'))                      questions.wellBehaved     = agreeAndAbove;
-    else if (findPct(qText, 'bullied'))                           questions.bullyingHandled = agreeAndAbove;
-    else if (findPct(qText, 'communicates', 'aware of what'))     questions.communication   = agreeAndAbove;
-    else if (findPct(qText, 'concerns', 'worries'))               questions.concernsHandled = agreeAndAbove;
-    else if (findPct(qText, 'recommend'))                         questions.wouldRecommend  = vals[0] ?? agreeAndAbove;
-    else if (findPct(qText, 'best interests'))                    questions.bestInterests   = agreeAndAbove;
-    else if (findPct(qText, 'support', 'learn well'))             questions.rightSupport    = agreeAndAbove;
-    else if (findPct(qText, 'special educational'))               questions.sendSupport     = agreeAndAbove;
+    if      (has('happy'))                               questions.childHappy      = agree;
+    else if (has('feels safe', 'feel safe'))             questions.childSafe       = agree;
+    else if (has('well behaved'))                        questions.wellBehaved     = agree;
+    else if (has('bullied'))                             questions.bullyingHandled = agree;
+    else if (has('communicates', 'aware of what'))       questions.communication   = agree;
+    else if (has('concerns', 'worries'))                 questions.concernsHandled = agree;
+    else if (has('recommend'))                           questions.wouldRecommend  = pct['yes'] ?? agree;
+    else if (has('best interests'))                      questions.bestInterests   = agree;
+    else if (has('send', 'special educational'))         questions.sendSupport     = agree;   // before 'support'
+    else if (has('support', 'learn well'))               questions.rightSupport    = agree;
   }
 
   if (!total && !Object.keys(questions).length) return null;
   return { totalResponses: total, academicYear, ...questions };
 }
 
-async function fetchParentView(urn) {
+export async function fetchParentView(urn) {
   if (!urn) return null;
 
   try {
@@ -2048,29 +2064,27 @@ async function fetchParentView(urn) {
     if (!yearMatch) return null;
     const latestYearCode = parseInt(yearMatch[1], 10);
 
-    // ── Step 3: Try current year, fall back to previous 3 years ────────────
-    // Parent View year codes are numeric survey-cycle IDs. If the latest year
-    // has no data (school last inspected under an older framework, or data
-    // not yet published), walk backwards to find any available data.
-    // Stop after 3 misses — older data has diminishing signal value.
-    for (let offset = 0; offset <= 3; offset++) {
+    // ── Step 3: newest survey year WITH data ───────────────────────────────
+    // Year codes are consecutive survey-cycle ids. A new cycle starts empty (and the questionnaire
+    // changed on 2025-11-10), so the latest years often have 0 responses; real data can be several
+    // cycles back (Redriff Primary: 112 responses in 2023/24, four cycles before the current one).
+    // Look back PV_LOOKBACK_YEARS cycles, in parallel, and take the newest that has data.
+    const PV_LOOKBACK_YEARS = 6;
+    const offsets = Array.from({ length: PV_LOOKBACK_YEARS }, (_, i) => i).filter(o => latestYearCode - o > 0);
+    const pages = await Promise.all(offsets.map(async (offset) => {
       const yearCode = latestYearCode - offset;
-      if (yearCode <= 0) break;
-
       const html = await safeFetchText(
         `https://parentview.ofsted.gov.uk/parent-view-results/survey/result-print/${pvId}/${yearCode}`,
       );
-      const result = parseParentViewHtml(html);
-      if (result) {
-        glog('govuk_parentview_ok', {
-          urn, pvId, yearCode, academicYear: result.academicYear,
-          total: result.totalResponses, fallback: offset > 0 ? `-${offset}y` : null,
-        });
-        return result;
-      }
-      if (offset > 0) {
-        glog('govuk_parentview_retry', { urn, pvId, yearCode, offset });
-      }
+      return { offset, yearCode, result: parseParentViewHtml(html) };
+    }));
+    const hit = pages.find(p => p.result);   // smallest offset = newest year with data
+    if (hit) {
+      glog('govuk_parentview_ok', {
+        urn, pvId, yearCode: hit.yearCode, academicYear: hit.result.academicYear,
+        total: hit.result.totalResponses, fallback: hit.offset > 0 ? `-${hit.offset}y` : null,
+      });
+      return hit.result;
     }
 
     glog('govuk_parentview_empty', { urn, pvId, latestYearCode });
