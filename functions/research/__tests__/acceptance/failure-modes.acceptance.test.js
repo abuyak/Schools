@@ -188,3 +188,16 @@ describe('Branch 3: Police UK down', () => {
     expect(r.body.sections.find(x => /^A2\./.test(x.heading))).toBeTruthy();                // the schools table is unaffected
   }, SLOW);
 });
+
+describe('the census service (Nomis) is down', () => {
+  test('B1 loses the four census tables but keeps deprivation, income and ethnicity-free content; the report completes; nothing says "—"', async () => {
+    const r = await runScenario('b3-se16-area', { override: (e) => (/nomisweb\.co\.uk/.test(e.url) ? { ...e, status: 503, blob: undefined } : null) });
+    expect(r.body.status).toBe('completed');
+    const b1 = r.body.sections.find(x => /^B1\./.test(x.heading)).body;
+    expect(b1).toContain('| Deprivation |');
+    expect(b1).not.toContain('Age (Census 2021)');
+    expect(b1).not.toContain('Highest qualification, adults 16+');
+    expect(b1).not.toMatch(/\| — \|/);
+    expect(r.body.sections.find(x => /^A2\./.test(x.heading))).toBeTruthy();
+  }, SLOW);
+});

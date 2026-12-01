@@ -144,6 +144,20 @@ inferred from behaviour. **Add a row for every deploy.**
 
 ## Change Log
 
+### 2026-12-01 (night) — B1 Area Profile: census facts, and no dash cells
+
+- Crime deploy (PR #67, `9a26bdc`): all five jobs green (run 46729200304).
+- Owner asked for detail on B1 and B4, then "start with B1". B1 had two problems: the seven deprivation rows had "—" in a Value column (we only fetch deciles) so they looked like missing data, and there was
+  nothing on children, qualifications, housing or cars (the qualifications came from Crystal Roof, blocked since TD-001, which also left Branch 2's "% degree-level quals (area)" blank).
+- New `census-area.js`: four 2021 Census tables from Nomis at LSOA level (a neighbourhood of ~1,500 people, like the ethnicity table): TS067 qualifications, TS007A age, TS054 tenure, TS045 cars. Free, keyless, ~160 ms each, in parallel;
+  the GSS code works directly (no key lookup). Categories are read by Nomis category CODE and the label is checked, and shares must add up to ~100%: if either fails the table is left out, never shown wrong.
+- B1 now: one-column deprivation table (overall with score and rank, then each domain's decile; no dashes), then age bands, qualifications, housing tenure and cars, with a note that it is a 2021 snapshot of the immediate streets, not of any school catchment.
+  Real example (SE16 5LQ LSOA): 5 to 14 is 8.1%, degree-level 57.7%, private rented 37.6%, no car 49.9%.
+- One shared accessor, `areaQualifications(area)` (census first, Crystal Roof as a fallback, naming the source), replaced four separate Crystal-Roof-only reads: Branch 2 A7 now shows 47.6% vs 73.4% (Caterham vs UCS), and the model's area facts name the census source.
+- Cost: 4 small requests per search, in parallel with the existing area fetches (Branches 1, 2 and 3 all use getAreaData). The 9 frozen slim-block snapshots changed by one label each (reviewed).
+- Not done: B4 Connectivity (a national station register via NaPTAN bundled at build time, then walking times); Crystal Roof's income and occupation rows (Nomis NM_2079_1 could replace occupation).
+- Tests: 20 unit (real recorded responses, label/sum safety checks, partial failure, rendering), 4 acceptance on real recorded traffic, a Nomis-down failure mode, 1 live contract, 1 browser. Offline 741, browser 42.
+
 ### 2026-12-01 (night) — Branch 3 B2 Crime & Safety from Police UK; a README mishap
 
 - Branch 3's critical-assessment change (PR #66, `15fd652`) deployed: Jest, browser, contract, deploy and smoke all green (run 46724908404).

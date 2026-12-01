@@ -97,6 +97,8 @@ Branch 2 also uses two calls (comparison summary, then analysis). Branches 3 and
 | `functions/research/index.js` | Lambda handler — validation, prompt loading, OpenAI call, response parsing |
 | `functions/research/govuk.js` | All UK government data fetching (~3,300 lines) — GIAS, Ofsted, DfE performance, financial, area/census |
 | `functions/research/local-data.js` | Zero-latency bundled data lookups (DfE ethnicity index) |
+| `functions/research/police-uk.js` | Branch 3 B2 crime: Police UK street-level API, counts by category, honest about what counts are |
+| `functions/research/census-area.js` | B1 area profile: 2021 Census age, qualifications, tenure, cars from Nomis (LSOA), with code, label and sum safety checks |
 | `functions/research/area-schools.js` | Branch 3 area table: candidates within a mile, walking distance, Ofsted + results, fixed bands, rendering |
 | `functions/research/.md/` | Branch-specific AI prompts as markdown files |
 | `web/app.js` | Single-page frontend — branch selector, markdown renderer, analytics |

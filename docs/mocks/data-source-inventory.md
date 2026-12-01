@@ -49,6 +49,8 @@ sustained; state and independent), *Key stage 4 leavers destinations* (state onl
 
 **Police UK (added 2026-12-01).** `data.police.uk/api`: `crime-last-updated` and `crimes-street/all-crime?lat&lng&date=YYYY-MM` (free, keyless; crimes within about a mile, England, Wales and Northern Ireland). Used only by Branch 3 B2 (`police-uk.js`).
 
+**Nomis 2021 Census, LSOA tables (added 2026-12-01).** `NM_2084_1` (TS067 qualifications), `NM_2020_1` (TS007A age), `NM_2072_1` (TS054 tenure), `NM_2063_1` (TS045 cars and vans), `geography=<LSOA GSS code>&measures=20301` (percent). Used by B1 and as the source of area qualifications (`census-area.js`).
+
 ### 6. ISI — Independent Schools Inspectorate
 **Source:** `reports.isi.net` (index: `isi-institutions.json`)  
 **What we extract:** Inspection type (EQI/FCI/ROU), overall grade, date, academic judgment, personal development judgment, key findings, recommendations, pupil experience, achievement/personal development detail  
