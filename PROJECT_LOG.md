@@ -156,7 +156,16 @@ inferred from behaviour. **Add a row for every deploy.**
   retrieved (`govuk.js`; now omitted, with a "no data" line if nothing at all); (2) a stray **"Collapse all" button on
   error and empty answers**: `display:flex` beat the `hidden` attribute (`web/styles.css`).
 - New acceptance guard in every scenario: no table is a bare header (fails 3 scenarios without the A4 fix).
-- Offline `npm test` is now 560 tests; browser suite 34.
+- Offline `npm test` is now 570 tests; browser suite 34.
+- **Independent schools and GCSE figures** (owner-agreed after reading the Caterham/UCS output): the DfE tables do not count
+  IGCSEs, so independents' Attainment 8, English & maths, EBacc and "any qualification" understate results (Caterham English
+  and maths come back `0`, science and humanities `z`; UCS maths 0.5%). Now: a one-line italic caveat above the GCSE tables
+  whenever an independent school is in the report (Branch 1: under the Key Stage 4 heading; Branch 2: top of A3.1), and the
+  header model is told in its data block, and by a rule line in both quick-take instructions, not to rate, rank or pick a winner on
+  those figures (`INDEPENDENT_GCSE_READER_NOTE`, `INDEPENDENT_GCSE_MODEL_NOTE`). State-only reports are unchanged.
+- **EES API audit** (see TD-030): 159 data sets, only 14 have school-level data, we use 3. Unused and valuable: census
+  "School level" (pupil numbers, FSM, ethnicity, first language, boarders), 16-18 study leavers destinations (Caterham: 86% to UK
+  higher education), KS4 leavers destinations (state schools), 16-19 qualification VA and A-level maths/science sets.
 - **Live check, Caterham vs UCS: the second school's whole column was "—".** Reproduced against live GIAS: the location
   hint "caterham" (the *other* school's town) was applied to University College School, which forced a broad
   "University" retry search: that lookup took 29 s instead of 1.4 s, and GIAS fetches time out under load (I saw

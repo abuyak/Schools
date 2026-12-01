@@ -819,3 +819,24 @@ Items imported from `docs/requirements/SchoolScanner-Backlog.docx`. Priority/Eff
 - **Medium:** 14
 - **Low:** 5
 - **Total:** 45 product backlog items + 21 tech debt entries = 66 tracked items
+
+
+## TD-030 · EES school-level data sets we do not use yet (audit 2026-12-01)
+**Severity:** Medium — fills visible gaps and replaces model web-search guesses with official figures
+**Found by:** scanning every data set in the EES API (159 across 25 publications); only 14 have `School` level.
+
+Used today: KS2 performance, KS4 performance (`Performance tables schools data`), KS5 performance (`Schools and colleges - performance`).
+Queried the same way for all of them: `locations.in=SCH|urn|<URN>`, `geographicLevels.eq=SCH`.
+
+| Data set (publication) | Year | What it would fill | Checked for Caterham / UCS / state school |
+|---|---|---|---|
+| School level (Schools, pupils and their characteristics) | 2025/26 | A1 "Pupils on roll" (blank today), A4 intake: FSM, first language (EAL), ethnicity by group, young carers, boarders, year-group sizes. Replaces the bundled ethnicity index and the 405-ing Crystal Roof census. Long format: one row per breakdown (`breakdown_topic`, `pupil_count`, `pupil_percent`) | state: full (Reigate 1,252 pupils, FSM 20.3%, 7.5% EAL); independents: totals, age and boarders only (Caterham 1,029 pupils, 169 boarders), the rest suppressed |
+| 16-18 study leavers destinations (16-19 destination measures) | 2023/24 | B5 "Where pupils go next" and A3.14 "% to higher education", today model web-search and blank. Caterham: cohort 160, 89.5% sustained, 85.8% UK higher education, 0.6% apprenticeship | independents and state sixth forms |
+| Key stage 4 leavers destinations | 2023/24 | A3.6 post-16 destinations for state schools | Reigate 240 rows (independents: none) |
+| Schools and colleges - qualification and subject value added; A level maths and science | 2024/25 | A3.12 A-level progress, A3.13 value-added | Caterham 34 / 18 rows |
+| Schools and colleges - institution information | 2024/25 | address, age range, phone | tiny |
+
+Not available school-level in the API: absence (LA only), SEN (LA only), workforce, admissions/applications and offers (LA only),
+exclusions. Branch 3/4 need LA-level sets (admissions, absence, SEN); not yet audited.
+**Done when:** census and destinations are mapped (resolve columns by name at runtime, as for KS4 LA data: IDs are not stable),
+each with a contract test and a recorded fixture.

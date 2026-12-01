@@ -186,3 +186,16 @@ describe('what the header model call is FED: a DfE suppression marker is "no dat
     expect(text).not.toMatch(/—%/);
   });
 });
+
+describe('what the header model is told about independent schools', () => {
+  const call1Text = async (name) => { const { modelPayloads } = await run(name); const c = modelPayloads.find(p => p?.tool_choice === 'none'); return `${c.instructions ?? ''}\n${typeof c.input === 'string' ? c.input : JSON.stringify(c.input)}`; };
+
+  test.each(['b1-caterham-independent', 'b2-caterham-vs-ucs'])('%s: told not to rate or rank on GCSE figures', async (name) => {
+    const t = await call1Text(name);
+    expect(t).toMatch(/GCSE-based figures here .* EXCLUDE IGCSEs/);
+    expect(t).toMatch(/never rate, rank or pick a winner on Attainment 8/);
+  });
+  test.each(['b1-redriff-primary', 'b1-reigate-secondary', 'b2-redriff-vs-reigate'])('%s (state schools): no such note', async (name) => {
+    expect(await call1Text(name)).not.toMatch(/EXCLUDE IGCSEs/);
+  });
+});

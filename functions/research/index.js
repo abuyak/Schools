@@ -164,6 +164,7 @@ Your task — produce exactly three things:
 
 Rules:
 - Use ONLY the pre-fetched block. Do not search the web.
+- If the data block carries a note that independent schools' GCSE figures are not comparable, obey it: never rate, rank or pick a winner on Attainment 8, English & maths or EBacc for those schools.
 - Use the official school name and local authority exactly as they appear in the pre-fetched block.
 - Do not generate any Part A, Part B, or Part C sections.
 - Never ask clarifying questions.
@@ -186,6 +187,7 @@ Your task — produce exactly three things:
 
 Rules:
 - Use ONLY the pre-fetched comparison data. Do not search the web.
+- If the data block carries a note that independent schools' GCSE figures are not comparable, obey it: never rate, rank or pick a winner on Attainment 8, English & maths or EBacc for those schools.
 - Use the official school names exactly as they appear in the pre-fetched block.
 - Do not generate any sections (no Verdict, no Comparison Table, no What Matters Most).
 - Never ask clarifying questions.

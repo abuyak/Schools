@@ -12,7 +12,7 @@
 import { readFileSync } from 'fs';
 import { fileURLToPath } from 'url';
 import { dirname, join } from 'path';
-import { renderPartAComparison, COMPARISON_A3_HEADINGS } from '../../govuk.js';
+import { renderPartAComparison, COMPARISON_A3_HEADINGS, INDEPENDENT_GCSE_READER_NOTE } from '../../govuk.js';
 import { normaliseComparisonTable, tagPartLabels } from '../../index.js';
 
 const __dir = dirname(fileURLToPath(import.meta.url));
@@ -168,5 +168,20 @@ describe('a school that could not be resolved never looks like a school with no 
       for (const row of sec.body.split('\n').filter(l => l.startsWith('|') && !/^\|[\s|:-]+\|$/.test(l)))
         expect(row.split('|').slice(1, -1).slice(1).some(c => c.trim() === '')).toBe(false);   // (the header's top-left cell is legitimately empty)
     }
+  });
+});
+
+describe('independent schools in a comparison: the IGCSE caveat leads the GCSE tables', () => {
+  test('two independents: the note is the first line of A3.1, once in the whole report', () => {
+    const secs = renderPartAComparison([fx('125427'), fx('100065')]);
+    expect(secs.find(s => s.heading === 'A3.1. Attainment 8').body.startsWith(INDEPENDENT_GCSE_READER_NOTE + '\n\n|')).toBe(true);
+    expect(secs.filter(s => s.body.includes(INDEPENDENT_GCSE_READER_NOTE))).toHaveLength(1);
+  });
+  test('independent vs state: still shown (the comparison is the risky one)', () => {
+    const secs = renderPartAComparison([fx('125427'), fx('145217')]);
+    expect(secs.find(s => s.heading === 'A3.1. Attainment 8').body).toContain(INDEPENDENT_GCSE_READER_NOTE);
+  });
+  test('two state schools: no note', () => {
+    expect(renderPartAComparison([fx('145217'), fx('102055')]).some(s => s.body.includes('IGCSE'))).toBe(false);
   });
 });

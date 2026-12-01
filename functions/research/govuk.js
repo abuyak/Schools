@@ -199,6 +199,10 @@ const _val = (v, fallback) => v != null ? v : (fallback ?? '—');
 const _isState = s => !(s?.identity?.isIndependent ?? false);
 // DfE publishes 0 / 0% / 0.0% as a suppression marker for small cohorts and non-reporting schools (e.g.
 // independents). It is "no data", never a score: showing it as 0.0% made the model call Caterham "weak" at GCSE maths.
+// Independent schools mostly sit IGCSEs, which the DfE's GCSE tables do not count, so their GCSE-based figures
+// (Attainment 8, English & maths, EBacc, "any qualification") describe only a slice of what pupils achieved.
+export const INDEPENDENT_GCSE_READER_NOTE = '_Independent schools often sit IGCSEs, which these DfE figures do not count. GCSE-based numbers here (Attainment 8, English & maths, EBacc) understate results and cannot be compared with state schools, or reliably with each other._';
+const INDEPENDENT_GCSE_MODEL_NOTE = '> Independent school(s): GCSE-based figures here (Attainment 8, English & maths, EBacc, % achieving any qualification) EXCLUDE IGCSEs, so they understate results and are NOT comparable with state schools or with each other. Do not rate, rank or pick a winner on them. Rate on inspection, A-level results, area context and the other fields instead.';
 const _isZeroMarker = (v) => /^\s*0(\.0+)?\s*%?\s*$/.test(String(v ?? ''));
 
 const _nsField = (s, variable) => {
@@ -3505,6 +3509,7 @@ const KS5_TOPICS = [
   if (hasKS4) {
     lines.push('');
     lines.push('**Key Stage 4 (2024/25)**');
+    if (tablesOnly && isIndependent) { lines.push(''); lines.push(INDEPENDENT_GCSE_READER_NOTE); }
     for (const topic of KS4_TOPICS) renderTopic(indCols(topic), 'KS4');
     renderEBaccSubjects();
     renderKS4Timeseries();
@@ -4265,7 +4270,7 @@ function buildComparisonBlock(schools) {
     .join('\n');
 
   const independentNote = schools.some(s => s.identity?.isIndependent)
-    ? '\n> Independent schools: Ofsted not applicable — fetch ISI inspection data from isi.net via web search.\n'
+    ? '\n> Independent schools: Ofsted not applicable — fetch ISI inspection data from isi.net via web search.\n' + INDEPENDENT_GCSE_MODEL_NOTE + '\n'
     : '';
 
   return `
@@ -5163,6 +5168,12 @@ export function renderPartAComparison(schools) {
       for (const x of have.values()) sections.splice(sections.indexOf(x), 1);
       sections.splice(Math.min(at, sections.length), 0, ...block);
     }
+  }
+
+  // Independents: say, once, above the GCSE tables, why their GCSE numbers are not comparable.
+  if (schools.some(x => x.identity?.isIndependent)) {
+    const a31 = sections.find(x => x.heading === 'A3.1. Attainment 8' && !x._empty);
+    if (a31) a31.body = INDEPENDENT_GCSE_READER_NOTE + '\n\n' + a31.body;
   }
 
   // ── Phase dividers inside A3 (KS2 / KS4 / KS5) ───────────────────────────

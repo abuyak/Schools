@@ -7,7 +7,7 @@
 import { readFileSync } from 'fs';
 import { fileURLToPath } from 'url';
 import { dirname, join } from 'path';
-import { renderPartA, computeFlags, buildSlimBlock } from '../../govuk.js';
+import { renderPartA, computeFlags, buildSlimBlock, INDEPENDENT_GCSE_READER_NOTE } from '../../govuk.js';
 
 const __dir = dirname(fileURLToPath(import.meta.url));
 const fx = (urn) => JSON.parse(readFileSync(join(__dir, '..', 'fixtures', `${urn}.json`), 'utf8'));
@@ -70,5 +70,17 @@ describe("the model's data block carries no markers (they are for the reader, no
     const block = buildSlimBlock(fx(urn));
     expect(block).not.toContain('No data available for this school');
     expect(block).not.toContain('Not published for independent schools');
+  });
+});
+
+describe('independent schools: the IGCSE caveat sits above the GCSE tables, once', () => {
+  test('Caterham (independent): the note is in A3, directly under the Key Stage 4 heading, exactly once', () => {
+    const body = a3(fx('125427'));
+    expect(body.split(INDEPENDENT_GCSE_READER_NOTE).length - 1).toBe(1);
+    expect(body).toContain(`**Key Stage 4 (2024/25)**\n\n${INDEPENDENT_GCSE_READER_NOTE}`);
+  });
+  test('state schools (Reigate, Redriff) get no such note', () => {
+    expect(a3(fx('145217'))).not.toContain('IGCSE');
+    expect(a3(fx('137648'))).not.toContain('IGCSE');
   });
 });
