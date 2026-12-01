@@ -156,3 +156,23 @@ describe('Branch 2: missing sub-sections are marked, through the whole pipeline'
     expect(markers.every(m => /^_[^|]+_$/.test(m.body))).toBe(true);
   });
 });
+
+describe('Branch 1: missing A3 sub-tables are marked, through the whole pipeline', () => {
+  const markers = (body) => body.split('\n').flatMap((l, i, a) => (/^_(No data available for this school|Not published for independent schools)\._$/.test(l) ? [`${a[i - 1].replace(/\*/g, '')} -> ${l}`] : []));
+
+  test('Redriff (primary, EES data): the KS2 gaps are named — and no secondary/sixth-form heading or marker appears', async () => {
+    const { body } = await run('b1-redriff-primary');
+    const m = markers(get(body, /^A3\. Academic/).body);
+    expect(m).toEqual(expect.arrayContaining(['Cohort -> _No data available for this school._', 'Progress (KS1 to KS2) — 2022/23 -> _No data available for this school._']));
+    expect(m.join('\n')).not.toMatch(/Progress 8|A-level|Post-16/);
+  });
+
+  test('Caterham (independent): Progress 8 and post-16 destinations say "not published for independent schools"', async () => {
+    const { body } = await run('b1-caterham-independent');
+    const m = markers(get(body, /^A3\. Academic/).body);
+    expect(m).toEqual(expect.arrayContaining([
+      'Progress 8 -> _Not published for independent schools._',
+      'Post-16 destinations (2023 leavers) -> _Not published for independent schools._',
+    ]));
+  });
+});

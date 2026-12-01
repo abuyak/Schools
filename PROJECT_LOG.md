@@ -156,7 +156,7 @@ inferred from behaviour. **Add a row for every deploy.**
   retrieved (`govuk.js`; now omitted, with a "no data" line if nothing at all); (2) a stray **"Collapse all" button on
   error and empty answers**: `display:flex` beat the `hidden` attribute (`web/styles.css`).
 - New acceptance guard in every scenario: no table is a bare header (fails 3 scenarios without the A4 fix).
-- Offline `npm test` is now 535 tests; browser suite 34.
+- Offline `npm test` is now 548 tests; browser suite 34.
 - Branch 2 gaps (from the live check: "A3.1, A3.3, A3.7 go one after another"): sub-sections with no data were silently
   dropped, so the numbering had holes and the page looked broken. They are now kept in numbered place as a one-line
   marker (`_empty: true`): "_Not published for independent schools._" (Progress 8, post-16 destinations) or "_No data
@@ -164,6 +164,12 @@ inferred from behaviour. **Add a row for every deploy.**
   TD-027). Headings come from `COMPARISON_A3_HEADINGS` (exported from `govuk.js`); a test fails if the builder emits a
   heading not in it. The page draws a marker as a quiet italic row with no thumbs. The deterministic A3 analysis is never
   attached to a marker. A divider now also appears when a phase's first section is a marker.
+- Branch 1 gets the same rule: Part A's A3 is one section of bold-headed sub-tables, and a sub-table with no data used to
+  vanish. It is now its heading plus one italic line ("_Not published for independent schools._" for Progress 8 and
+  post-16 destinations, else "_No data available for this school._"), for every topic, KS2 progress, EBacc subject
+  achievement, the three "Results over time" tables and both subject-entry tables. Only in the reader's render
+  (`tablesOnly`); the model's data block carries no markers. Branch 1's A3 is still one section, so the KS2/KS4/KS5 headings
+  stay bold lines rather than the dividers Branch 2 has.
 - Two more front-end defects found by the browser tests: whole-line `_italic_` text (`_Not retrieved_` etc.) showed
   literal underscores (renderer now supports it), and on a phone section headings broke mid-word ("ATTAINM/ENT 8") because
   the thumbs squeezed the heading (heading row now wraps). Commit hashes: see the PR.

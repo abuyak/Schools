@@ -3197,8 +3197,18 @@ const KS5_TOPICS = [
 
   const hasData = (rows) => rows.some(r => !suppressed(v(r.var)));
 
+  // A sub-table with no data is kept as its heading plus one italic line, not silently dropped (same rule as the
+  // Branch 2 comparison: see COMPARISON_A3_HEADINGS). Only in the user-facing render, not in the model's data block.
+  const STATE_ONLY = new Set(['Progress 8', 'Post-16 destinations (2023 leavers)']);
+  const none = (heading) => {
+    if (!tablesOnly) return;
+    lines.push('');
+    lines.push(`**${heading}**`);
+    lines.push(STATE_ONLY.has(heading) && isIndependent ? '_Not published for independent schools._' : '_No data available for this school._');
+  };
+
   function renderTopic(topic, nsLabel) {
-    if (!hasData(topic.rows)) return;
+    if (!hasData(topic.rows)) { none(topic.heading); return; }
 
     lines.push('');
     lines.push(`**${topic.heading}**`);
@@ -3277,7 +3287,7 @@ const KS5_TOPICS = [
       { label: 'Maths',  base: 'MATPROG' },
     ];
     const rows = subjects.filter(s => v(s.base + '_23') != null);
-    if (!rows.length) return;
+    if (!rows.length) { none('Progress (KS1 to KS2) — 2022/23'); return; }
 
     lines.push('');
     lines.push('**Progress (KS1 to KS2) — 2022/23**');
@@ -3310,7 +3320,7 @@ const KS5_TOPICS = [
       { label: 'Languages',  v94: 'PTEBACLAN_94',  v95: 'PTEBACLAN_95',  v1: 'PTEBACLAN91',  la94: 'lan94', la95: 'lan95', la1: 'lan1', eng94: String(nat4.EBACC_LAN_94), eng95: String(nat4.EBACC_LAN_95), eng1: String(nat4.EBACC_LAN_1) },
     ];
     const rows = subjects.filter(s => !suppressed(v(s.v94)) || !suppressed(v(s.v95)) || !suppressed(v(s.v1)));
-    if (!rows.length) return;
+    if (!rows.length) { none('EBacc subject achievement'); return; }
 
     lines.push('');
     lines.push('**EBacc subject achievement**');
@@ -3366,7 +3376,7 @@ const KS5_TOPICS = [
       lines.push('| Category | 2023 final | 2024 final | 2025 final |');
       lines.push('|---|---:|---:|---:|');
       lines.push(...rows);
-    }
+    } else none('Results over time');
   }
 
   // ── Timeseries renderer — results over time ──────────────────────────────
@@ -3423,7 +3433,7 @@ const KS5_TOPICS = [
       lines.push('');
       lines.push('**Results over time**');
       lines.push(...out);
-    }
+    } else none('Results over time');
   }
 
   // ── KS5 timeseries — results over time ──────────────────────────────────
@@ -3448,7 +3458,7 @@ const KS5_TOPICS = [
       lines.push('| Category | 2022 final | 2023 final | 2024 final | 2025 final |');
       lines.push('|---|---:|---:|---:|---:|');
       lines.push(...rows);
-    }
+    } else none('Results over time');
   }
 
   // ── Render key stages ─────────────────────────────────────────────────────
@@ -3496,7 +3506,7 @@ const KS5_TOPICS = [
           lines.push(`| ${e.subject} | ${e.qualification} | ${e.entries} |`);
         }
       }
-    }
+    } else none('Subjects entered (KS4)');
   }
 
   if (hasKS5) {
@@ -3536,7 +3546,7 @@ const KS5_TOPICS = [
           lines.push(`| ${e.subject} | ${e.qualification} | ${e.entries} |`);
         }
       }
-    }
+    } else none('A-level / Level 3 subjects entered');
   }
 
   return lines.filter(l => l !== '').length > 1
