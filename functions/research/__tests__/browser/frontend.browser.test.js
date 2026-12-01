@@ -215,6 +215,13 @@ describe('Branch 3 — the area school table: band words become colour chips', (
     try { expect(await b1.page.$$eval('#answer-sections .band-chip', c => c.length)).toBe(0); } finally { await b1.close(); }
   }, SLOW);
 
+  test('B1 Area Profile shows the census tables (age, qualifications, housing, cars) and no table has an empty-dash cell', async () => {
+    const t = await site.page.$$eval('#answer-sections .answer-section', as => as.filter(a => /^B1\./.test(a.querySelector('h4').textContent)).map(a => ({ heads: [...a.querySelectorAll('thead th:first-child')].map(h => h.textContent), dashes: [...a.querySelectorAll('td')].filter(td => td.textContent.trim() === '—').length })));
+    expect(t).toHaveLength(1);
+    expect(t[0].heads).toEqual(expect.arrayContaining(['Deprivation', 'Age (Census 2021)', 'Highest qualification, adults 16+ (Census 2021)', 'Housing, households (Census 2021)', 'Cars and vans, households (Census 2021)']));
+    expect(t[0].dashes).toBe(0);
+  });
+
   test('B2 Crime & Safety is a real table with a total row, and the "counts, not rates" warning is on the page', async () => {
     const t = await site.page.$$eval('#answer-sections .answer-section', as => as.filter(a => /^B2\./.test(a.querySelector('h4').textContent)).map(a => ({ headers: [...a.querySelectorAll('thead th')].map(h => h.textContent), rows: a.querySelectorAll('tbody tr').length, last: a.querySelector('tbody tr:last-child')?.textContent, text: a.textContent })));
     expect(t).toHaveLength(1);

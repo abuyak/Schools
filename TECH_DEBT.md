@@ -10,6 +10,10 @@ the file/function to change, and what "done" looks like.
 "degree-level qualifications" rows are blank in production. Contract test `gov-sources.contract.test.js` carries an
 expected failure (`test.failing`) that flips when the Nomis replacement below lands. See TD-028.
 
+**UPDATE 2026-12-01 (later): qualifications are REPLACED.** `census-area.js` reads the 2021 Census (TS067) from Nomis at LSOA level, so the "degree-level qualifications" rows
+(Branch 2 A7, the model's area facts, B1) are filled again; Crystal Roof is now only a fallback for them. STILL missing while it is blocked: its gross household income and occupation (NS-SeC, TS062)
+rows. The contract expected-failure still holds until those are replaced too (Nomis NM_2079_1 would cover occupation).
+
 **Severity:** High — external dependency with no SLA, no auth contract  
 **File:** `functions/research/govuk.js` → `fetchCrystalRoof()`  
 **Integration test:** `functions/research/test-crystal-roof-api.mjs` (run on every master deploy)

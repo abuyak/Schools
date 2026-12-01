@@ -19,6 +19,7 @@ import { readFileSync } from 'fs';
 import { getEesSchoolPerformance, getEesLookup, KS4_LA_COLUMNS } from './ees-school.js';
 import { getSchoolEthnicity, findSchoolsNear } from './local-data.js';
 import { renderCrimeSection } from './police-uk.js';
+import { fetchCensusProfile, areaQualifications, renderCensusB1 } from './census-area.js';
 import { getISIInspection, getIndependentFees } from './independent.js';
 
 const FETCH_TIMEOUT_MS      =  8000;  // standard HTML / JSON fetches
@@ -1280,12 +1281,13 @@ export async function getAreaData(postcode) {
   // IMD:          MHCLG Indices of Multiple Deprivation 2025 — LSOA level
   // CrystalRoof:  ⚠️ TEMP — qualifications + occupation (Census 2021 OA) + newer income
   //               Replace with direct Nomis calls. See fetchCrystalRoof() for details.
-  const [ethnicityData, pricePaidData, incomeData, imdData, crystalRoofData] = await Promise.allSettled([
+  const [ethnicityData, pricePaidData, incomeData, imdData, crystalRoofData, censusData] = await Promise.allSettled([
     fetchNomisEthnicity(lsoa),
     fetchPricePaid(lat, lon),
     fetchONSIncome(msoa),
     fetchIMD(lsoa),
     fetchCrystalRoof(postcode),  // ⚠️ TEMP — see fetchCrystalRoof() comment
+    fetchCensusProfile(lsoa, { fetchJson: (u) => safeFetchJson(u) }),   // age, qualifications, tenure, cars (census-area.js)
   ]);
 
   const result = {
@@ -1301,6 +1303,7 @@ export async function getAreaData(postcode) {
     income:      incomeData.status       === 'fulfilled' ? incomeData.value       : null,
     imd:         imdData.status          === 'fulfilled' ? imdData.value          : null,
     crystalRoof: crystalRoofData.status  === 'fulfilled' ? crystalRoofData.value  : null,
+    census:      censusData.status       === 'fulfilled' ? censusData.value       : null,
   };
 
   glog('govuk_area_ok', {
@@ -2839,12 +2842,12 @@ function fmtAreaData(area) {
     lines.push('**Ethnicity:** _Not retrieved_');
   }
 
-  // ── Qualifications (Output Area, Census 2021) — from Crystal Roof ⚠️ TEMP ──
+  // ── Qualifications: Census 2021 LSOA (Nomis) first; Crystal Roof output area (blocked, TD-001) as a fallback ──
   const cr = area.crystalRoof ?? null;
-  if (cr?.qualifications) {
-    const q = cr.qualifications;
+  if (areaQualifications(area)) {
+    const q = areaQualifications(area);
     lines.push('');
-    lines.push(`**Qualifications — immediate area around school (Output Area, Census 2021, n≈${q.totalResidents})** _(⚠️ TEMP: Crystal Roof — replace with Nomis NM_2082_1)_`);
+    lines.push(`**Qualifications — immediate area around school (${q.source}${q.totalResidents ? `, n≈${q.totalResidents}` : ''})**`);
     lines.push('| Highest qualification | % of residents |');
     lines.push('|---|---|');
     if (q.level4AndAbove   != null) lines.push(`| Level 4+ (degree and above) | ${q.level4AndAbove}% |`);
@@ -3737,9 +3740,9 @@ function fmtAreaDataSlim(area) {
   }
 
   // Qualifications — just the headline numbers
-  const q = area.crystalRoof?.qualifications;
+  const q = areaQualifications(area);
   if (q) {
-    lines.push(`- Qualifications (OA, Census 2021): level 4+ ${q.level4AndAbove ?? '?'}% · no qualifications ${q.noQualifications ?? '?'}%`);
+    lines.push(`- Qualifications (${q.source}): level 4+ ${q.level4AndAbove ?? '?'}% · no qualifications ${q.noQualifications ?? '?'}%`);
   }
 
   // Occupation — just the headline numbers
@@ -3773,19 +3776,19 @@ export function renderPartBArea(area, { crime = null, where } = {}) {
   b1Rows.push(`| LSOA | ${area.lsoa ?? na} |`);
   b1Rows.push('');
 
-  // Deprivation
+  // Deprivation: one decile column (a dash in a "Value" column made the domain rows look like missing data)
   if (area.imd) {
     const imd = area.imd;
     const decileLabel = imd.imdDecile >= 8 ? `${imd.imdDecile} (less deprived)`
       : imd.imdDecile >= 4 ? `${imd.imdDecile} (mid-range)`
       : `${imd.imdDecile} (more deprived)`;
-    b1Rows.push('| | Value | England decile |');
-    b1Rows.push('|---|---:|---:|');
-    b1Rows.push(`| IMD score | ${imd.imdScore ?? na} | ${decileLabel} |`);
-    if (imd.imdRank) b1Rows.push(`| IMD rank | ${imd.imdRank} | — |`);
+    const detail = [imd.imdScore != null ? `score ${imd.imdScore}` : null, imd.imdRank ? `rank ${Number(imd.imdRank).toLocaleString('en-GB')} of England's neighbourhoods` : null].filter(Boolean).join(', ');
+    b1Rows.push('| Deprivation | England decile (1 = most deprived, 10 = least) |');
+    b1Rows.push('|---|---:|');
+    b1Rows.push(`| Overall${detail ? ` (${detail})` : ''} | ${decileLabel} |`);
     if (imd.subDomains) {
       for (const [name, dec] of Object.entries(imd.subDomains)) {
-        b1Rows.push(`| ${name} deprivation | — | ${dec} |`);
+        b1Rows.push(`| ${name} deprivation | ${dec} |`);
       }
     }
     b1Rows.push('');
@@ -3823,14 +3826,18 @@ export function renderPartBArea(area, { crime = null, where } = {}) {
     b1Rows.push('');
   }
 
-  // Qualifications
-  const q = area.crystalRoof?.qualifications;
-  if (q) {
-    b1Rows.push('| Qualifications (Census 2021) | % |');
-    b1Rows.push('|---|---:|');
-    if (q.noQualifications != null) b1Rows.push(`| No qualifications | ${q.noQualifications}% |`);
-    if (q.level4AndAbove != null) b1Rows.push(`| Level 4+ (degree) | ${q.level4AndAbove}% |`);
-    b1Rows.push('');
+  // Who lives here (Census 2021, LSOA via Nomis): age, qualifications, housing, cars. Crystal Roof qualifications only as a fallback.
+  if (area.census) {
+    b1Rows.push(...renderCensusB1(area.census));
+  } else {
+    const q = areaQualifications(area);
+    if (q) {
+      b1Rows.push('| Qualifications (Census 2021) | % |');
+      b1Rows.push('|---|---:|');
+      if (q.noQualifications != null) b1Rows.push(`| No qualifications | ${q.noQualifications}% |`);
+      if (q.level4AndAbove != null) b1Rows.push(`| Level 4+ (degree) | ${q.level4AndAbove}% |`);
+      b1Rows.push('');
+    }
   }
 
   // Occupation
@@ -5110,7 +5117,7 @@ export function renderPartAComparison(schools) {
         '| IMD decile (1=most deprived) | ' + schools.map(s => s.area?.imd?.imdDecile != null ? s.area.imd.imdDecile + '/10' : '—').join(' | ') + ' |\n' +
         '| Mean household income | ' + schools.map(s => { const v=s.area?.crystalRoof?.income?.meanAnnualHouseholdIncome; const n=_parseNum(v); if(!isNaN(n))return '£'+n.toLocaleString(); const v2=s.area?.income?.netAnnualHouseholdIncome; const n2=_parseNum(v2); return !isNaN(n2)?'£'+n2.toLocaleString():'—'; }).join(' | ') + ' |\n' +
         '| Median property price | ' + schools.map(s => { const v=s.area?.pricePaid?.medianAllTypes; const n=_parseNum(v); return !isNaN(n)?'£'+n.toLocaleString():'—'; }).join(' | ') + ' |\n' +
-        '| % degree-level quals (area) | ' + schools.map(s => val(() => fmtPct(s.area?.crystalRoof?.qualifications?.level4AndAbove))).join(' | ') + ' |',
+        '| % degree-level quals (area) | ' + schools.map(s => val(() => fmtPct(areaQualifications(s.area)?.level4AndAbove))).join(' | ') + ' |',
       flag: 'none',
     });
   }
@@ -5596,7 +5603,7 @@ export function renderPartA(school, flags = {}) {
       const crInc = area.crystalRoof?.income;
       const pp    = area.pricePaid;
       const imd   = area.imd;
-      const q     = area.crystalRoof?.qualifications;
+      const q     = areaQualifications(area);
       const o     = area.crystalRoof?.occupation;
 
       // Aggregate ethnicity to broad groups

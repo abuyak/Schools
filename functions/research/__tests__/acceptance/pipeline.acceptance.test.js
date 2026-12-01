@@ -377,3 +377,34 @@ describe('Branch 3: B2 Crime & Safety from Police UK (real recorded responses)',
     expect(r.unmatched.filter(u => /data\.police\.uk/.test(u))).toEqual([]);
   });
 });
+
+describe('B1 Area Profile: census facts from Nomis (real recorded responses) and no dash cells', () => {
+  const b1 = async () => (await run('b3-se16-area')).body.sections.find(x => /^B1\./.test(x.heading)).body;
+
+  test('the deprivation table has one decile column and NO "—" cells (they made the domain rows look like missing data)', async () => {
+    const t = await b1();
+    expect(t).toContain('| Deprivation | England decile (1 = most deprived, 10 = least) |');
+    expect(t).toMatch(/\| Overall \(score [\d.]+, rank [\d,]+ of England's neighbourhoods\) \| \d+ \(/);
+    expect(t).toMatch(/\| Income deprivation \| \d+ \|/);
+    expect(t).not.toMatch(/\| — \|/);
+  });
+
+  test('who lives here: age, qualifications, housing and cars, from the 2021 Census at neighbourhood level', async () => {
+    const t = await b1();
+    expect(t).toMatch(/\| 5 to 14 \(school age\) \| 8\.1% \|/);
+    expect(t).toMatch(/\| Level 4\+ \(degree and above\) \| 57\.7% \|/);
+    expect(t).toMatch(/\| Private rented \| 37\.6% \|/);
+    expect(t).toMatch(/\| No car or van \| 49\.9% \|/);
+    expect(t).toMatch(/2021 snapshot of the immediate streets, not of any school catchment/);
+  });
+
+  test('Branch 2: the "% degree-level quals (area)" row is filled for BOTH schools (it was blank: Crystal Roof is blocked)', async () => {
+    const a7 = (await run('b2-caterham-vs-ucs')).body.sections.find(x => /^A7\./.test(x.heading)).body;
+    expect(a7.split('\n').find(l => l.startsWith('| % degree-level quals (area)')).split('|').slice(2, 4).map(c => c.trim())).toEqual(['47.6%', '73.4%']);
+  });
+
+  test('Branch 1: the area facts the model sees name the census source for the qualifications', async () => {
+    const { modelPayloads } = await run('b1-caterham-independent');
+    expect(modelPayloads.map(p => p.instructions ?? '').join('\n')).toMatch(/Qualifications \(Census 2021, neighbourhood \(LSOA\), via Nomis\): level 4\+ [\d.]+%/);
+  });
+});

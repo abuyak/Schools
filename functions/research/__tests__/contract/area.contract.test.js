@@ -9,6 +9,7 @@ import { findSchoolsNear, getGiasSchool } from '../../local-data.js';
 import { fetchWalking, buildAreaSchoolRows, isDetour } from '../../area-schools.js';
 import { getOfstedData, safeFetchJson, NATIONAL_AVG } from '../../govuk.js';
 import { fetchCrimeSummary, CATEGORY_LABELS } from '../../police-uk.js';
+import { fetchCensusProfile } from '../../census-area.js';
 
 const T = 120_000;
 const pt = (urn) => { const s = getGiasSchool(urn); return { urn, lat: s.lat, lon: s.lon }; };
@@ -75,5 +76,15 @@ describe('Police UK street-level crime (B2)', () => {
     expect(c.latest).toMatch(/^20\d\d-\d\d$/);
     const unknown = Object.keys(c.categories).filter(k => !(k in CATEGORY_LABELS));
     expect(unknown).toEqual([]);                                               // a new category would show as a raw slug: add its label
+  }, T);
+});
+
+describe('Nomis 2021 Census tables for B1 (qualifications, age, tenure, cars)', () => {
+  test('answer for a known LSOA and still pass our code and label checks and add up to ~100%', async () => {
+    const p = await fetchCensusProfile('E01004056', { fetchJson: (u) => safeFetchJson(u) });
+    expect(p).not.toBeNull();
+    // each null means a table changed shape (a code or label moved): the page would silently drop that table
+    expect({ qualifications: !!p.qualifications, age: !!p.age, tenure: !!p.tenure, cars: !!p.cars }).toEqual({ qualifications: true, age: true, tenure: true, cars: true });
+    expect(p.qualifications.level4AndAbove).toBeGreaterThan(5);
   }, T);
 });
