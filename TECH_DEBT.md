@@ -6,6 +6,10 @@ the file/function to change, and what "done" looks like.
 ---
 
 ## TD-001 · Crystal Roof (TEMP data source)
+**UPDATE 2026-12-01: BROKEN.** `crystalroof.co.uk/data-api/...` now answers HTTP 405, so the gross household income and
+"degree-level qualifications" rows are blank in production. Contract test `gov-sources.contract.test.js` carries an
+expected failure (`test.failing`) that flips when the Nomis replacement below lands. See TD-028.
+
 **Severity:** High — external dependency with no SLA, no auth contract  
 **File:** `functions/research/govuk.js` → `fetchCrystalRoof()`  
 **Integration test:** `functions/research/test-crystal-roof-api.mjs` (run on every master deploy)
@@ -685,6 +689,37 @@ DfE Explore Education Statistics API (school-level data sets, by URN) and rebuil
 Lambda package, so S3 one-object-per-URN), or cache. Decide after real usage numbers.
 
 **Done when:** the gaps above are mapped or consciously dropped, and the data is cached/bundled.
+
+---
+
+## TD-028 · Contract tests cannot verify HM Land Registry from CI
+**Severity:** Low-Medium — a break in price paid would go unseen in CI
+**Files:** `__tests__/contract/gov-sources.contract.test.js`, `getAreaData()` in `govuk.js`
+
+HM Land Registry's price-paid endpoint answers an nginx 403 to GitHub's runners and to the build sandbox, but the Lambda in
+eu-west-2 (London) is served (production shows prices). It appears to refuse non-UK addresses. The contract test therefore
+reports **INCONCLUSIVE** (with a warning) on a 403 and still fails on any other problem. Acceptance cassettes stub the host
+as 403, so price data is not covered offline either.
+**Done when:** the check runs from a UK address (self-hosted runner, or a read-only admin check inside the deployed Lambda).
+Also: `getAreaData` issues ~300 Land Registry requests per call (one per nearby postcode); batching would cut latency.
+
+---
+
+## TD-029 · Behaviours found by the acceptance suite and pinned as expected failures
+**Severity:** Medium (user-visible) — each is a `test.failing` in `__tests__/acceptance/`; fixing the code makes Jest tell you to remove `.failing`.
+
+1. **Branch 2: a model-call-2 failure drops every server-rendered table** (1 section, status `degraded`); Branch 1 returns a
+   `partial` report with Part A. The tables need no model, and a paywall needs them independent of call 2.
+2. **Branch 1: unparseable call-2 output is reported `completed`** with only the sections it had; an HTTP error correctly gives
+   `partial`. The user is not told Parts B and C are missing.
+3. **An unresolvable school returns a full-looking report of dashes** ("This is —, the subject of this report.", every table
+   "—"). Product decision needed: a "we couldn't find that school" response? Ask the user to check the name?
+4. **Branch 3 draws the "Part A — Official Record" divider twice** (the AI's A1 and the server's A2 both carry it).
+
+Also noticed, not yet pinned: an independent school's A3 section is flagged red (Attainment 8 compared with the national
+average, though its pupils sit IGCSEs); the Branch 1 wiremock spec `docs/mocks/output-wiremock.md` is stale (its section
+numbering predates the current Part A, which follows the Branch 2 v2 numbering); Branch 3's A2 deviates from its spec
+(server "Nearby Schools" vs the spec's AI "Top Schools", pinned in `wiremock-compliance.test.js`).
 
 ---
 

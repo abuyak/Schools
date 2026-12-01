@@ -94,6 +94,9 @@ hardcoded in `govuk.js` (`NATIONAL_AVG`), refreshed annually.
   fixtures live; CI therefore runs an explicit subset
   (`handler|govuk-logging|govuk-fixtures|name-resolution|response-pipeline|govuk-coverage|ees-school`,
   380 tests). Moving the script out of `__tests__/` is an open item.
+- `npm run record-cassettes` — re-record the acceptance scenarios' government HTTP (network; reviews the diff).
+- `npm run eval -- <scenario|all>` — on-demand: the REAL model on the frozen cassettes, with structure / header / grounding
+  checks (needs `OPENAI_API_KEY`; `--dry` checks the plumbing). Never in CI.
 - `npm run test:contract` — **live** upstream contract tests (EES API data sets, indicator ids,
   data returned for test schools, GIAS details; a redirect counts as failure). Excluded from
   plain `npm test`. CI job `contract` runs on every push/PR and daily; it does not gate deploys.
@@ -140,6 +143,53 @@ inferred from behaviour. **Add a row for every deploy.**
 ---
 
 ## Change Log
+
+### 2026-12-01 — test suite rebuilt as a pyramid (PR #62); eight defects found and four fixed
+
+Driven by `docs/architecture.html` (the nine seams). Layout: `__tests__/unit` (pure functions), `component` (one
+component on recorded data or mocks), `contract` (live upstream checks), `acceptance` (a whole request), `live`
+(paid / needs infrastructure), `support` (shared harness). `npm test` is offline: **520 tests in ~44 s**
+(138 unit, 326 component, 56 acceptance); `npm run test:contract` is live (32 checks); `npm run eval` is on demand.
+
+- **Acceptance harness:** real handler + real `govuk.js` against recorded government HTTP (`fixtures/http/`, 8
+  scenarios, 4.8 MB, content-addressed gzip) with a scripted model (`support/fake-model.js`). `npm run
+  record-cassettes` re-records; HM Land Registry is stubbed as 403 (it refuses non-UK IPs). It asserts status and
+  header, model-call order, **no HTTP the cassette lacks**, `govuk_manifest` flags (which proves Parent View end to end),
+  A1/A3 content, the merged page against the wiremock spec, and Part / phase dividers; failure modes cover model
+  429/garbage/500, EES down, Ofsted down and an unknown school.
+- **Eval (on demand, never CI):** `scripts/eval.mjs` runs the REAL model on the FROZEN cassettes and applies the
+  deterministic half of the eval: spec structure, header shape, and a grounding check (every number in Part A
+  observations must be in the data block). Judge-model rubric is the next layer. Dry-run proven; not yet run with a key.
+- **Contract tests for every remaining source** (GIAS search, Ofsted, Parent View, FBIT, ISI, postcodes.io, IMD, ONS,
+  Nomis, Land Registry) plus the LA data sets. Land Registry reports INCONCLUSIVE from non-UK CI IPs.
+- **Wiremock compliance:** `support/wiremock-spec.js` parses the specs' "Section order" blocks; renderers are checked
+  against them for all four branches. **Analytics contract:** the CloudWatch dashboard's own queries are parsed and
+  every event/field a widget reads must exist on every selected event (mutation-checked).
+- **Tests refactored because they gave false confidence:** `name-resolution.test.js` tested a pasted COPY of the regex
+  logic (now the real exported functions; 6 cases diverged). `capture-fixtures.mjs` lived under `__tests__/`, so plain
+  `npm test` ran it and rewrote fixtures from live services (moved to `scripts/`, writes to `*-captured/`). The CI
+  `--testPathPatterns` list had silently skipped 90 tests until recently (CI now runs plain `npm test`). The standalone
+  Crystal Roof check that no CI job ever ran is now a contract test.
+
+**Defects found and FIXED**
+1. **Parent View blank for every state school.** Ofsted changed the results markup (chart URLs → CSS-variable bars) and the
+   look-back stopped one cycle before the data. Parser rewritten, window widened (parallel, 6 cycles); 12 component tests
+   on real pages. Definition for the owner to confirm: "bullying dealt with well" and "concerns dealt with properly" are
+   computed over parents for whom the question applied (Redriff: 48% / 82%, not 15% / 61% of all respondents).
+2. **"Compare A School and B School" merged into one name**, forcing a model call (and, if it timed out, a search for the
+   merged string). `splitComparisonNames`, Branch 2 only.
+3. **Observations without a table (A5 absence, A6 finance for independent schools) dangled after A7** — visible in the real
+   Caterham-vs-UCS report. `interleaveVerdicts` now keeps them in numeric position.
+4. **GIAS website kept the link text "(opens in new tab)"**, so the independent-fees scraper requested garbage URLs.
+
+**Defects found and NOT fixed** (tracked, pinned as expected failures so they cannot be forgotten — TECH_DEBT TD-028/029)
+- Crystal Roof API answers 405: gross household income and degree-level qualifications blank in production (TD-001/028).
+- Branch 2: a model-call-2 failure drops every server-rendered table (Branch 1 returns a partial report).
+- Branch 1: unparseable call-2 output is reported as "completed" (an HTTP error correctly gives "partial").
+- An unresolvable school gets a full-looking report of dashes ("This is —, the subject of this report.").
+- Branch 3 draws the "Part A — Official Record" divider twice.
+- Also noticed: an independent school's A3 is flagged red (Attainment 8 compared with the national average, though its
+  pupils sit IGCSEs); the Branch 1 spec `output-wiremock.md` is stale (numbering predates the current Part A).
 
 ### 2026-12-01 — architecture page; docs-only merges no longer deploy
 
@@ -196,9 +246,11 @@ The first live Caterham report after the PR #59 deploy showed A1/A3 populated, b
   (26s, `getGIASDetails` returned null); the one allowed re-run passed. The test now probes the page first with
   retries and fails with the status / redirect / first bytes. GIAS is slow and can fail from cloud IPs; with
   `govuk_gias_detail_fail` always-logged the same failure would now be visible in production logs.
-- **Not fixed / noticed:** the AI's A7 observations quoted "mean household income £38,600" while the table
-  shows "—" (the data block had none) — a possible hallucination that a wiremock-compliance test should
-  catch ("every figure in AI prose traces to the data block"). The pupil census (A4) and absence remain TD-027.
+- **Correction (2026-12-01):** this entry first said the AI's A7 text quoting "mean household income £38,600" might be
+  a hallucination. It is not: £38,600 is the real ONS *net* household income for the area and is in the data block (the
+  grounding checker confirms it). The real defect is inconsistent sourcing and labelling: the Branch 1 table row is Crystal
+  Roof's mean *gross* income (blank since 2026-12-01, API now answers 405) while Branch 2's row labelled "Mean household
+  income" shows the ONS *net* figure. The pupil census (A4) and absence remain TD-027.
 
 ### 2026-11-30 — merges and deploys (PR #58, PR #59); decisions
 

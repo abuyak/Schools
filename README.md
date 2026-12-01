@@ -86,12 +86,25 @@ Run from `functions/research`:
 
 ```bash
 npm ci
-npm test -- --testPathPatterns='handler|govuk-logging|govuk-fixtures|name-resolution|response-pipeline|govuk-coverage|ees-school|branch2-comparison'
+npm test                  # offline: unit + component + acceptance (520 tests, ~44 s). This is what CI runs.
+npm run test:unit         # one layer
+npm run test:component
+npm run test:acceptance
+npm run test:contract     # LIVE: checks every government source is up and still parses (needs network)
+npm run record-cassettes  # re-record the acceptance scenarios' government traffic
+OPENAI_API_KEY=... npm run eval -- b1-redriff-primary   # on demand: the real model on frozen data
 ```
 
-The Jest suite covers the Lambda handler, government-data rendering against captured
-fixtures, the AI-response pipeline, and school-name resolution. See `CLAUDE.md` for the
-smoke and live tests. (The PowerShell/Pester tests were retired on 2026-11-30.)
+| Layer | Folder | What it covers |
+|---|---|---|
+| Unit | `__tests__/unit/` | pure functions: name resolution, the response pipeline, the grounding checker |
+| Component | `__tests__/component/` | one component on recorded data or mocks: handler, table renderers, wiremock compliance, Parent View, GIAS, EES adapter, analytics-to-dashboard contract |
+| Acceptance | `__tests__/acceptance/` | a whole request per branch and school type: real handler + `govuk.js`, recorded government HTTP, scripted model |
+| Contract | `__tests__/contract/` | live: every upstream endpoint available and returning data for a known school |
+| Live | `__tests__/live/` | paid or infrastructure-dependent: `sam local`, the deployed Lambda |
+
+See [`docs/architecture.html`](docs/architecture.html) for the nine seams these tests attach to, and what is mocked, run for
+real, or evaluated at each. On Node behind a proxy, set `NODE_USE_ENV_PROXY=1`.
 
 ## Security notes
 

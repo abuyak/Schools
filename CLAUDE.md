@@ -36,10 +36,12 @@ powershell -ExecutionPolicy Bypass -File .\server\Start-SchoolScanner.ps1 -Port 
 **Lambda (research function) tests — Jest (Node.js):**
 ```bash
 cd functions/research
-npm test                                    # all unit tests
-npm test -- --testPathPatterns='handler'    # handler tests only
+npm test                                    # OFFLINE: unit + component + acceptance (what CI runs, ~44 s)
+npm run test:unit | test:component | test:acceptance   # one layer
+npm run test:contract                       # LIVE upstream contract tests (every government source) — needs network
+npm run record-cassettes                    # re-record acceptance HTTP (network); review the diff
+npm run eval -- <scenario|all>              # on demand: REAL model on frozen data (needs OPENAI_API_KEY)
 npm run test:smoke                          # deployed Lambda smoke tests (needs LAMBDA_URL env var)
-npm run test:contract                       # LIVE upstream contract tests (EES API, GIAS) — needs network; excluded from plain `npm test`
 ```
 
 **Manual CLI test tools:**
@@ -69,13 +71,11 @@ powershell -ExecutionPolicy Bypass -File .\scripts\Set-LocalResearchConfig.ps1 -
 
 ## Architecture
 
-### Two parallel server implementations
+### One implementation: the Lambda
 
-The local dev server and the production Lambda share the same contract but use different implementations:
-
-- **Local dev server** (`server/`): PowerShell HTTP server using `TcpListener`. Modules: `SchoolScanner.Server.psm1` (HTTP + security headers + routing), `SchoolScanner.Config.psm1` (API key encryption via Windows DPAPI, config resolution), `SchoolScanner.LiveRetrieval.psm1` (OpenAI API call), `SchoolScanner.Analytics.psm1` (geo-lookup + JSONL analytics).
-
-- **Production Lambda** (`functions/research/`): Node.js 22, handler at `index.js` → `handler`. Called via Lambda Function URL (no API Gateway for research endpoint). Health endpoint uses API Gateway.
+- **Production Lambda** (`functions/research/`): Node.js 22, handler at `index.js` → `handler`. Called via Lambda Function URL (no API Gateway for the research endpoint). The health endpoint uses API Gateway. Deployed with SAM to S3 + CloudFront.
+- The PowerShell dev server (`server/`) and its Pester tests are **retired and unused** (Pester removed 2026-11-30; `server/` and `deploy.ps1` are pending cleanup). Do not extend them.
+- Architecture, the nine test seams and what to mock / run for real / eval: `docs/architecture.html`. Keep it in step with the code.
 
 ### Research pipeline (branch 1 — the hot path)
 
@@ -87,7 +87,7 @@ Branch 1 uses a **three-part architecture**:
 
 3. **Call 2 — Parts B+C** (AI, full model + web search): Independent research and community/character sections. Uses the `prompt_branch_1_bc_v1.md` prompt.
 
-Branches 2–4 use a single-call flow: full prompt (from the `.md` files) + pre-fetched data + web search in one call.
+Branch 2 also uses two calls (comparison summary, then analysis). Branches 3 and 4 still make one call (full prompt + pre-fetched data + web search); the intended design is two calls for every branch, with a paywall between them (see `docs/architecture.html`).
 
 ### Key files
 
