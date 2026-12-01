@@ -145,3 +145,14 @@ describe('Branch 2 writes an observation under every table (spec: "data table, t
     for (const id of ['A2.obs', 'A3.obs', 'A4.obs', 'A7.obs']) expect(ids).toContain(id);
   });
 });
+
+describe('Branch 2: missing sub-sections are marked, through the whole pipeline', () => {
+  test('Caterham vs UCS: A3.1…A3.17 appear in numeric order with no hole, and the markers keep their flag', async () => {
+    const { body } = await run('b2-caterham-vs-ucs');
+    const a3 = body.sections.filter(s => /^A3\.\d+\./.test(s.heading));
+    expect(a3.map(s => s.heading.match(/^A3\.(\d+)/)[1]).map(Number)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17]);
+    const markers = a3.filter(s => s._empty);
+    expect(markers.length).toBeGreaterThanOrEqual(2);              // at least A3.13 and A3.15 (no data source yet)
+    expect(markers.every(m => /^_[^|]+_$/.test(m.body))).toBe(true);
+  });
+});

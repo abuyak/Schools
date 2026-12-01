@@ -136,6 +136,27 @@ describe('Branch 2 — comparison: the KS2/KS4/KS5 dividers the wiremock asked f
     expect(order.length - phases[1]).toBeGreaterThan(1);           // and at least one after the second
   });
 
+  test('a section with no data is a compact marker: its heading and one italic line, no thumbs, in numbered order', async () => {
+    const markers = real['b2-caterham-vs-ucs'].sections.filter(s => s._empty).map(s => s.heading);
+    expect(markers.length).toBeGreaterThanOrEqual(2);
+    const drawn = await site.page.$$eval('#answer-sections .answer-section--empty', els => els.map(a => ({
+      heading: a.querySelector('h4').textContent,
+      thumbs: a.querySelectorAll('.section-feedback-mini').length,
+      tables: a.querySelectorAll('table').length,
+      text: a.querySelector('.answer-section-body').textContent,
+      height: Math.round(a.getBoundingClientRect().height),
+    })));
+    expect(drawn.map(d => d.heading)).toEqual(markers);
+    for (const d of drawn) {
+      expect(d.thumbs).toBe(0);
+      expect(d.tables).toBe(0);
+      expect(d.text).toMatch(/^(No data available|Not published)/);                // italic, with no stray underscores
+      expect(d.height).toBeLessThan(110);                          // a line or two, not a card
+    }
+    const normal = await site.page.$eval('.answer-section:not(.answer-section--empty) .section-feedback-mini', () => true);
+    expect(normal).toBe(true);                                      // real sections keep their thumbs
+  });
+
   test('every section still draws (KS5 included), and the three Parts are labelled once each', async () => {
     expect(await headings(site.page)).toEqual(real['b2-caterham-vs-ucs'].sections.map(s => s.heading));
     expect(await site.page.$$eval('#answer-sections .part-divider', d => d.length)).toBe(3);
@@ -327,6 +348,17 @@ describe('hostile or malformed model text cannot run code or break the page', ()
     } finally { await site.close(); }
   }, SLOW);
 
+  test('a line the server wraps in underscores is italic text, not literal underscores (but snake_case words are left alone)', async () => {
+    const body = { title: 'T', sections: [{ heading: 'S', flag: 'none', body: '_Not retrieved_\n\nsome_snake_case_word stays' }] };
+    const site = await openSite({ browser, port: server.port, respond: () => ({ body }) });
+    try {
+      await ask(site.page, { branch: 'prompt_branch_1', question: Q.b1 });
+      await site.page.waitForSelector('#result-card:not([hidden])');
+      expect(await site.page.$$eval('#answer-sections .answer-section-body p', ps => ps.map(p => [p.textContent, !!p.querySelector('em')])))
+        .toEqual([['Not retrieved', true], ['some_snake_case_word stays', false]]);
+    } finally { await site.close(); }
+  }, SLOW);
+
   test('a response with no sections, no scorecard and no summary draws without error', async () => {
     const site = await openSite({ browser, port: server.port, respond: () => ({ body: { title: 'Bare' } }) });
     try {
@@ -342,6 +374,23 @@ describe('hostile or malformed model text cannot run code or break the page', ()
 
 describe('on a phone (375 px wide) — the product is mobile-first', () => {
   const PHONE = { width: 375, height: 812 };
+
+  test('section headings are readable: never squeezed into a few characters or broken mid-word by the thumbs', async () => {
+    const site = await answered({ branch: 'prompt_branch_2', name: 'b2-caterham-vs-ucs', viewport: PHONE });
+    try {
+      const narrow = await site.page.$$eval('#answer-sections .answer-section h4', hs => hs
+        .map(h => ({ text: h.textContent, w: Math.round(h.getBoundingClientRect().width), lines: Math.round(h.getBoundingClientRect().height / parseFloat(getComputedStyle(h).lineHeight || '20')) }))
+        .filter(h => h.w < 140));
+      expect(narrow).toEqual([]);
+      // no heading is split inside a word: with word-break normal, a longest word that fits never wraps
+      const split = await site.page.$$eval('#answer-sections .answer-section h4', hs => hs.filter(h => {
+        const r = document.createRange(); const t = h.firstChild; if (!t) return false;
+        const words = t.textContent.split(/[\s\-\u2013\u2014]+/).filter(Boolean); let pos = 0;   // hyphens and dashes are legitimate break points
+        return words.some(w => { r.setStart(t, t.textContent.indexOf(w, pos)); r.setEnd(t, t.textContent.indexOf(w, pos) + w.length); pos = t.textContent.indexOf(w, pos) + w.length; return r.getClientRects().length > 1; });
+      }).map(h => h.textContent));
+      expect(split).toEqual([]);
+    } finally { await site.close(); }
+  }, SLOW);
 
   test.each([
     ['prompt_branch_1', 'b1-redriff-primary'],

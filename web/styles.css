@@ -389,6 +389,7 @@ input[type="email"]:focus,
 .answer-section-heading-row {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 0.5rem;
   margin-bottom: 0.75rem;
   border-bottom: 1px solid var(--line);
@@ -404,7 +405,11 @@ input[type="email"]:focus,
   margin: 0;
   border-bottom: none;
   padding-bottom: 0;
-  flex: 1;
+  /* Never squeezed narrower than ~9rem: on a phone the thumbs wrap below the heading instead of
+     crushing it into "ATTAINM / ENT 8". */
+  flex: 1 1 9rem;
+  word-break: normal;
+  overflow-wrap: normal;
 }
 
 /* Chevron indicator */
@@ -899,3 +904,8 @@ input[type="email"]:focus,
     transition: none !important;
   }
 }
+
+/* A section with no data (server marker, `_empty`): one quiet line, so a gap in the A3.n numbering reads as "no data", not "broken". */
+.answer-section--empty { padding-top: 0.45rem; padding-bottom: 0.45rem; opacity: 0.75; }
+.answer-section--empty .answer-section-heading-row h4 { font-size: 0.85rem; font-weight: 600; }
+.answer-section--empty .answer-section-body p { margin: 0.15rem 0 0; font-size: 0.85rem; font-style: italic; }

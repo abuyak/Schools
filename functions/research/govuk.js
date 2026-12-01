@@ -4122,6 +4122,27 @@ ${fmtAreaData(area)}
 
 // ─── Build Branch 2 block (comparison table) ──────────────────────────────────
 
+/**
+ * The A3 sub-sections of the Branch 2 comparison, per phase, with the exact headings the builder emits (spec:
+ * docs/mocks/output-wiremock-branch-2-v2.md). A sub-section with no data for any school is not dropped: it is
+ * kept in its numbered place as a one-line "no data" marker, so A3.1, A3.3, A3.7 never read as a broken page.
+ * A3.13 and A3.15 are in the spec but have no data source yet (TD-027), so they always show as markers.
+ */
+export const COMPARISON_A3_HEADINGS = {
+  KS2: ['A3.1. Cohort', 'A3.2. Attainment — Reading, Writing & Maths', 'A3.3. Scaled Scores',
+    'A3.4. Per-subject Attainment — Expected Standard', 'A3.5. Per-subject Attainment — Higher Standard',
+    'A3.6. Cohort Characteristics', 'A3.7. Disadvantage Gap', 'A3.8. Test Participation',
+    'A3.9. Progress — KS1 to KS2', 'A3.10. Results Over Time — KS2'],
+  KS4: ['A3.1. Attainment 8', 'A3.2. Progress 8', 'A3.3. Cohort Characteristics', 'A3.4. Grade 5+ and 4+ English & Maths',
+    'A3.5. EBacc Entry by Subject', 'A3.6. Post-16 Destinations (2023 leavers)', 'A3.7. Entry Volumes',
+    'A3.8. EBacc Subject Achievement', 'A3.9. Results Over Time — KS4', 'A3.10. Subjects Entered — KS4'],
+  KS5: ['A3.11. A-level Attainment', 'A3.12. A-level Progress', 'A3.13. A-level Value-Added — Disadvantaged',
+    'A3.14. Facilitating Subjects & Destinations', 'A3.15. Tech Levels & Applied General',
+    'A3.16. Results Over Time — KS5', 'A3.17. Subjects Entered — KS5'],
+};
+const A3_STATE_ONLY = new Set(['A3.2. Progress 8', 'A3.6. Post-16 Destinations (2023 leavers)']);
+
+
 function buildComparisonBlock(schools) {
   if (!schools.length) return '';
 
@@ -5073,6 +5094,30 @@ export function renderPartAComparison(schools) {
     if (!String(sections[i].body ?? '').trim()) sections.splice(i, 1);
   }
 
+  // ── Keep the A3 numbering unbroken: a missing sub-section becomes a marker, not a hole ──
+  {
+    const allIndependent = !schools.some(s => isState(s));
+    const marker = (heading) => ({
+      heading,
+      body: A3_STATE_ONLY.has(heading) && allIndependent
+        ? '_Not published for independent schools._'
+        : '_No data available for these schools._',
+      flag: 'none',
+      _empty: true,
+    });
+    for (const [key, present] of [['KS2', hasKS2], ['KS4', hasKS4], ['KS5', hasKS5]]) {
+      if (!present) continue;
+      const wanted = COMPARISON_A3_HEADINGS[key];
+      const have = new Map(sections.filter(x => wanted.includes(x.heading)).map(x => [x.heading, x]));
+      let at = sections.findIndex(x => wanted.includes(x.heading));
+      if (at < 0) at = sections.findIndex(x => /^A4\b/.test(x.heading || ''));
+      if (at < 0) at = sections.length;
+      const block = wanted.map(h => have.get(h) ?? marker(h));
+      for (const x of have.values()) sections.splice(sections.indexOf(x), 1);
+      sections.splice(Math.min(at, sections.length), 0, ...block);
+    }
+  }
+
   // ── Phase dividers inside A3 (KS2 / KS4 / KS5) ───────────────────────────
   // The first section of each phase carries `_phaseLabel`; the frontend draws a divider above it,
   // so Primary, Secondary and Sixth-form results don't blur into one long list.
@@ -5090,7 +5135,7 @@ export function renderPartAComparison(schools) {
   // Pre-scan: find the last A3.x sub-section so we only append the analysis there
   let lastA3Idx = -1;
   for (let i = sections.length - 1; i >= 0; i--) {
-    if (/^A3\.\d+\./.test(sections[i].heading || '')) { lastA3Idx = i; break; }
+    if (/^A3\.\d+\./.test(sections[i].heading || '') && !sections[i]._empty) { lastA3Idx = i; break; }
   }
 
   for (let i = 0; i < sections.length; i++) {

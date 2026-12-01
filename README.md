@@ -86,7 +86,7 @@ Run from `functions/research`:
 
 ```bash
 npm ci
-npm test                  # offline: unit + component + acceptance (527 tests, ~45 s). This is what CI runs.
+npm test                  # offline: unit + component + acceptance (535 tests, ~45 s). This is what CI runs.
 npm run test:unit         # one layer
 npm run test:component
 npm run test:acceptance
