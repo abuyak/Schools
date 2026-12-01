@@ -883,3 +883,12 @@ Facts worth keeping:
 - **One mile for all phases** (owner's call). Around SE16 5LQ that leaves only two secondary schools, one across the river; the table says so when there are fewer than three.
 - Branch 3 is still a single model call: no header summary or traffic-light scorecard yet (planned for every branch).
 **Done when:** thresholds are agreed, a keyed or self-hosted router is in place, and Ofsted is bundled (TD-007).
+
+
+## TD-032 · Branch 3 crime section: counts only, no baseline (2026-12-01)
+**Severity:** Low-Medium — honest and labelled, but a count is not a rate and a parent cannot tell "high" from "normal" without a comparison
+**Files:** `functions/research/police-uk.js`
+- Police UK gives counts of crimes within about a mile; there is no per-head rate (needs the resident population, e.g. census MSOA/LSOA, which we do not fetch for this) and no comparison with other areas or the national picture. The page says so.
+- 7 requests per Branch 3 search (last-updated + six months). A very busy area can exceed the API's result cap for a month (it answers with an error): that month is skipped; under three months gives "could not be retrieved".
+- Scotland is not covered by Police UK.
+**Done when:** the section shows crimes per 1,000 residents with a comparison to the local authority and England.

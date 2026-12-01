@@ -47,6 +47,8 @@ Every source we fetch from, what we extract, and what's left behind.
 boarders; independents only roll, sex, boarders), *16-18 study leavers destinations* (higher education, apprenticeship, employment,
 sustained; state and independent), *Key stage 4 leavers destinations* (state only). Period `2023/24` = leavers of summer 2024.
 
+**Police UK (added 2026-12-01).** `data.police.uk/api`: `crime-last-updated` and `crimes-street/all-crime?lat&lng&date=YYYY-MM` (free, keyless; crimes within about a mile, England, Wales and Northern Ireland). Used only by Branch 3 B2 (`police-uk.js`).
+
 ### 6. ISI — Independent Schools Inspectorate
 **Source:** `reports.isi.net` (index: `isi-institutions.json`)  
 **What we extract:** Inspection type (EQI/FCI/ROU), overall grade, date, academic judgment, personal development judgment, key findings, recommendations, pupil experience, achievement/personal development detail  
