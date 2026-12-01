@@ -3,7 +3,8 @@ import { join, dirname } from 'path';
 import { fileURLToPath } from 'url';
 import { fetchGovDataForPrompt, renderPartA, renderPartAComparison, computeFlags, getAreaData, renderPartBArea, fetchSchoolsInArea, renderPartASchools, getOfstedData, safeFetchJson, NATIONAL_AVG } from './govuk.js';
 import { fetchCrimeSummary, crimeModelBlock } from './police-uk.js';
-import { buildAreaSchoolRows, renderAreaSchools, areaSchoolsModelBlock, assessArea, areaScorecard, realityCheck, liftChildFitOut, RADIUS_MILES } from './area-schools.js';
+import { buildStationRows, stationsModelBlock } from './stations.js';
+import { buildAreaSchoolRows, renderAreaSchools, areaSchoolsModelBlock, assessArea, areaScorecard, summaryWithRealityCheck, liftChildFitOut, alignC1Ratings, branch3Sources, RADIUS_MILES } from './area-schools.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 
@@ -160,7 +161,7 @@ Your task — produce exactly three things:
 
 1. **title**: The school's official name and local authority in parentheses, e.g. "Riverside Primary School (Southwark)". Copy the name and LA verbatim from the pre-fetched block — never from the parent's question.
 
-2. **summary**: One paragraph — what this school looks like overall, who it suits best, and the single most important watchout. If the parent described their child, add a one-line fit verdict at the end.
+2. **summary**: Two short paragraphs separated by a blank line: first what this school looks like overall and who it suits best; then the single most important watchout. No headings. If the parent described their child, add a one-line fit verdict at the end.
 
 3. **scorecard**: 3–6 key dimensions that have actual data. For each: a short dimension label, a rating (strong / good / mixed / weak / unknown), and a one-sentence note backed by a number from the pre-fetched block.
 
@@ -183,7 +184,7 @@ Your task — produce exactly three things:
 
 1. **title**: "[School A] vs [School B]" — use the official names from the pre-fetched data.
 
-2. **summary**: 1–2 sentences. Which school is the stronger choice and why. If the parent described their child, say which school fits that child better. Be direct — no throat-clearing.
+2. **summary**: Two short paragraphs separated by a blank line: first which school is the stronger choice and why (1–2 sentences); then the single most important caveat. No headings. If the parent described their child, say which school fits that child better. Be direct — no throat-clearing.
 
 3. **scorecard**: 3–6 comparison dimensions backed by actual data. For each: a short dimension label, a rating (strong / good / mixed / weak / unknown), and a one-sentence note with a number from the pre-fetched block.
 
@@ -1598,6 +1599,7 @@ export const handler = async (event) => {
   let partBSections = [];   // Branch 3 server-rendered area sections
   let partASections = null;  // Branch 3 server-rendered A2 school list
   let areaAssessment = null; // Branch 3: the computed critical reading of that table (area-schools.js assessArea)
+  let areaSourcesUsed = null; // Branch 3: which government sources actually fed the tables (for the C4 sources list)
 
   if (body.branch === 'prompt_branch_2') {
     try {
@@ -1657,6 +1659,10 @@ export const handler = async (event) => {
         const crimeP = lat != null && lon != null
           ? fetchCrimeSummary(lat, lon, { fetchJson: (u) => safeFetchJson(u), log }).catch((err) => { log('crime_fail', { reason: String(err?.message ?? err).slice(0, 120) }); return null; })
           : null;
+        // Nearest stations (bundled NaPTAN register) and their walking times: one router request, in parallel too
+        const stationsP = lat != null && lon != null
+          ? buildStationRows({ origin: { lat, lon }, log }).catch((err) => { log('stations_fail', { reason: String(err?.message ?? err).slice(0, 120) }); return null; })
+          : null;
         if (lat != null && lon != null) {
           const isOpen = (s) => !s['EstablishmentStatus (name)'] || /open/i.test(s['EstablishmentStatus (name)']);
           let candidates = fetchSchoolsInArea(lat, lon, RADIUS_MILES, 80).filter(isOpen);
@@ -1687,8 +1693,10 @@ export const handler = async (event) => {
         }
         if (crimeP) {
           const crime = await crimeP;
-          partBSections = renderPartBArea(area, { crime, where: (postcode || '').toUpperCase() });
-          instructions += crimeModelBlock(crime);
+          const stations = await stationsP;
+          partBSections = renderPartBArea(area, { crime, stations, where: (postcode || '').toUpperCase() });
+          instructions += crimeModelBlock(crime) + stationsModelBlock(stations);
+          areaSourcesUsed = { crime: crime?.status === 'ok', census: !!area?.census, imd: !!area?.imd, income: !!area?.income, pricePaid: !!area?.pricePaid, stations: !!stations?.rows?.length };
         }
       }
     } catch (err) {
@@ -1709,7 +1717,8 @@ export const handler = async (event) => {
         user_location: { type: 'approximate', country: 'GB', city: 'London', region: 'London', timezone: 'Europe/London' },
         external_web_access: true,
       }],
-      tool_choice: 'auto',
+      // Branch 3 must actually research admissions for its shortlist (it skipped web search entirely when allowed to, and so checked nothing)
+      tool_choice: body.branch === 'prompt_branch_3' ? 'required' : 'auto',
       include: ['web_search_call.action.sources'],
       instructions,
       input: body.question,
@@ -1757,8 +1766,16 @@ export const handler = async (event) => {
   // Branch 3: the headline and scorecard are COMPUTED from the table (the model's were too kind), and "Child fit" is not a table row
   if (areaAssessment) {
     result.scorecard = areaScorecard(areaAssessment);
-    result.summary = `${(result.summary ?? '').trim()} **Reality check:** ${realityCheck(areaAssessment)}`.trim();
-    for (const sec of result.sections ?? []) if (/^A3\./i.test(sec.heading ?? '')) sec.body = liftChildFitOut(sec.body);
+    result.summary = summaryWithRealityCheck(result.summary, areaAssessment);
+    for (const sec of result.sections ?? []) {
+      if (/^A3\./i.test(sec.heading ?? '')) sec.body = liftChildFitOut(sec.body);
+      if (/^C1\./i.test(sec.heading ?? '')) sec.body = alignC1Ratings(sec.body, result.scorecard);   // same ratings as the header
+    }
+    // C4 is written by code from what was actually fetched; the model's own list contained URLs it never retrieved
+    const hasSecondary = (result.sections ?? []).some(sec => /^Secondary Sources$/i.test(sec.heading ?? ''));
+    for (const sec of result.sections ?? []) {
+      if (/^(C4\.\s*)?(Primary )?Sources?$/i.test(sec.heading ?? '')) { sec.heading = 'C4. Sources'; sec.body = branch3Sources(areaSourcesUsed ?? {}, { hasSecondary }); }
+    }
   }
 
   // Branch 3: insert server-rendered A2 after AI's A1 (Direct Answer)

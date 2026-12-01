@@ -591,6 +591,8 @@ Branch 3's B2 Crime & Safety section currently renders a placeholder: "_Crime da
 
 ## TD-024 · Branch 3 — B4 Connectivity: transport link lookup
 
+**PARTIALLY RESOLVED 2026-12-01:** B4 now lists the nearest rail, Underground/DLR/metro and tram stations by walking time (`stations.js`, bundled NaPTAN). Still open: timetables, service frequency, which lines call, journey times to a destination, buses (all need the commute feature or a paid/London-only API). NaPTAN has no separate entry for some Underground stations that share a rail station (e.g. Canada Water).
+
 **Severity:** Medium — commute practicality is a key area-assessment dimension  
 **File:** `functions/research/govuk.js` → `renderPartBArea()` → B4 section
 
@@ -896,3 +898,12 @@ Facts worth keeping:
 - 7 requests per Branch 3 search (last-updated + six months). A very busy area can exceed the API's result cap for a month (it answers with an error): that month is skipped; under three months gives "could not be retrieved".
 - Scotland is not covered by Police UK.
 **Done when:** the section shows crimes per 1,000 residents with a comparison to the local authority and England.
+
+
+## TD-033 · Branch 3: housing and sources limits (2026-12-01)
+**Severity:** Low-Medium
+**Files:** `functions/research/govuk.js` (`summarisePricePaid`), `index.js`
+- **Land Registry pagination:** one page of 100 sales is read per postcode. A busy postcode returns exactly 100, so its figures rest on a subset; the page now says how many postcodes were truncated. Pagination is not implemented. Also not verifiable from CI or the sandbox (TD-028).
+- **Mandatory web research:** Branch 3 requests use `tool_choice: required` so the model must search (admissions). This adds latency and cost to every Branch 3 request, and the search results are still model-chosen. Watch the timeout and cost; the split into two calls (paywall design) would let the cheap call skip it.
+- **No test for model compliance:** acceptance tests prove the request requires a tool; only the on-demand eval (needs an API key) shows whether the model actually checks admissions pages for each shortlisted school.
+**Done when:** postcodes with 100+ sales are paged, and an eval run shows admissions pages retrieved for the shortlisted schools.

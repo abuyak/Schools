@@ -58,6 +58,7 @@ async function loadGovuk({ verbose = false } = {}) {
       findSchoolsNear: jest.fn().mockReturnValue([]),
       getGiasSchool: jest.fn().mockReturnValue(null),
       getGiasMeta: jest.fn().mockReturnValue(null),
+      haversineMiles: jest.fn().mockReturnValue(0),
     }));
     mod = await import('../../govuk.js');
   });

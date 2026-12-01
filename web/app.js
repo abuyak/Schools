@@ -265,7 +265,10 @@
         colCount = cells.length;
         // Detect C1 table by "Evidence level" header
         isEvidenceTable = cells.some(function (c) { return /evidence\s*level/i.test(c); });
-        cells.forEach(function (c, ci) { if (/^(inspection|results|overall)$/i.test(c) && cells.indexOf("School") === 0) bandCols.push(ci); });
+        cells.forEach(function (c, ci) {
+          if (/^(inspection|results|overall)$/i.test(c) && cells.indexOf("School") === 0) bandCols.push(ci);   // the area school table
+          if (/^rating$/i.test(c) && /^dimension$/i.test(cells[0])) bandCols.push(ci);                         // the C1 scorecards
+        });
         var thead = document.createElement("thead");
         var tr = document.createElement("tr");
         cells.forEach(function (cell) {
@@ -547,7 +550,7 @@
 
     resultTitle.textContent = result.title || "Answer";
     resultSummary.replaceChildren();
-    appendTextWithLinks(resultSummary, result.summary || "");
+    renderBodyText(resultSummary, result.summary || "");   // paragraphs, bullets and **bold** (the header is more than one sentence)
     renderScorecard(result.scorecard || []);
     renderSections(result.sections || []);
     resetFeedbackForm();

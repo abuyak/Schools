@@ -20,6 +20,7 @@ import { getEesSchoolPerformance, getEesLookup, KS4_LA_COLUMNS } from './ees-sch
 import { getSchoolEthnicity, findSchoolsNear } from './local-data.js';
 import { renderCrimeSection } from './police-uk.js';
 import { fetchCensusProfile, areaQualifications, renderCensusB1 } from './census-area.js';
+import { renderStationsSection } from './stations.js';
 import { getISIInspection, getIndependentFees } from './independent.js';
 
 const FETCH_TIMEOUT_MS      =  8000;  // standard HTML / JSON fetches
@@ -1446,7 +1447,16 @@ async function fetchPricePaid(lat, lon) {
     )
   ));
 
-  // Step 3 — aggregate
+  return summarisePricePaid(results, postcodes.length);
+}
+
+/**
+ * Turns the per-postcode Land Registry pages into the B3 figures. Exported for tests.
+ *  - "all types" is the MEDIAN OF ALL SALES, not an average of the type medians: if most sales are flats it sits near the flat price.
+ *  - a median of an even number of sales is the average of the two middle sales (it used to take the upper one).
+ *  - each postcode is read one page at a time (100 sales): a postcode that returns exactly 100 may have more, and we say so.
+ */
+export function summarisePricePaid(results, postcodesQueried = results.length) {
   const TYPE_MAP = {
     'detached':        'Detached',
     'semi-detached':   'Semi-detached',
@@ -1454,12 +1464,16 @@ async function fetchPricePaid(lat, lon) {
     'flat-maisonette': 'Flat / Maisonette',
     'flat':            'Flat / Maisonette',
   };
+  const PAGE = 100;
 
   const byType   = {};
   const allPrices = [];
+  let truncatedPostcodes = 0;
 
   for (const d of results) {
-    for (const t of d?.result?.items ?? []) {
+    const items = d?.result?.items ?? [];
+    if (items.length >= PAGE) truncatedPostcodes++;
+    for (const t of items) {
       const price = t.pricePaid;
       if (!price) continue;
       allPrices.push(price);
@@ -1473,22 +1487,25 @@ async function fetchPricePaid(lat, lon) {
 
   const median = (arr) => {
     const s = [...arr].sort((a, b) => a - b);
-    return s[Math.floor(s.length / 2)];
+    const m = Math.floor(s.length / 2);
+    return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2;
   };
   const fmt = (n) => `£${Math.round(n).toLocaleString('en-GB')}`;
 
-  const byTypeMedians = {};
+  const byTypeMedians = {}, byTypeCounts = {};
   for (const [type, prices] of Object.entries(byType)) {
-    if (prices.length >= 3) byTypeMedians[type] = fmt(median(prices));
+    if (prices.length >= 3) { byTypeMedians[type] = fmt(median(prices)); byTypeCounts[type] = prices.length; }
   }
 
   return {
     radiusM:           800,
     yearsBack:         5,
     totalTransactions: allPrices.length,
-    postcodesQueried:  postcodes.length,
+    postcodesQueried,
     medianAllTypes:    fmt(median(allPrices)),
     byType:            Object.keys(byTypeMedians).length ? byTypeMedians : null,
+    byTypeCounts,
+    truncatedPostcodes,
     source:            'HM Land Registry Price Paid Data',
   };
 }
@@ -3760,7 +3777,7 @@ function fmtAreaDataSlim(area) {
 // area data tables: B1 Area Profile, B2 Crime & Safety, B3 Housing, B4 Connectivity.
 // These are appended after the AI-written Part A sections.
 
-export function renderPartBArea(area, { crime = null, where } = {}) {
+export function renderPartBArea(area, { crime = null, where, stations } = {}) {
   if (!area) return [];
   const sections = [];
   const na = '_Not available_';
@@ -3865,17 +3882,23 @@ export function renderPartBArea(area, { crime = null, where } = {}) {
   const b3Rows = [];
   if (area.pricePaid) {
     const pp = area.pricePaid;
-    b3Rows.push('| Property type | Median buy price |');
-    b3Rows.push('|---|---:|');
-    b3Rows.push(`| Overall (all types) | ${pp.medianAllTypes ?? na} |`);
+    const total = pp.totalTransactions ?? 0;
+    const counts = pp.byTypeCounts ?? {};
+    const share = (n) => (total && n != null ? `${Math.round((n / total) * 100)}%` : '—');
+    b3Rows.push('| Property type | Median price | Sales | Share of sales |');
+    b3Rows.push('|---|---:|---:|---:|');
+    b3Rows.push(`| All sales | ${pp.medianAllTypes ?? na} | ${total || '—'} | 100% |`);
     if (pp.byType) {
       for (const [type, price] of Object.entries(pp.byType)) {
-        b3Rows.push(`| ${type} | ${price} |`);
+        const n = counts[type];
+        b3Rows.push(`| ${type} | ${price}${n != null && n < 10 ? ' (few sales)' : ''} | ${n ?? '—'} | ${share(n)} |`);
       }
     }
-    if (pp.totalTransactions) {
+    if (total) {
+      const [domType, domN] = Object.entries(counts).sort((a, b) => b[1] - a[1])[0] ?? [];
       b3Rows.push('');
-      b3Rows.push(`_${pp.totalTransactions} sales within 800m, last 5 years. Source: Land Registry Price Paid._`);
+      b3Rows.push(`_Median price of the ${total} sales recorded within ${pp.radiusM ?? 800} m in the last ${pp.yearsBack ?? 5} years. "All sales" is the middle price across every sale, not an average of the types below it${domN && domN / total >= 0.6 ? `: ${domType.toLowerCase()} are ${share(domN)} of sales here, so it sits close to their price` : ''}. A type with fewer than 10 sales is only a rough guide. Source: HM Land Registry Price Paid Data._`);
+      if (pp.truncatedPostcodes) b3Rows.push(`\n_${pp.truncatedPostcodes} postcode${pp.truncatedPostcodes === 1 ? '' : 's'} had 100 or more sales and only the first 100 of each were read, so these figures may be incomplete._`);
     }
   } else {
     b3Rows.push('_Not retrieved_');
@@ -3886,7 +3909,10 @@ export function renderPartBArea(area, { crime = null, where } = {}) {
   // Not yet pre-fetched — the AI can fill this in via web search.
   sections.push({
     heading: 'B4. Connectivity',
-    body: '_Transport links are not shown for this area yet (nearest stations and journey times are planned). Check the nearest station and bus routes yourself before relying on a commute._',
+    // stations: undefined = not attempted (placeholder), null = the lookup failed, object = rendered (stations.js)
+    body: stations === undefined
+      ? '_Transport links are not shown for this area yet (nearest stations and journey times are planned). Check the nearest station and bus routes yourself before relying on a commute._'
+      : renderStationsSection(stations, where ?? (area.postcode ?? 'the postcode')),
     flag: 'none',
   });
 

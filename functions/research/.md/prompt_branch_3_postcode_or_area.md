@@ -27,7 +27,7 @@ The end of these instructions contains a **pre-fetched school table**: every ope
 **Rules:**
 - Do NOT run a web search to build a school list, and do NOT re-score, re-rank or contradict the bands. Copy bands and numbers exactly as given; never invent a figure that is not in the table.
 - Walking distance beats straight-line distance. A school marked LONG DETOUR is much further on foot than it looks (a river, railway or tunnel in the way): say so, and do not recommend it as "close".
-- Use web search ONLY for what the table cannot tell you: how hard it is to get in (oversubscription, catchment, faith or selective criteria, sibling priority), and anything notable in a school's latest inspection report.
+- **You MUST run web searches before writing A3** (the tool is required for this section): for EACH school you shortlist (at most 5), search for its admissions rules: oversubscription criteria, catchment or distance, faith or selective criteria, sibling priority, and for secondary schools the last-offered distance if published. Use the official school or council admissions page. Only then fill the **Access** column; if a search found nothing for a school, write "Admissions not found". Also use search for anything notable in a school's latest inspection report.
 - If the table has no secondary or all-through school, say so plainly. Secondary schools often draw from further than a mile: you may name the nearest secondary options you find by search, clearly marked as outside the one-mile table.
 - Independent, special and nursery schools are listed but not scored. Independents' GCSE figures are not comparable with state schools (they sit IGCSEs, which the DfE figures do not count); never rank them on those figures.
 - All-through schools (for example ages 4–18) cover both phases: consider them for primary AND secondary families.
@@ -170,11 +170,7 @@ If the parent described their child, add a one-sentence fit verdict at the end.
 
 **Output heading:** `## C4. Sources`
 
-Short source list. Group as:
-- Primary Sources (school websites, Ofsted PDFs, GIAS, DfE performance pages)
-- Secondary Sources (all other URLs)
-
-Every source must have a real URL. Only include sources you actually used.
+Write only the single line `Sources are listed by the server.` The server replaces this section with the government data it fetched, and lists every web page you retrieved under Secondary Sources. **Never write a URL you did not retrieve in a search**: do not guess school website addresses from memory.
 
 ---
 
@@ -200,7 +196,7 @@ Return valid JSON only. No markdown fences. Schema:
 ```json
 {
   "title": "Schools near [postcode/area]",
-  "summary": "1-sentence area verdict",
+  "summary": "2 short paragraphs separated by a blank line (use the characters backslash-n backslash-n): first the verdict in 1-2 sentences, then the single biggest caveat. No headings. Do NOT write a reality check: the server adds one",
   "scorecard": [
     { "dimension": "...", "rating": "strong|good|mixed|weak", "note": "one sentence" }
   ],

@@ -57,7 +57,7 @@ describe.each(MATRIX)('$name', (m) => {
     expect(r.body.title).toBe('Scripted title');
     if (m.name === 'b3-se16-area') {
       // Branch 3: the scorecard is COMPUTED from the school table and a Reality check follows the model's headline
-      expect(r.body.summary).toMatch(/^Scripted summary\. \*\*Reality check:\*\* /);
+      expect(r.body.summary).toMatch(/^Scripted summary\.\n\n\*\*Reality check\*\*\n- /);
       expect(r.body.scorecard.map(x => x.dimension)).toEqual(['State primary depth', 'State secondary depth', 'Access realism (secondary)', 'Evidence quality', 'Private options']);
     } else {
       expect(r.body.summary).toBe('Scripted summary.');
@@ -328,9 +328,10 @@ describe('Branch 3: a critical headline and a computed scorecard (the model\'s o
 
   test('the optimistic headline is kept but a plain-English Reality check follows it, in the summary', async () => {
     const r = await runScenario('b3-se16-area', { model: { analysis: { title: 'T', summary: 'SE16 is a good hunting ground for schools.', scorecard: [], sections: [{ heading: 'A1. Direct Answer', body: 'x', flag: 'none' }] } } });
-    expect(r.body.summary).toMatch(/^SE16 is a good hunting ground for schools\. \*\*Reality check:\*\* \d+ of \d+ state primaries/);
-    expect(r.body.summary).toMatch(/For secondary the picture is thinner/);
-    expect(r.body.summary).toMatch(/results are attainment, not progress/);
+    // paragraphs and bullets, not one run-on paragraph: the verdict, a blank line, then a bulleted Reality check
+    const [lead, ...rest] = r.body.summary.split('\n\n');
+    expect(lead).toBe('SE16 is a good hunting ground for schools.');
+    expect(rest.join('\n\n')).toMatch(/^\*\*Reality check\*\*\n- \d+ of \d+ state primaries[^\n]*\n- For secondary the picture is thinner[^\n]*\n- Only \d+ of \d+ state schools have a graded Ofsted inspection[^\n]*results are attainment, not progress/);
   }, SLOW);
 
   test('Child fit leaves the A3 table and becomes its own line', async () => {
@@ -407,4 +408,93 @@ describe('B1 Area Profile: census facts from Nomis (real recorded responses) and
     const { modelPayloads } = await run('b1-caterham-independent');
     expect(modelPayloads.map(p => p.instructions ?? '').join('\n')).toMatch(/Qualifications \(Census 2021, neighbourhood \(LSOA\), via Nomis\): level 4\+ [\d.]+%/);
   });
+});
+
+describe('Branch 3: B4 Connectivity from the bundled station register (real recorded walking routes)', () => {
+  const b4 = async () => (await run('b3-se16-area')).body.sections.find(x => /^B4\./.test(x.heading));
+  const stationRows = (body) => body.split('\n').filter(l => /^\| \*\*/.test(l)).map(l => { const c = l.split('|').slice(1, -1).map(x => x.trim()); return { name: c[0].replace(/\*\*/g, ''), type: c[1], walk: c[2] }; });
+
+  test('a real table of stations: Canada Water is the nearest by foot, sorted by walking time, never more than eight', async () => {
+    const rows = stationRows((await b4()).body);
+    expect(rows.length).toBeGreaterThanOrEqual(4);
+    expect(rows.length).toBeLessThanOrEqual(8);
+    expect(rows[0].name).toMatch(/Canada Water/);
+    const mins = rows.map(r => parseInt(r.walk.match(/(\d+) min/)[1], 10));
+    expect(mins).toEqual([...mins].sort((a, b) => a - b));
+    expect(rows.some(r => r.type === 'Rail station')).toBe(true);
+    expect(rows.some(r => /Underground, DLR or metro/.test(r.type))).toBe(true);
+  });
+
+  test('says what it does not know: no timetables, frequency, lines or journey times', async () => {
+    expect((await b4()).body).toMatch(/\*\*Stations only\.\*\* We do not have timetables, how often trains run, which lines call, or journey times/);
+  });
+
+  test('the model is told the nearest stations and that it has no service information', async () => {
+    const { modelPayloads } = await run('b3-se16-area');
+    expect(modelPayloads[0].instructions).toMatch(/## Stations \(already shown to the user as section B4\)\n- Canada Water/);
+    expect(modelPayloads[0].instructions).toMatch(/NO timetables, service frequency, line information or journey times/);
+  });
+
+  test('the walking lookup for stations is its own logged request', async () => {
+    const { logs } = await run('b3-se16-area');
+    expect(logs.find(l => l.event === 'stations_walking')).toMatchObject({ available: true });
+  });
+
+  test('Branch 1 and 2 reports never touch the station register or the router for stations', async () => {
+    const r = await run('b1-redriff-primary');
+    expect(r.logs.some(l => l.event === 'stations_walking')).toBe(false);
+  });
+});
+
+describe('Branch 3: the header summary and C1 (how the answer is laid out)', () => {
+  test('the header is the verdict, a blank line, then a bulleted Reality check', async () => {
+    const { body } = await run('b3-se16-area');
+    const parts = body.summary.split('\n\n');
+    expect(parts.length).toBeGreaterThanOrEqual(2);
+    const rc = parts[parts.length - 1].split('\n');
+    expect(rc[0]).toBe('**Reality check**');
+    expect(rc.slice(1).every(l => l.startsWith('- '))).toBe(true);
+    expect(rc).toHaveLength(4);
+  });
+
+  test('C1 ratings match the computed scorecard, whatever the model wrote', async () => {
+    const C1 = '| Dimension | Rating | Note |\n|---|---:|---|\n| State primary depth | Weak | the model was wrong |\n| State secondary depth | Strong | the model was too kind |\n| Fallback strength | Good | model only |';
+    const r = await runScenario('b3-se16-area', { model: { analysis: { title: 'T', summary: 's', scorecard: [], sections: [{ heading: 'C1. Area Assessment', body: C1, flag: 'none' }] } } });
+    const body = r.body.sections.find(x => /^C1\./.test(x.heading)).body;
+    const sc = Object.fromEntries(r.body.scorecard.map(x => [x.dimension, x.rating]));
+    const cap = (s) => s[0].toUpperCase() + s.slice(1);
+    expect(body).toContain(`| State primary depth | ${cap(sc['State primary depth'])} | the model was wrong |`);
+    expect(body).toContain(`| State secondary depth | ${cap(sc['State secondary depth'])} | the model was too kind |`);
+    expect(body).toContain('| Fallback strength | Good | model only |');
+  }, SLOW);
+});
+
+describe('Branch 3: C4 sources are written by the server, and web research is required', () => {
+  const c4 = async (opts) => (opts ? await runScenario('b3-se16-area', opts) : await run('b3-se16-area')).body.sections.find(x => /^C4\./.test(x.heading));
+
+  test('the model is REQUIRED to use web search (it skipped it when allowed, and then cited nothing)', async () => {
+    const { modelPayloads } = await run('b3-se16-area');
+    expect(modelPayloads[0].tool_choice).toBe('required');
+  });
+
+  test('Branch 1 keeps tool_choice auto: only Branch 3 pays for mandatory research', async () => {
+    const { modelPayloads } = await run('b1-redriff-primary');
+    expect(modelPayloads.every(p => p.tool_choice !== 'required')).toBe(true);
+  });
+
+  test('the sources list names the government sources that fed the tables, with links, including NaPTAN and the router', async () => {
+    const body = (await c4()).body;
+    for (const n of ['Get Information About Schools', 'Police UK', 'Census 2021 via Nomis', 'NaPTAN', 'OpenStreetMap routing']) expect(body).toContain(n);
+  });
+
+  test('when the model retrieved no web pages, C4 says admissions were NOT checked', async () => {
+    expect((await c4()).body).toMatch(/none\. The AI retrieved no web pages for this answer, so admissions rules were NOT checked/);
+  });
+
+  test('a made-up C4 from the model is replaced', async () => {
+    const r = await runScenario('b3-se16-area', { model: { analysis: { title: 'T', summary: 's', scorecard: [], sections: [{ heading: 'C4. Sources', body: 'https://www.madeup-primary.org.uk/admissions', flag: 'none' }] } } });
+    const body = r.body.sections.find(x => /^C4\./.test(x.heading)).body;
+    expect(body).not.toContain('madeup-primary');
+    expect(body).toContain('Get Information About Schools');
+  }, SLOW);
 });
