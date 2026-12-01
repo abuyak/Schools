@@ -15,13 +15,13 @@ import { dirname, join } from 'path';
 import {
   loadEesMap, buildNamespace, deriveLNamespace, phaseFlags, datasetsFor,
   getEesSchoolPerformance, eesQueryUrl,
-} from '../ees-school.js';
-import { getGiasSchool } from '../local-data.js';
-import { KS4_LA_COLUMNS, getEesLookup, resetEesLookupCache } from '../ees-school.js';
-import { getLAPerformanceKS4 } from '../govuk.js';
+} from '../../ees-school.js';
+import { getGiasSchool } from '../../local-data.js';
+import { KS4_LA_COLUMNS, getEesLookup, resetEesLookupCache } from '../../ees-school.js';
+import { getLAPerformanceKS4 } from '../../govuk.js';
 
 const __dir = dirname(fileURLToPath(import.meta.url));
-const readJson = (p) => JSON.parse(readFileSync(join(__dir, p), 'utf8'));
+const readJson = (p) => JSON.parse(readFileSync(join(__dir, '..', p), 'utf8'));
 const legacy = (urn) => readJson(`fixtures/${urn}.json`);
 const recorded = (key, urn) => readJson(`fixtures/ees/${key}-${urn}.json`);
 
@@ -200,7 +200,7 @@ describe('getEesSchoolPerformance', () => {
 
 describe('recorded fixtures exist', () => {
   test.each([['KS4', '125427'], ['KS5', '125427'], ['KS2', '137648']])('%s-%s', (key, urn) => {
-    expect(existsSync(join(__dir, `fixtures/ees/${key}-${urn}.json`))).toBe(true);
+    expect(existsSync(join(__dir, '..', `fixtures/ees/${key}-${urn}.json`))).toBe(true);
   });
 });
 

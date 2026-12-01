@@ -7,7 +7,7 @@
 import { jest } from '@jest/globals';
 
 // Mock govuk.js so it never makes real fetch calls during unit tests
-await jest.unstable_mockModule('../govuk.js', () => ({
+await jest.unstable_mockModule('../../govuk.js', () => ({
   fetchGovDataForPrompt: jest.fn().mockResolvedValue({ block: '', quickTakeBlock: '', flags: {}, schools: [] }),
   renderPartA: jest.fn().mockReturnValue([]),
   renderPartAComparison: jest.fn().mockReturnValue([]),
@@ -22,7 +22,7 @@ await jest.unstable_mockModule('../govuk.js', () => ({
 const mockFetch = jest.fn();
 global.fetch = mockFetch;
 
-const { handler, normaliseC1Table } = await import('../index.js');
+const { handler, normaliseC1Table } = await import('../../index.js');
 
 // Reset mock and env before every test to prevent bleed-through
 beforeEach(() => {

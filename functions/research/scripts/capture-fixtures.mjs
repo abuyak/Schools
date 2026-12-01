@@ -1,15 +1,20 @@
 /**
  * capture-fixtures.mjs
  *
- * Fetches real data from government APIs for each reference school and saves:
- *   __tests__/fixtures/{urn}.json     — raw school data object (passed to buildSlimBlock)
- *   __tests__/snapshots/{urn}.slim.md — rendered slim block output (golden reference)
+ * Fetches real data from government sources for each reference school and saves:
+ *   __tests__/fixtures-captured/{urn}.json     — raw school data object (passed to buildSlimBlock)
+ *   __tests__/snapshots-captured/{urn}.slim.md — rendered slim block output
  *
- * Run manually whenever the reference schools need refreshing:
- *   node functions/research/__tests__/capture-fixtures.mjs
+ * Run manually:   npm run capture-fixtures
  *
- * This script hits real APIs — do NOT run in CI. It runs in parallel but
- * will take 30–90 seconds per school depending on PDF download speed.
+ * It writes to *-captured/ and NEVER to __tests__/fixtures/ or __tests__/snapshots/. Those two folders
+ * are the frozen 2026-10-09 captures from the retired compare-school-performance CSV; the parity tests
+ * (component/ees-school.test.js) use them as ground truth for the EES migration. Review a diff between
+ * the -captured folders and the frozen ones before deciding to promote anything.
+ *
+ * This script hits real services — never run it in CI. It was moved out of __tests__/ because Jest treats
+ * .mjs files under __tests__/ as tests and ran it (and rewrote fixtures) on every plain `npm test`.
+ * Takes 30-90 seconds per school depending on PDF download speed.
  */
 
 import { writeFileSync, mkdirSync } from 'fs';
@@ -35,8 +40,8 @@ import { getSchoolEthnicity } from '../local-data.js';
 import { getISIInspection, getIndependentFees } from '../independent.js';
 
 const __dir = dirname(fileURLToPath(import.meta.url));
-const FIXTURES_DIR  = join(__dir, 'fixtures');
-const SNAPSHOTS_DIR = join(__dir, 'snapshots');
+const FIXTURES_DIR  = join(__dir, '..', '__tests__', 'fixtures-captured');
+const SNAPSHOTS_DIR = join(__dir, '..', '__tests__', 'snapshots-captured');
 mkdirSync(FIXTURES_DIR,  { recursive: true });
 mkdirSync(SNAPSHOTS_DIR, { recursive: true });
 

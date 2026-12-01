@@ -52,7 +52,7 @@ jobs:
         working-directory: functions/research
 
       - name: Run Jest unit tests
-        run: npm test -- --testPathPatterns='handler|govuk-logging|govuk-fixtures|name-resolution|response-pipeline|govuk-coverage|ees-school|branch2-comparison'
+        run: npm test   # offline: unit + component + acceptance (jest ignores contract/ and live/)
         working-directory: functions/research
 
   contract:

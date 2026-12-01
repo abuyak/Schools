@@ -24,7 +24,7 @@ import {
   enforceObservations,
   tagPartLabels,
   normaliseComparisonTable,
-} from '../index.js';
+} from '../../index.js';
 
 // ---------------------------------------------------------------------------
 // cleanBody

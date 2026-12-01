@@ -19,11 +19,11 @@
 import { readFileSync, writeFileSync, existsSync } from 'fs';
 import { fileURLToPath } from 'url';
 import { dirname, join } from 'path';
-import { buildSlimBlock, renderPartA, renderPartAComparison, computeFlags, renderPartBArea } from '../govuk.js';
+import { buildSlimBlock, renderPartA, renderPartAComparison, computeFlags, renderPartBArea } from '../../govuk.js';
 
 const __dir       = dirname(fileURLToPath(import.meta.url));
-const FIXTURES    = join(__dir, 'fixtures');
-const SNAPSHOTS   = join(__dir, 'snapshots');
+const FIXTURES    = join(__dir, '..', 'fixtures');
+const SNAPSHOTS   = join(__dir, '..', 'snapshots');
 
 // ── Registry — must match capture-fixtures.mjs ─────────────────────────────
 const SCHOOLS = [
@@ -629,7 +629,7 @@ const PART_C_HEADINGS = [
 ];
 
 describe('branch 2 prompt — section contract', () => {
-  const promptPath = join(__dir, '..', '.md', 'prompt_branch_2_compare_schools_v2.md');
+  const promptPath = join(__dir, '..', '..', '.md', 'prompt_branch_2_compare_schools_v2.md');
   let promptText;
 
   beforeAll(() => {

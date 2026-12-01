@@ -12,11 +12,11 @@
 import { readFileSync } from 'fs';
 import { fileURLToPath } from 'url';
 import { dirname, join } from 'path';
-import { renderPartAComparison } from '../govuk.js';
-import { normaliseComparisonTable, tagPartLabels } from '../index.js';
+import { renderPartAComparison } from '../../govuk.js';
+import { normaliseComparisonTable, tagPartLabels } from '../../index.js';
 
 const __dir = dirname(fileURLToPath(import.meta.url));
-const fx = (urn) => JSON.parse(readFileSync(join(__dir, 'fixtures', `${urn}.json`), 'utf8'));
+const fx = (urn) => JSON.parse(readFileSync(join(__dir, '..', 'fixtures', `${urn}.json`), 'utf8'));
 const a3 = (sections) => sections.filter(s => /^A3\./.test(s.heading));
 const labelled = (sections) => a3(sections).filter(s => s._phaseLabel);
 
@@ -49,8 +49,8 @@ describe('phase dividers inside A3', () => {
   });
 
   test('frontend renders the label and styles it (guards against accidental removal)', () => {
-    const app = readFileSync(join(__dir, '..', '..', '..', 'web', 'app.js'), 'utf8');
-    const css = readFileSync(join(__dir, '..', '..', '..', 'web', 'styles.css'), 'utf8');
+    const app = readFileSync(join(__dir, '..', '..', '..', '..', 'web', 'app.js'), 'utf8');
+    const css = readFileSync(join(__dir, '..', '..', '..', '..', 'web', 'styles.css'), 'utf8');
     expect(app).toContain('_phaseLabel');
     expect(app).toContain('phase-divider');
     expect(css).toContain('.phase-divider');

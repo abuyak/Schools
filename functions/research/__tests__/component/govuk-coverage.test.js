@@ -10,7 +10,7 @@ import { fileURLToPath } from 'url';
 import { dirname, join } from 'path';
 
 const __dir = dirname(fileURLToPath(import.meta.url));
-const FIXTURES_DIR = join(__dir, 'fixtures');
+const FIXTURES_DIR = join(__dir, '..', 'fixtures');
 
 // ── Reference schools ────────────────────────────────────────────────────────
 
@@ -256,7 +256,7 @@ describe('DfE variable coverage', () => {
       };
 
       // Render slim block
-      const { buildSlimBlock } = await import('../govuk.js');
+      const { buildSlimBlock } = await import('../../govuk.js');
       const slim = buildSlimBlock(schoolObj);
 
       // Check each expected content string is present
