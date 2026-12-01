@@ -41,7 +41,7 @@ export function loadCassette(name) {
  * @param {object} opts
  * @param {'replay'|'record'} opts.mode
  * @param {string} opts.name          cassette name
- * @param {(payload:object, url:string)=>Response|Promise<Response>} opts.model  answers calls to /responses
+ * @param {(payload:object, url:string, init:object)=>Response|Promise<Response>} opts.model  answers calls to /responses
  * @param {object[]} [opts.stubs]
  * @param {(entry)=>object|null} [opts.override]  replay only: replace a recorded response (failure-mode tests)
  */
@@ -58,7 +58,7 @@ export function installHttp({ mode, name, model, stubs = DEFAULT_STUBS, override
     if (isModel(url)) {
       const payload = init.body ? JSON.parse(init.body) : {};
       modelCalls.push({ url, payload });
-      return model(payload, url);
+      return model(payload, url, init);
     }
 
     const host = new URL(url).host;

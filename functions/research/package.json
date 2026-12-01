@@ -13,7 +13,8 @@
     "test:live": "node --experimental-vm-modules node_modules/jest/bin/jest.js --testPathIgnorePatterns=/node_modules/ --testPathPatterns=__tests__/live/live",
     "test:smoke": "node --experimental-vm-modules node_modules/jest/bin/jest.js --testPathIgnorePatterns=/node_modules/ --testPathPatterns=__tests__/live/smoke --testTimeout=120000",
     "capture-fixtures": "node scripts/capture-fixtures.mjs",
-    "record-cassettes": "node scripts/record-cassettes.mjs"
+    "record-cassettes": "node scripts/record-cassettes.mjs",
+    "eval": "node scripts/eval.mjs"
   },
   "jest": {
     "testEnvironment": "node",

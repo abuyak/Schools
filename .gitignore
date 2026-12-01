@@ -49,3 +49,6 @@ functions/research/.tmp/
 
 # Node dependencies
 node_modules/
+
+# On-demand eval output
+eval-results/
