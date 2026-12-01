@@ -498,3 +498,57 @@ describe('Branch 3: C4 sources are written by the server, and web research is re
     expect(body).toContain('Get Information About Schools');
   }, SLOW);
 });
+
+describe('Branch 3: B2 compares the crime count with nearby areas (real recorded Police UK and postcodes.io responses)', () => {
+  const b2 = async () => (await run('b3-se16-area')).body.sections.find(x => /^B2\./.test(x.heading)).body;
+  const rows = (t) => t.split('\n').filter(l => l.startsWith('| ') && !/^\| (Area|Category)/.test(l) && !l.startsWith('|---'));
+
+  test('a short comparison table follows the trend line: busiest two, here, quietest two, with the % difference', async () => {
+    const t = await b2();
+    expect(t).toMatch(/\*\*Compared with nearby areas\.\*\* \d of \d nearby areas recorded more crime than here and \d fewer, over the same months\./);
+    const i = t.indexOf('| Area | Crimes | Compared with here |');
+    expect(i).toBeGreaterThan(t.indexOf('month by month'));
+    const cmp = t.slice(i).split('\n').filter(l => l.startsWith('| ') && !l.startsWith('| Area'));
+    expect(cmp.length).toBeGreaterThanOrEqual(3);
+    expect(cmp.length).toBeLessThanOrEqual(5);
+    const here = cmp.find(l => l.includes('**Here (SE16 5LQ)**'));
+    expect(here).toContain('| **3,643** | — |');
+    const counts = cmp.map(l => Number(l.split('|')[2].replace(/[^\d]/g, '')));
+    expect(counts).toEqual([...counts].sort((a, b) => b - a));                       // sorted busiest first
+    expect(cmp.filter(l => !l.includes('Here')).every(l => /\| [+-]\d+% \|$/.test(l))).toBe(true);
+  });
+
+  test('neighbours are named by real wards and districts, with the direction', async () => {
+    expect(await b2()).toMatch(/\| [A-Z][^|]+, (Southwark|Tower Hamlets|Greenwich|Lewisham)[^|]* \((north|north-east|east|south-east|south|south-west|west|north-west)\) \|/);
+  });
+
+  test('says it is position, not safety, and that busy centres always look busier', async () => {
+    expect(await b2()).toMatch(/Busy town and city centres always look busier.*not which area is safer/);
+  });
+
+  test('the comparison took one logged lookup of eight ring points', async () => {
+    const { logs } = await run('b3-se16-area');
+    expect(logs.find(l => l.event === 'crime_nearby')).toMatchObject({ points: 8 });
+  });
+
+  test('the model is given the relative position and told it may never say "safe"', async () => {
+    const { modelPayloads } = await run('b3-se16-area');
+    expect(modelPayloads[0].instructions).toMatch(/Nearby areas, measured the same way \(shown as part of B2\): \d of \d recorded more crime than here; busiest .+, quietest .+\. You may say where this area sits relative to its neighbours, never that it is safe\./);
+  });
+
+  test('Branch 3 still says plainly the numbers are counts, not rates, and that there is no per-head rate', async () => {
+    expect(await b2()).toMatch(/\*\*counts, not rates\*\*.*we have no per-head rate\./);
+  });
+});
+
+describe('Branch 3: every distance says where it is measured from', () => {
+  test('A2 opens with the starting point, in italics, before anything else', async () => {
+    const a2 = (await run('b3-se16-area')).body.sections.find(x => /^A2\./.test(x.heading)).body;
+    expect(a2.split('\n')[0]).toBe('_Everything on this page is measured from the centre of SE16 5LQ, the postcode you gave._');
+  });
+  test('B2 and B4 name the same postcode', async () => {
+    const { body } = await run('b3-se16-area');
+    expect(body.sections.find(x => /^B2\./.test(x.heading)).body).toContain('within about a mile of SE16 5LQ');
+    expect(body.sections.find(x => /^B4\./.test(x.heading)).body).toContain('stations to SE16 5LQ');
+  });
+});

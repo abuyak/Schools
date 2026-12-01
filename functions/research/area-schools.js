@@ -325,11 +325,10 @@ const cap = (b) => (b ? b[0].toUpperCase() + b.slice(1) : '');
 const BAND_FOR_WORD = { strong: 'Strong', good: 'Good', mixed: 'Mixed', weak: 'Weak' };
 
 export const CRITERIA_TEXT = [
-  '**How the bands work** (the same rules for every school):',
-  '- **Inspection** — the latest Ofsted inspection: Outstanding = Strong, Good = Good, Requires improvement = Mixed, Inadequate = Weak. Where a page shows area grades but no single grade we average them (old framework: the four main areas; newer report cards: Exceptional = Strong, Strong standard or Expected standard = Good, Needs attention = Mixed, Urgent improvement = Weak). A grade more than six years old is shown but not banded.',
-  '- **Results** — primary: % of pupils meeting the expected standard in reading, writing and maths against the national figure (Strong = 10+ points above, Good = at or above, Mixed = up to 10 below, Weak = more than 10 below). Secondary: Attainment 8 against the national average (Strong = 5+ above, Good = at or above, Mixed = up to 5 below, Weak = more than 5 below). Progress 8 is not published for recent year groups. All-through schools are banded on both.',
-  '- **Overall** — the average of the bands we could score (at least one is needed).',
-  '- Independent, special and nursery schools are listed but not scored: independents are inspected by ISI, and their GCSE figures are not comparable with state schools.',
+  '**How the bands work** (Strong, Good, Mixed or Weak; the same rules for every state school):',
+  '- **Inspection**: the latest Ofsted grade (Outstanding = Strong, Good = Good, Requires improvement = Mixed, Inadequate = Weak). Grades over six years old are shown but not banded.',
+  '- **Results**: compared with England (primary: reading, writing and maths; secondary: Attainment 8). Strong = well above, Good = at or above, Mixed = a little below, Weak = well below. This is attainment, not progress (Progress 8 is not published), so it partly reflects who the school admits.',
+  '- **Overall**: the average of the two. Independent, special and nursery schools are listed, not scored.',
 ];
 
 function resultsCell(r) {
@@ -354,10 +353,11 @@ function schoolCell(r) {
 }
 
 /** The A2 section: intro, one sorted table, criteria and distance notes. */
-export function renderAreaSchools(rows, { where, walkingAvailable, widened = false }) {
+export function renderAreaSchools(rows, { where, walkingAvailable, widened = false, origin = '' }) {
   if (!rows.length) return null;
   const lines = [];
   const scored = rows.filter(r => GROUPS[r.group].scored).length;
+  if (origin) lines.push(`_${origin}_\n`);
   lines.push(`${rows.length} schools within ${widened ? '2 miles' : 'a mile'} of ${where} as the crow flies (${scored} state schools banded; the rest are listed, not scored). Sorted by phase, then by walking distance, which is the number that matters.\n`);
   lines.push('| School | Phase · ages | Walk | Inspection | Results | Overall |');
   lines.push('|---|---|---:|---|---|---|');

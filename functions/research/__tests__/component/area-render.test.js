@@ -46,7 +46,8 @@ describe('the table', () => {
   });
   test('the criteria are printed under the table, the same every time', () => {
     for (const l of CRITERIA_TEXT) expect(body).toContain(l);
-    expect(body).toMatch(/Strong = 10\+ points above/);
+    expect(body).toMatch(/Strong = well above, Good = at or above, Mixed = a little below, Weak = well below/);
+    expect(CRITERIA_TEXT.join('\n').length).toBeLessThan(800);           // it was a wall of text: keep it short
     expect(body).toMatch(/Progress 8 is not published/);
   });
   test('the intro is honest about the crow-flies radius and what is scored', () => {

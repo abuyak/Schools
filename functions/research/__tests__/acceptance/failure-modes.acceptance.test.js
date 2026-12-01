@@ -213,3 +213,15 @@ describe('Branch 3: stations lookup degrades honestly', () => {
     expect(r.body.status).toBe('completed');
   }, SLOW);
 });
+
+describe('Branch 3: the nearby-areas crime lookup is only an extra', () => {
+  test('postcodes.io reverse lookups down → B2 keeps its category table and trend, just without the comparison', async () => {
+    const r = await runScenario('b3-se16-area', { override: (e) => (/api\.postcodes\.io\/postcodes\?lon=[^&]+&lat=[^&]+&limit=1&radius=1000/.test(e.url) ? { ...e, status: 503, blob: undefined } : null) });
+    expect(r.body.status).toBe('completed');
+    const b2 = r.body.sections.find(x => /^B2\./.test(x.heading)).body;
+    expect(b2).toContain('| **All recorded crime** | **3,643** | 100% |');
+    expect(b2).toMatch(/month by month/);
+    expect(b2).not.toContain('Compared with nearby areas');
+    expect(r.modelPayloads[0].instructions).not.toMatch(/Nearby areas, measured the same way/);
+  }, SLOW);
+});

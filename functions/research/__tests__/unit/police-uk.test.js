@@ -2,7 +2,9 @@
  * Branch 3 B2 Crime & Safety from Police UK: month arithmetic, aggregation, honest failure, and what the page says.
  * No network: the API is replaced by a function.
  */
-import { fetchCrimeSummary, renderCrimeSection, crimeModelBlock, monthsBefore, monthLabel, CATEGORY_LABELS } from '../../police-uk.js';
+import { fetchCrimeSummary, renderCrimeSection, crimeModelBlock, monthsBefore, monthLabel, CATEGORY_LABELS, neighbourPoints, fetchNearbyCrime, nearbyLines, NEIGHBOUR_MILES } from '../../police-uk.js';
+import { haversineMiles } from '../../local-data.js';
+import { originNote } from '../../area-origin.js';
 
 const crimes = (spec) => Object.entries(spec).flatMap(([category, n]) => Array.from({ length: n }, () => ({ category, month: '2026-09' })));
 /** A fake API: last-updated 2026-09, and a crime list per month (or null to fail that month). */
@@ -31,9 +33,10 @@ describe('fetchCrimeSummary', () => {
     const urls = [];
     const fetchJson = async (u) => { urls.push(u); return api(SIX)(u); };
     const c = await fetchCrimeSummary(51.5, -0.04, { fetchJson });
-    expect(urls).toHaveLength(7);
+    expect(urls.slice(0, 7)).toHaveLength(7);
+    expect(urls.slice(7).every(u => /api\.postcodes\.io/.test(u))).toBe(true);         // then the nearby-areas lookups (here the fake knows no homes nearby, so no crime requests follow)
     expect(urls[0]).toBe('https://data.police.uk/api/crime-last-updated');
-    expect(urls.slice(1).map(u => /date=(\d{4}-\d{2})/.exec(u)[1])).toEqual(['2026-09', '2026-08', '2026-07', '2026-06', '2026-05', '2026-04']);
+    expect(urls.slice(1, 7).map(u => /date=(\d{4}-\d{2})/.exec(u)[1])).toEqual(['2026-09', '2026-08', '2026-07', '2026-06', '2026-05', '2026-04']);
     expect(urls[1]).toContain('lat=51.5&lng=-0.04');
     expect(c.latest).toBe('2026-09');
   });
@@ -86,9 +89,9 @@ describe('the section', () => {
     const odd = { ...c, categories: { 'brand-new-crime': 5 }, total: 5 };
     expect(renderCrimeSection(odd)).toContain('| Brand new crime | 5 | 100% |');
   });
-  test('HONEST about what the numbers are: counts not rates, busy areas, no comparison, anonymised, lag, coverage', () => {
+  test('HONEST about what the numbers are: counts not rates, busy areas, no per-head rate, anonymised, lag, coverage', () => {
     const t = body();
-    for (const phrase of ['counts, not rates', 'busy, central or nightlife area', 'no per-head rate or comparison', 'nearest anonymised street point', 'two months behind', 'England, Wales and Northern Ireland']) expect(t).toContain(phrase);
+    for (const phrase of ['counts, not rates', 'busy, central or nightlife area', 'we have no per-head rate', 'nearest anonymised street point', 'two months behind', 'England, Wales and Northern Ireland']) expect(t).toContain(phrase);
   });
   test('null → "could not be retrieved" (and never reads as "no crime")', () => {
     const t = renderCrimeSection(null);
@@ -111,4 +114,100 @@ describe('what the model is told', () => {
     expect(t).toMatch(/do not call the area safe or unsafe on this alone, and make no other claim about crime/);
   });
   test('no data → told to make no claim at all', () => { expect(crimeModelBlock(null)).toMatch(/No crime data was retrieved\. Do not make any claim about crime or safety\./); });
+});
+
+
+describe('nearby areas: the same count around eight points two miles away', () => {
+  test('eight points, clockwise from north, each two miles from the start', () => {
+    const pts = neighbourPoints(51.5019, -0.0366);
+    expect(pts.map(p => p.direction)).toEqual(['north', 'north-east', 'east', 'south-east', 'south', 'south-west', 'west', 'north-west']);
+    for (const p of pts) expect(haversineMiles(51.5019, -0.0366, p.lat, p.lon)).toBeCloseTo(NEIGHBOUR_MILES, 1);
+    expect(pts[0].lat).toBeGreaterThan(51.5019); expect(pts[0].lon).toBeCloseTo(-0.0366, 3);   // north: same longitude
+    expect(pts[2].lon).toBeGreaterThan(-0.0366);                                              // east: larger longitude
+  });
+
+  // a fake world: postcodes.io says there are homes at every point except "south" (a river); the crime count depends on the point's latitude
+  const world = ({ failCrimeFor = null } = {}) => async (url) => {
+    if (url.includes('api.postcodes.io')) {
+      const lat = Number(/lat=([\d.-]+)/.exec(url)[1]), lon = Number(/lon=([\d.-]+)/.exec(url)[1]);
+      if (lat < 51.48) return { result: null };                                                   // nothing within 1 km: not a neighbourhood
+      return { result: [{ postcode: 'XX1 1XX', admin_ward: `Ward ${lat.toFixed(2)}`, admin_district: 'Southwark' }] };
+    }
+    const lat = Number(/lat=([\d.-]+)/.exec(url)[1]);
+    if (failCrimeFor && Math.abs(lat - failCrimeFor) < 0.001) return null;
+    return Array.from({ length: Math.round((lat - 51.4) * 100) }, () => ({ category: 'burglary' }));
+  };
+
+  test('each area with homes is counted over the same months; a point with no homes nearby (river, sea, fields) is left out', async () => {
+    const r = await fetchNearbyCrime(51.5019, -0.0366, ['2026-07', '2026-08', '2026-09'], { fetchJson: world() });
+    expect(r.areas.length).toBeGreaterThanOrEqual(3);
+    expect(r.areas.length).toBeLessThan(8);
+    expect(r.areas.every(a => a.total > 0 && /^Ward .*, Southwark$/.test(a.name))).toBe(true);
+    const north = r.areas.find(a => a.direction === 'north');
+    expect(north.total).toBe(3 * Math.round((51.5308 - 51.4) * 100));                           // three months added up
+  });
+  test('a point where any month failed is dropped, not shown with a partial count', async () => {
+    const all = await fetchNearbyCrime(51.5019, -0.0366, ['2026-08', '2026-09'], { fetchJson: world() });
+    const north = neighbourPoints(51.5019, -0.0366)[0];
+    const some = await fetchNearbyCrime(51.5019, -0.0366, ['2026-08', '2026-09'], { fetchJson: world({ failCrimeFor: north.lat }) });
+    expect(all.areas.some(a => a.direction === 'north')).toBe(true);
+    expect(some.areas.some(a => a.direction === 'north')).toBe(false);
+  });
+  test('fewer than three comparable areas → no comparison at all (null), not a table of one or two', async () => {
+    let homes = 0;
+    const lonely = async (url) => (url.includes('api.postcodes.io') ? (homes++ < 2 ? { result: [{ postcode: 'A', admin_ward: 'W' }] } : { result: null }) : [{ category: 'x' }]);
+    expect(await fetchNearbyCrime(51.5019, -0.0366, ['2026-09'], { fetchJson: lonely })).toBeNull();
+  });
+  test('the comparison is attached to the crime summary, and a failing comparison never takes the section down', async () => {
+    const both = async (u) => (u.includes('postcodes.io') ? world()(u) : api(SIX)(u));
+    const c = await fetchCrimeSummary(51.5019, -0.0366, { fetchJson: both });
+    expect(c.nearby.areas.length).toBeGreaterThanOrEqual(3);
+    const broken = async (u) => { if (u.includes('postcodes.io')) throw new Error('boom'); return api(SIX)(u); };
+    const d = await fetchCrimeSummary(51.5019, -0.0366, { fetchJson: broken });
+    expect(d.status).toBe('ok'); expect(d.nearby).toBeNull();
+  });
+
+  const crime = { total: 1000, nearby: { areas: [
+    { name: 'Centre, Town', direction: 'north', total: 3000 }, { name: 'Busy, Town', direction: 'east', total: 1800 }, { name: 'Mid, Town', direction: 'south', total: 1200 },
+    { name: 'Calm, Town', direction: 'west', total: 800 }, { name: 'Quiet, Town', direction: 'north-west', total: 400 }, { name: 'Quietest, Town', direction: 'south-west', total: 300 },
+  ] } };
+  test('a short table: the busiest two, here (in bold), the quietest two, with the % difference, and a one-line verdict on rank', () => {
+    const t = nearbyLines(crime, 'SE16 5LQ').join('\n');
+    expect(t).toContain('3 of 6 nearby areas recorded more crime than here and 3 fewer');
+    const rows = t.split('\n').filter(l => l.startsWith('| ') && !l.startsWith('| Area'));
+    expect(rows.map(r => r.split('|')[1].trim())).toEqual(['Centre, Town (north)', 'Busy, Town (east)', '**Here (SE16 5LQ)**', 'Quiet, Town (north-west)', 'Quietest, Town (south-west)']);
+    expect(rows[0]).toContain('| 3,000 | +200% |');
+    expect(rows[4]).toContain('| 300 | -70% |');
+    expect(rows[2]).toContain('| **1,000** | — |');
+  });
+  test('says that busy centres look busier and that this is position, not safety', () => {
+    expect(nearbyLines(crime).join('\n')).toMatch(/Busy town and city centres always look busier.*not which area is safer/);
+  });
+  test('no comparison data → no lines (the rest of B2 is unchanged)', () => {
+    expect(nearbyLines({ total: 5, nearby: null })).toEqual([]);
+    expect(nearbyLines({ total: 5 })).toEqual([]);
+  });
+  test('with six or fewer areas in all, everything is shown (nothing to hide)', () => {
+    const small = { total: 1000, nearby: { areas: crime.nearby.areas.slice(0, 3) } };
+    expect(nearbyLines(small).filter(l => l.startsWith('| ') && !l.startsWith('| Area') && !l.startsWith('|---'))).toHaveLength(4);
+  });
+  test('the model is told where the area sits among its neighbours and may not call it safe', () => {
+    const t = crimeModelBlock({ status: 'ok', total: 1000, monthsShown: ['2026-07', '2026-09'], categories: { burglary: 1000 }, nearby: crime.nearby });
+    expect(t).toMatch(/3 of 6 recorded more crime than here; busiest Centre, Town 3000, quietest Quietest, Town 300/);
+    expect(t).toMatch(/never that it is safe/);
+  });
+});
+
+describe('where the distances are measured from', () => {
+  test('a full postcode: "the postcode you gave"', () => {
+    expect(originNote({ asked: 'SE16 5LQ', used: 'SE16 5LQ' })).toBe('Everything on this page is measured from the centre of SE16 5LQ, the postcode you gave.');
+    expect(originNote({ asked: 'se165lq', used: 'SE16 5LQ' })).toMatch(/the postcode you gave/);
+  });
+  test('only an area: names the postcode picked, says it is the nearest to the middle, and that another street gives different results', () => {
+    const t = originNote({ asked: 'SE16', used: 'SE16 5LQ' });
+    expect(t).toContain('the centre of SE16 5LQ, the postcode nearest the middle of SE16');
+    expect(t).toMatch(/Another street in SE16 will give different distances/);
+    expect(t).toMatch(/ask with a full postcode/);
+  });
+  test('nothing resolved → no note', () => { expect(originNote({ asked: 'SE16', used: '' })).toBe(''); expect(originNote()).toBe(''); });
 });

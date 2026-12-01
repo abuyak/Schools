@@ -47,7 +47,7 @@ Every source we fetch from, what we extract, and what's left behind.
 boarders; independents only roll, sex, boarders), *16-18 study leavers destinations* (higher education, apprenticeship, employment,
 sustained; state and independent), *Key stage 4 leavers destinations* (state only). Period `2023/24` = leavers of summer 2024.
 
-**Police UK (added 2026-12-01).** `data.police.uk/api`: `crime-last-updated` and `crimes-street/all-crime?lat&lng&date=YYYY-MM` (free, keyless; crimes within about a mile, England, Wales and Northern Ireland). Used only by Branch 3 B2 (`police-uk.js`).
+**Police UK (added 2026-12-01).** `data.police.uk/api`: `crime-last-updated` and `crimes-street/all-crime?lat&lng&date=YYYY-MM` (free, keyless; crimes within about a mile, England, Wales and Northern Ireland). Used only by Branch 3 B2 (`police-uk.js`): the postcode's own count, and the same count around eight points two miles away for the nearby-areas comparison (neighbours named by a postcodes.io reverse lookup, `postcodes?lon&lat&limit=1&radius=1000`, ward and district), 32 extra requests per search.
 
 **NaPTAN (added 2026-12-01).** `naptan.api.dft.gov.uk/v1/access-nodes?dataFormat=csv` (DfT, free, keyless, ~100 MB national CSV). Used only at BUILD time by `scripts/build-stations-index.mjs`, which keeps stop types RSE (rail station entrance) and TMU (tram/metro/underground), groups entrances within 500 m and writes `sources/stations-uk.json` (2,999 stations, 182 KB). Runtime use: `stations.js` (Branch 3 B4), walking times via the same OpenStreetMap router as the school table. NOT in the data: timetables, frequency, lines served, bus stops. Tube vs DLR is not distinguishable in NaPTAN, so metro stops share one label.
 
