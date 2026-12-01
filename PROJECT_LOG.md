@@ -144,6 +144,58 @@ inferred from behaviour. **Add a row for every deploy.**
 
 ## Change Log
 
+### 2026-12-01 — browser test layer (seam 8); two defects it found
+
+- New `__tests__/browser/` (31 tests, `npm run test:browser`): Playwright + Chromium load the real `web/` page; the Lambda
+  URL is intercepted and answered with the backend's real output from the acceptance harness (Branches 1–3, a partial
+  report, the 429 reply) plus synthetic replies (504, offline, non-JSON, hostile text, empty). Covers Part and phase
+  dividers, tables, scorecard, status messages, collapse/expand, thumbs and feedback analytics events, XSS/`javascript:`
+  links, `utm_source` stripping, and a 375 px phone (no sideways scroll). Page is loaded under a non-local hostname so it
+  takes the production analytics path. New CI job `test-browser`, and deploy now waits for it.
+- Defects found and fixed: (1) Branch 1 **A4 Intake & Cohort drew a header-only table** when no pupil metrics were
+  retrieved (`govuk.js`; now omitted, with a "no data" line if nothing at all); (2) a stray **"Collapse all" button on
+  error and empty answers**: `display:flex` beat the `hidden` attribute (`web/styles.css`).
+- New acceptance guard in every scenario: no table is a bare header (fails 3 scenarios without the A4 fix).
+- Offline `npm test` is now 570 tests; browser suite 34.
+- **Independent schools and GCSE figures** (owner-agreed after reading the Caterham/UCS output): the DfE tables do not count
+  IGCSEs, so independents' Attainment 8, English & maths, EBacc and "any qualification" understate results (Caterham English
+  and maths come back `0`, science and humanities `z`; UCS maths 0.5%). Now: a one-line italic caveat above the GCSE tables
+  whenever an independent school is in the report (Branch 1: under the Key Stage 4 heading; Branch 2: top of A3.1), and the
+  header model is told in its data block, and by a rule line in both quick-take instructions, not to rate, rank or pick a winner on
+  those figures (`INDEPENDENT_GCSE_READER_NOTE`, `INDEPENDENT_GCSE_MODEL_NOTE`). State-only reports are unchanged.
+- **EES API audit** (see TD-030): 159 data sets, only 14 have school-level data, we use 3. Unused and valuable: census
+  "School level" (pupil numbers, FSM, ethnicity, first language, boarders), 16-18 study leavers destinations (Caterham: 86% to UK
+  higher education), KS4 leavers destinations (state schools), 16-19 qualification VA and A-level maths/science sets.
+- **Live check, Caterham vs UCS: the second school's whole column was "—".** Reproduced against live GIAS: the location
+  hint "caterham" (the *other* school's town) was applied to University College School, which forced a broad
+  "University" retry search: that lookup took 29 s instead of 1.4 s, and GIAS fetches time out under load (I saw
+  Caterham fail the same way in the same run). A failed lookup left the school's column blank with no explanation. Fixes:
+  per-school location hints (`locationHintsForSchool`; a hint that only appears inside the other school's name is
+  dropped), a second go for an unresolved school when another school resolved (`govuk_gias_second_chance`, always
+  logged; a lone unknown name is not retried), and a visible A1 note ("_X could not be matched to a school in the
+  government register (GIAS)…_"). The exact production cause is not proven (no CloudWatch access from here): the logs
+  will say (`govuk_gias_fail`, `govuk_gias_no_result`, `govuk_gias_second_chance_result`).
+- Same pasted output, three more defects fixed: the model's header input contained DfE suppression markers as scores
+  ("Grade 5+ Eng & Maths % | 0.0% | 0.0%"), so the scorecard rated Caterham "weak" at GCSE maths (the zero-marker rule
+  is now module-level and shared by the table renderer and the model block; value-added keeps real zeros); "—%" cells in
+  the model block; `undefined/10` in A7 for an unresolved school; a blank A1 phase cell.
+- Branch 2 gaps (from the live check: "A3.1, A3.3, A3.7 go one after another"): sub-sections with no data were silently
+  dropped, so the numbering had holes and the page looked broken. They are now kept in numbered place as a one-line
+  marker (`_empty: true`): "_Not published for independent schools._" (Progress 8, post-16 destinations) or "_No data
+  available for these schools._" (everything else, including A3.13 and A3.15, which are in the spec but have no source yet,
+  TD-027). Headings come from `COMPARISON_A3_HEADINGS` (exported from `govuk.js`); a test fails if the builder emits a
+  heading not in it. The page draws a marker as a quiet italic row with no thumbs. The deterministic A3 analysis is never
+  attached to a marker. A divider now also appears when a phase's first section is a marker.
+- Branch 1 gets the same rule: Part A's A3 is one section of bold-headed sub-tables, and a sub-table with no data used to
+  vanish. It is now its heading plus one italic line ("_Not published for independent schools._" for Progress 8 and
+  post-16 destinations, else "_No data available for this school._"), for every topic, KS2 progress, EBacc subject
+  achievement, the three "Results over time" tables and both subject-entry tables. Only in the reader's render
+  (`tablesOnly`); the model's data block carries no markers. Branch 1's A3 is still one section, so the KS2/KS4/KS5 headings
+  stay bold lines rather than the dividers Branch 2 has.
+- Two more front-end defects found by the browser tests: whole-line `_italic_` text (`_Not retrieved_` etc.) showed
+  literal underscores (renderer now supports it), and on a phone section headings broke mid-word ("ATTAINM/ENT 8") because
+  the thumbs squeezed the heading (heading row now wraps). Commit hashes: see the PR.
+
 ### 2026-12-01 — test suite rebuilt as a pyramid (PR #62); eight defects found and four fixed
 
 Driven by `docs/architecture.html` (the nine seams). Layout: `__tests__/unit` (pure functions), `component` (one

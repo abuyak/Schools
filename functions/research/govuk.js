@@ -56,6 +56,8 @@ const GLOG_ALWAYS = new Set([
   // These fire at most once per school per data source, so noise is low.
   'govuk_gias_fail',               // URN lookup HTTP error → identity missing
   'govuk_gias_location_retry',     // stripping suffix to find location-matched candidates
+  'govuk_gias_second_chance',      // a school did not resolve while another did: retried on its own
+  'govuk_gias_second_chance_result',
   'govuk_ofsted_fail',             // Ofsted page HTTP error → grade missing
   'govuk_parentview_ok',           // Parent View fetched successfully
   'govuk_parentview_retry',        // Parent View retry on previous year
@@ -195,6 +197,13 @@ const _fmtVal = v => { const n = _parseNum(v); return !isNaN(n) ? n.toFixed(1) :
 const _fmtPct = v => { const n = _parseNum(v); return !isNaN(n) ? n.toFixed(1) + '%' : null; };
 const _val = (v, fallback) => v != null ? v : (fallback ?? '—');
 const _isState = s => !(s?.identity?.isIndependent ?? false);
+// DfE publishes 0 / 0% / 0.0% as a suppression marker for small cohorts and non-reporting schools (e.g.
+// independents). It is "no data", never a score: showing it as 0.0% made the model call Caterham "weak" at GCSE maths.
+// Independent schools mostly sit IGCSEs, which the DfE's GCSE tables do not count, so their GCSE-based figures
+// (Attainment 8, English & maths, EBacc, "any qualification") describe only a slice of what pupils achieved.
+export const INDEPENDENT_GCSE_READER_NOTE = '_Independent schools often sit IGCSEs, which these DfE figures do not count. GCSE-based numbers here (Attainment 8, English & maths, EBacc) understate results and cannot be compared with state schools, or reliably with each other._';
+const INDEPENDENT_GCSE_MODEL_NOTE = '> Independent school(s): GCSE-based figures here (Attainment 8, English & maths, EBacc, % achieving any qualification) EXCLUDE IGCSEs, so they understate results and are NOT comparable with state schools or with each other. Do not rate, rank or pick a winner on them. Rate on inspection, A-level results, area context and the other fields instead.';
+const _isZeroMarker = (v) => /^\s*0(\.0+)?\s*%?\s*$/.test(String(v ?? ''));
 
 const _nsField = (s, variable) => {
   const perf = s?.performance ?? {};
@@ -527,6 +536,22 @@ function extractSection(text, patterns, maxChars = 3000) {
  * postcodes, London borough names, major city names) found in the question.
  * These are matched against each GIAS tile's postcode / LA / address text.
  */
+/**
+ * Location hints for ONE school of several named in the question. A hint that only appears inside ANOTHER school's
+ * name is not a location for this one: in "Caterham School vs University College School", "caterham" is the first
+ * school's town, and applying it to University College School made that lookup ~20x slower (a broad "University"
+ * retry search, 1.4 s → 29 s) and more likely to fail. Postcodes, boroughs and towns written outside the names still
+ * apply to every school.
+ */
+export function locationHintsForSchool(question, name, allNames = [name]) {
+  let q = question;
+  for (const other of allNames) {
+    if (other === name) continue;
+    q = q.replace(new RegExp(other.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'gi'), ' ');
+  }
+  return extractLocationHints(q, [name]);
+}
+
 export function extractLocationHints(question, schoolNames = []) {
   const hints = new Set();
   const q = question.toLowerCase();
@@ -878,12 +903,12 @@ export async function extractSchoolNames(question, branch, apiKey, baseUrl, mode
  *     <dt class="result-urn-label">URN:</dt><dd class="result-urn-value">123456</dd>
  *   </dl>
  */
-export async function lookupSchoolURN(name, locationHints = []) {
+export async function lookupSchoolURN(name, locationHints = [], outcome = {}) {
   const url =
     `${GIAS_SEARCH}?TextSearchModel.Text=${encodeURIComponent(name)}&SelectedTab=Establishments`;
 
   const html = await safeFetchText(url);
-  if (!html) { glog('govuk_gias_fail', { name }); return null; }
+  if (!html) { outcome.fetchFailed = true; glog('govuk_gias_fail', { name }); return null; }
 
   // Parse every result tile
   const tiles = [];
@@ -979,7 +1004,7 @@ export async function lookupSchoolURN(name, locationHints = []) {
         }
       }
     }
-    if (!tiles.length) { glog('govuk_gias_no_result', { name }); return null; }
+    if (!tiles.length) { outcome.noTiles = true; glog('govuk_gias_no_result', { name }); return null; }
   }
 
   const nameLower = name.toLowerCase().trim();
@@ -3197,8 +3222,18 @@ const KS5_TOPICS = [
 
   const hasData = (rows) => rows.some(r => !suppressed(v(r.var)));
 
+  // A sub-table with no data is kept as its heading plus one italic line, not silently dropped (same rule as the
+  // Branch 2 comparison: see COMPARISON_A3_HEADINGS). Only in the user-facing render, not in the model's data block.
+  const STATE_ONLY = new Set(['Progress 8', 'Post-16 destinations (2023 leavers)']);
+  const none = (heading) => {
+    if (!tablesOnly) return;
+    lines.push('');
+    lines.push(`**${heading}**`);
+    lines.push(STATE_ONLY.has(heading) && isIndependent ? '_Not published for independent schools._' : '_No data available for this school._');
+  };
+
   function renderTopic(topic, nsLabel) {
-    if (!hasData(topic.rows)) return;
+    if (!hasData(topic.rows)) { none(topic.heading); return; }
 
     lines.push('');
     lines.push(`**${topic.heading}**`);
@@ -3277,7 +3312,7 @@ const KS5_TOPICS = [
       { label: 'Maths',  base: 'MATPROG' },
     ];
     const rows = subjects.filter(s => v(s.base + '_23') != null);
-    if (!rows.length) return;
+    if (!rows.length) { none('Progress (KS1 to KS2) — 2022/23'); return; }
 
     lines.push('');
     lines.push('**Progress (KS1 to KS2) — 2022/23**');
@@ -3310,7 +3345,7 @@ const KS5_TOPICS = [
       { label: 'Languages',  v94: 'PTEBACLAN_94',  v95: 'PTEBACLAN_95',  v1: 'PTEBACLAN91',  la94: 'lan94', la95: 'lan95', la1: 'lan1', eng94: String(nat4.EBACC_LAN_94), eng95: String(nat4.EBACC_LAN_95), eng1: String(nat4.EBACC_LAN_1) },
     ];
     const rows = subjects.filter(s => !suppressed(v(s.v94)) || !suppressed(v(s.v95)) || !suppressed(v(s.v1)));
-    if (!rows.length) return;
+    if (!rows.length) { none('EBacc subject achievement'); return; }
 
     lines.push('');
     lines.push('**EBacc subject achievement**');
@@ -3366,7 +3401,7 @@ const KS5_TOPICS = [
       lines.push('| Category | 2023 final | 2024 final | 2025 final |');
       lines.push('|---|---:|---:|---:|');
       lines.push(...rows);
-    }
+    } else none('Results over time');
   }
 
   // ── Timeseries renderer — results over time ──────────────────────────────
@@ -3423,7 +3458,7 @@ const KS5_TOPICS = [
       lines.push('');
       lines.push('**Results over time**');
       lines.push(...out);
-    }
+    } else none('Results over time');
   }
 
   // ── KS5 timeseries — results over time ──────────────────────────────────
@@ -3448,7 +3483,7 @@ const KS5_TOPICS = [
       lines.push('| Category | 2022 final | 2023 final | 2024 final | 2025 final |');
       lines.push('|---|---:|---:|---:|---:|');
       lines.push(...rows);
-    }
+    } else none('Results over time');
   }
 
   // ── Render key stages ─────────────────────────────────────────────────────
@@ -3474,6 +3509,7 @@ const KS5_TOPICS = [
   if (hasKS4) {
     lines.push('');
     lines.push('**Key Stage 4 (2024/25)**');
+    if (tablesOnly && isIndependent) { lines.push(''); lines.push(INDEPENDENT_GCSE_READER_NOTE); }
     for (const topic of KS4_TOPICS) renderTopic(indCols(topic), 'KS4');
     renderEBaccSubjects();
     renderKS4Timeseries();
@@ -3496,7 +3532,7 @@ const KS5_TOPICS = [
           lines.push(`| ${e.subject} | ${e.qualification} | ${e.entries} |`);
         }
       }
-    }
+    } else none('Subjects entered (KS4)');
   }
 
   if (hasKS5) {
@@ -3536,7 +3572,7 @@ const KS5_TOPICS = [
           lines.push(`| ${e.subject} | ${e.qualification} | ${e.entries} |`);
         }
       }
-    }
+    } else none('A-level / Level 3 subjects entered');
   }
 
   return lines.filter(l => l !== '').length > 1
@@ -4122,19 +4158,40 @@ ${fmtAreaData(area)}
 
 // ─── Build Branch 2 block (comparison table) ──────────────────────────────────
 
+/**
+ * The A3 sub-sections of the Branch 2 comparison, per phase, with the exact headings the builder emits (spec:
+ * docs/mocks/output-wiremock-branch-2-v2.md). A sub-section with no data for any school is not dropped: it is
+ * kept in its numbered place as a one-line "no data" marker, so A3.1, A3.3, A3.7 never read as a broken page.
+ * A3.13 and A3.15 are in the spec but have no data source yet (TD-027), so they always show as markers.
+ */
+export const COMPARISON_A3_HEADINGS = {
+  KS2: ['A3.1. Cohort', 'A3.2. Attainment — Reading, Writing & Maths', 'A3.3. Scaled Scores',
+    'A3.4. Per-subject Attainment — Expected Standard', 'A3.5. Per-subject Attainment — Higher Standard',
+    'A3.6. Cohort Characteristics', 'A3.7. Disadvantage Gap', 'A3.8. Test Participation',
+    'A3.9. Progress — KS1 to KS2', 'A3.10. Results Over Time — KS2'],
+  KS4: ['A3.1. Attainment 8', 'A3.2. Progress 8', 'A3.3. Cohort Characteristics', 'A3.4. Grade 5+ and 4+ English & Maths',
+    'A3.5. EBacc Entry by Subject', 'A3.6. Post-16 Destinations (2023 leavers)', 'A3.7. Entry Volumes',
+    'A3.8. EBacc Subject Achievement', 'A3.9. Results Over Time — KS4', 'A3.10. Subjects Entered — KS4'],
+  KS5: ['A3.11. A-level Attainment', 'A3.12. A-level Progress', 'A3.13. A-level Value-Added — Disadvantaged',
+    'A3.14. Facilitating Subjects & Destinations', 'A3.15. Tech Levels & Applied General',
+    'A3.16. Results Over Time — KS5', 'A3.17. Subjects Entered — KS5'],
+};
+const A3_STATE_ONLY = new Set(['A3.2. Progress 8', 'A3.6. Post-16 Destinations (2023 leavers)']);
+
+
 function buildComparisonBlock(schools) {
   if (!schools.length) return '';
 
   const names = schools.map(s => s.identity?.officialName ?? s.input);
   const isState = (s) => _isState(s);
-  const fmt = (v) => _fmtVal(v);
-  const fmtPct = (v) => _fmtPct(v);
+  const fmt = (v) => (_isZeroMarker(v) ? null : _fmtVal(v));
+  const fmtPct = (v) => (_isZeroMarker(v) ? null : _fmtPct(v));
 
   const nsRow = (label, varname, unit = '') => {
     const fn = s => {
       const v = _nsField(s, varname);
       if (v != null && String(v).trim() !== '') {
-        return unit === '%' ? fmtPct(v) : unit ? fmt(v) + unit : fmt(v);
+        return (unit === '%' ? fmtPct(v) : unit ? (fmt(v) != null ? fmt(v) + unit : null) : fmt(v)) ?? '—';
       }
       return '—';
     };
@@ -4172,13 +4229,15 @@ function buildComparisonBlock(schools) {
 
   if (hasKS5) {
     rows.push(nsRow('A-level avg grade', 'TALLPPEGRD_ALEV_1618'));
-    rows.push(nsRow('A-level progress (VA)', 'VA_INS_ALEV'));
+    // value-added can legitimately be 0.0, so no zero-marker rule here
+    rows.push(['A-level progress (VA)', s => { const v = _nsField(s, 'VA_INS_ALEV'); return v != null && String(v).trim() !== '' ? (_fmtVal(v) ?? '—') : '—'; }]);
     rows.push(nsRow('% to higher education', 'TOT_HEPER', '%'));
   }
 
-  rows.push(['FSM eligible %', s => isState(s) ? (_nsField(s, 'PNUMFSMEVER') ?? '—') + '%' : '(indep — near 0%)']);
-  rows.push(['SEN support %', s => (_nsField(s, 'PSENELK') ?? '—') + '%']);
-  rows.push(['EHC plan %', s => (_nsField(s, 'PSENELSE') ?? '—') + '%']);
+  const pctOrDash = (s, v) => { const x = _nsField(s, v); return x != null && String(x).trim() !== '' ? String(x).replace(/%$/, '') + '%' : '—'; };
+  rows.push(['FSM eligible %', s => isState(s) ? pctOrDash(s, 'PNUMFSMEVER') : '(indep — near 0%)']);
+  rows.push(['SEN support %', s => pctOrDash(s, 'PSENELK')]);
+  rows.push(['EHC plan %', s => pctOrDash(s, 'PSENELSE')]);
 
   if (schools.some(s => isState(s) && _nsField(s, 'PERCTOT'))) {
     rows.push(nsRow('Overall absence', 'PERCTOT', '%'));
@@ -4211,7 +4270,7 @@ function buildComparisonBlock(schools) {
     .join('\n');
 
   const independentNote = schools.some(s => s.identity?.isIndependent)
-    ? '\n> Independent schools: Ofsted not applicable — fetch ISI inspection data from isi.net via web search.\n'
+    ? '\n> Independent schools: Ofsted not applicable — fetch ISI inspection data from isi.net via web search.\n' + INDEPENDENT_GCSE_MODEL_NOTE + '\n'
     : '';
 
   return `
@@ -4257,16 +4316,17 @@ export async function fetchGovDataForPrompt(question, branch, apiKey, baseUrl, m
 
   // Resolve all schools in parallel; within each school, URN lookup first,
   // then Ofsted / performance / financial in parallel.
-  const schools = await Promise.all(
-    names.map(async (name) => {
-      let identity = await lookupSchoolURN(name, locationHints);
+  const resolveOne = async (name) => {
+      const hints = locationHintsForSchool(question, name, names);   // not the other school's town
+      const outcome = {};
+      let identity = await lookupSchoolURN(name, hints, outcome);
 
       // If GIAS can't resolve, try stripping the last word (fast local fix).
       if (!identity?.urn) {
         const words = name.trim().split(/\s+/);
         if (words.length >= 3) {
           const shorter = words.slice(0, -1).join(' ');
-          identity = await lookupSchoolURN(shorter, locationHints);
+          identity = await lookupSchoolURN(shorter, hints);
           if (identity?.urn) glog('govuk_gias_shortened', { original: name, shorter, urn: identity.urn });
         }
       }
@@ -4274,7 +4334,7 @@ export async function fetchGovDataForPrompt(question, branch, apiKey, baseUrl, m
       const urn = identity?.urn ?? null;
 
       if (!urn) {
-        return { input: name, identity: null, ofsted: null, performance: null, financial: null };
+        return { input: name, identity: null, ofsted: null, performance: null, financial: null, lookupOutcome: outcome };
       }
 
       // Phase 1: Inspection data — Ofsted for state schools, ISI for independent
@@ -4354,8 +4414,21 @@ export async function fetchGovDataForPrompt(question, branch, apiKey, baseUrl, m
       const schoolEthnicity = urn ? getSchoolEthnicity(urn) : null;
 
       return { input: name, identity, ofsted, performance, financial, area, laPerf, laPerfKS5, schoolEthnicity, giasDetails, subjectEntries, ks5SubjectEntries };
-    })
-  );
+  };
+
+  let schools = await Promise.all(names.map(resolveOne));
+
+  // One school resolved and another did not: that points at a GIAS hiccup (timeout, empty page, rate limit while
+  // the lookups ran in parallel), not at a bad name. Give the unresolved one a second go, on its own, instead of
+  // silently showing a column of dashes. A lone unknown name is not retried (nothing suggests a hiccup).
+  if (schools.some(s => s.identity) && schools.some(s => !s.identity)) {
+    for (let i = 0; i < schools.length; i++) {
+      if (schools[i].identity) continue;
+      glog('govuk_gias_second_chance', { name: names[i], ...schools[i].lookupOutcome });
+      schools[i] = await resolveOne(names[i]);
+      glog('govuk_gias_second_chance_result', { name: names[i], resolved: !!schools[i].identity });
+    }
+  }
 
   // ── Per-school data-coverage manifest (always logs — traceable journey) ──────
   // govuk_manifest shows exactly which data sources mapped into the output block.
@@ -4519,11 +4592,9 @@ export function renderPartAComparison(schools) {
   const isState = (s) => _isState(s);
   const nsField = (s, v) => _nsField(s, v);
   const lField = (s, v) => _lField(s, v);
-  // DfE publishes 0 / 0% / 0.0% as a suppression marker for small cohorts and non-reporting
-  // schools (e.g. independents), so a zero is shown as "—", matching Branch 1.
-  const isZeroMarker = (v) => /^\s*0(\.0+)?\s*%?\s*$/.test(String(v ?? ''));
-  const fmt = (v) => (isZeroMarker(v) ? null : _fmtVal(v));
-  const fmtPct = (v) => (isZeroMarker(v) ? null : _fmtPct(v));
+  // A zero marker is shown as "—", matching Branch 1 (see _isZeroMarker).
+  const fmt = (v) => (_isZeroMarker(v) ? null : _fmtVal(v));
+  const fmtPct = (v) => (_isZeroMarker(v) ? null : _fmtPct(v));
   const fmtKeep0 = (v) => _fmtVal(v);   // progress / value-added / gaps: 0.0 can be a real value
   const val = (fn, fallback) => { const v = fn(); return _val(v, fallback ?? '—'); };
 
@@ -4559,13 +4630,15 @@ export function renderPartAComparison(schools) {
         ['Official name', s => s.identity?.officialName ?? '—'],
         ['URN', s => s.identity?.urn ?? '—'],
         ['Type', s => s.identity?.type ?? '—'],
-        ['Phase & age range', s => { const lo=lField(s,'AGELOW');const hi=lField(s,'AGEHIGH'); return (s.identity?.phase ?? '') + (lo&&hi ? ', ages '+lo+'–'+hi : ''); }],
+        ['Phase & age range', s => { const lo=lField(s,'AGELOW');const hi=lField(s,'AGEHIGH'); return ((s.identity?.phase ?? '') + (lo&&hi ? ', ages '+lo+'–'+hi : '')) || '—'; }],
         ['Gender', s => lField(s, 'GENDER') ?? '—'],
         ['Religious character', s => lField(s, 'RELCHAR') ?? '—'],
         ['Admissions policy', s => lField(s, 'ADMPOL') ?? '—'],
         ['Address', s => s.identity?.address?.replace(/,?\s*Not recorded/gi, '').replace(/\s{2,}/g, ' ').trim() || '—'],
         ['Pupils on roll', s => nsField(s, 'NOR') ?? '—'],
-      ].map(([label, fn]) => '| ' + label + ' | ' + schools.map(fn).join(' | ') + ' |').join('\n'),
+      ].map(([label, fn]) => '| ' + label + ' | ' + schools.map(fn).join(' | ') + ' |').join('\n') +
+      // A column of dashes must never look like "this school has no data": say it was not found.
+      schools.filter(s => !s.identity).map(s => `\n\n_${s.input} could not be matched to a school in the government register (GIAS), so none of its figures are shown. Check the name, or add the town._`).join(''),
     flag: 'none',
   });
 
@@ -5021,7 +5094,7 @@ export function renderPartAComparison(schools) {
       heading: pa('A7'),
       body: '| | ' + names.join(' | ') + ' |\n' +
         '|---|---:|---:|\n' +
-        '| IMD decile (1=most deprived) | ' + schools.map(s => val(() => s.area?.imd?.imdDecile + '/10')).join(' | ') + ' |\n' +
+        '| IMD decile (1=most deprived) | ' + schools.map(s => s.area?.imd?.imdDecile != null ? s.area.imd.imdDecile + '/10' : '—').join(' | ') + ' |\n' +
         '| Mean household income | ' + schools.map(s => { const v=s.area?.crystalRoof?.income?.meanAnnualHouseholdIncome; const n=_parseNum(v); if(!isNaN(n))return '£'+n.toLocaleString(); const v2=s.area?.income?.netAnnualHouseholdIncome; const n2=_parseNum(v2); return !isNaN(n2)?'£'+n2.toLocaleString():'—'; }).join(' | ') + ' |\n' +
         '| Median property price | ' + schools.map(s => { const v=s.area?.pricePaid?.medianAllTypes; const n=_parseNum(v); return !isNaN(n)?'£'+n.toLocaleString():'—'; }).join(' | ') + ' |\n' +
         '| % degree-level quals (area) | ' + schools.map(s => val(() => fmtPct(s.area?.crystalRoof?.qualifications?.level4AndAbove))).join(' | ') + ' |',
@@ -5073,6 +5146,36 @@ export function renderPartAComparison(schools) {
     if (!String(sections[i].body ?? '').trim()) sections.splice(i, 1);
   }
 
+  // ── Keep the A3 numbering unbroken: a missing sub-section becomes a marker, not a hole ──
+  {
+    const allIndependent = !schools.some(s => isState(s));
+    const marker = (heading) => ({
+      heading,
+      body: A3_STATE_ONLY.has(heading) && allIndependent
+        ? '_Not published for independent schools._'
+        : '_No data available for these schools._',
+      flag: 'none',
+      _empty: true,
+    });
+    for (const [key, present] of [['KS2', hasKS2], ['KS4', hasKS4], ['KS5', hasKS5]]) {
+      if (!present) continue;
+      const wanted = COMPARISON_A3_HEADINGS[key];
+      const have = new Map(sections.filter(x => wanted.includes(x.heading)).map(x => [x.heading, x]));
+      let at = sections.findIndex(x => wanted.includes(x.heading));
+      if (at < 0) at = sections.findIndex(x => /^A4\b/.test(x.heading || ''));
+      if (at < 0) at = sections.length;
+      const block = wanted.map(h => have.get(h) ?? marker(h));
+      for (const x of have.values()) sections.splice(sections.indexOf(x), 1);
+      sections.splice(Math.min(at, sections.length), 0, ...block);
+    }
+  }
+
+  // Independents: say, once, above the GCSE tables, why their GCSE numbers are not comparable.
+  if (schools.some(x => x.identity?.isIndependent)) {
+    const a31 = sections.find(x => x.heading === 'A3.1. Attainment 8' && !x._empty);
+    if (a31) a31.body = INDEPENDENT_GCSE_READER_NOTE + '\n\n' + a31.body;
+  }
+
   // ── Phase dividers inside A3 (KS2 / KS4 / KS5) ───────────────────────────
   // The first section of each phase carries `_phaseLabel`; the frontend draws a divider above it,
   // so Primary, Secondary and Sixth-form results don't blur into one long list.
@@ -5090,7 +5193,7 @@ export function renderPartAComparison(schools) {
   // Pre-scan: find the last A3.x sub-section so we only append the analysis there
   let lastA3Idx = -1;
   for (let i = sections.length - 1; i >= 0; i--) {
-    if (/^A3\.\d+\./.test(sections[i].heading || '')) { lastA3Idx = i; break; }
+    if (/^A3\.\d+\./.test(sections[i].heading || '') && !sections[i]._empty) { lastA3Idx = i; break; }
   }
 
   for (let i = 0; i < sections.length; i++) {
@@ -5397,21 +5500,20 @@ export function renderPartA(school, flags = {}) {
     const senK = v('PSENELK');
     const senE = v('PSENELSE');
 
-    const lines = [
-      '| Metric | School | National avg |',
-      '|---|---:|---:|',
-    ];
-    if (nor)  lines.push(`| Pupils on roll | ${nor} | ~280 primary / ~1,000 secondary |`);
-    if (fsm)  lines.push(`| Free School Meals (FSM) eligible — last 6 years | ${fsm} | ~25% primary / ~20% secondary |`);
-    if (eal)  lines.push(`| English as Additional Language (EAL) pupils | ${eal} | — |`);
-    if (senK) lines.push(`| Special Educational Needs (SEN) support | ${senK} | ~13% |`);
-    if (senE) lines.push(`| Education, Health and Care (EHC) plans | ${senE} | ~4.5% |`);
+    // Metric rows first; the header is added only if there is at least one row (an empty table is just a header).
+    const rows = [];
+    if (nor)  rows.push(`| Pupils on roll | ${nor} | ~280 primary / ~1,000 secondary |`);
+    if (fsm)  rows.push(`| Free School Meals (FSM) eligible — last 6 years | ${fsm} | ~25% primary / ~20% secondary |`);
+    if (eal)  rows.push(`| English as Additional Language (EAL) pupils | ${eal} | — |`);
+    if (senK) rows.push(`| Special Educational Needs (SEN) support | ${senK} | ~13% |`);
+    if (senE) rows.push(`| Education, Health and Care (EHC) plans | ${senE} | ~4.5% |`);
+    const lines = rows.length ? ['| Metric | School | National avg |', '|---|---:|---:|', ...rows] : [];
 
     if (schoolEthnicity) {
       const eth = schoolEthnicity;
       const totalPct = (eth.w || 0) + (eth.m || 0) + (eth.a || 0) + (eth.b || 0) + (eth.c || 0) + (eth.o || 0) + (eth.ns || 0);
       if (totalPct > 0) {
-        lines.push('');
+        if (lines.length) lines.push('');
         lines.push('| Ethnic group | % of pupils |');
         lines.push('|---|---:|');
         if (eth.w  != null) lines.push(`| White | ${eth.w}% |`);
@@ -5424,6 +5526,7 @@ export function renderPartA(school, flags = {}) {
       }
     }
 
+    if (!lines.length) lines.push('_No intake or cohort data was retrieved for this school._');
     sections.push({ heading: pa('A4'), body: lines.join('\n'), flag: flags[paFlag('A4')] ?? 'none' });
   }
 

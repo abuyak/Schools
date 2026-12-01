@@ -101,3 +101,31 @@ describe('the school cannot be found', () => {
     expect(text).toMatch(/not found|couldn.t find|could not find|no school/);
   }, SLOW);
 });
+
+describe('Branch 2: the SECOND school does not resolve in the government register (GIAS)', () => {
+  const UCS_SEARCH = /TextSearchModel\.Text=University%20College%20School&/;
+
+  test('a hiccup that clears: the unresolved school gets a second go on its own, and the column fills', async () => {
+    let calls = 0;
+    const r = await runScenario('b2-caterham-vs-ucs', { override: (e) => (UCS_SEARCH.test(e.url) && calls++ < 3 ? { ...e, status: 503, blob: undefined } : null) });
+    expect(r.manifests.map(m => m.identity)).toEqual([true, true]);
+    expect(r.manifests[1]).toMatchObject({ urn: '100065', identity: true });
+    const events = r.logs.map(l => l.event);
+    expect(events).toContain('govuk_gias_second_chance');
+    expect(r.logs.find(l => l.event === 'govuk_gias_second_chance_result')).toMatchObject({ resolved: true });
+    expect(r.body.sections.find(s => /^A1\./.test(s.heading)).body).not.toContain('could not be matched');
+  }, SLOW);
+
+  test('a school that really cannot be found: the report completes and A1 says so, in words', async () => {
+    const r = await runScenario('b2-caterham-vs-ucs', { override: (e) => (UCS_SEARCH.test(e.url) ? { ...e, status: 503, blob: undefined } : null) });
+    expect(r.body.status).toBe('completed');
+    expect(r.manifests.map(m => m.identity)).toEqual([true, false]);
+    expect(r.body.sections.find(s => /^A1\./.test(s.heading)).body).toMatch(/University College School could not be matched to a school in the government register/);
+    expect(r.logs.some(l => l.event === 'govuk_gias_fail')).toBe(true);              // the cause is in the log
+  }, SLOW);
+
+  test('a single unknown school is NOT retried (nothing suggests a hiccup)', async () => {
+    const r = await runScenario('b1-unknown-school');
+    expect(r.logs.some(l => l.event === 'govuk_gias_second_chance')).toBe(false);
+  }, SLOW);
+});

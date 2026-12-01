@@ -67,6 +67,18 @@ describe.each(MATRIX)('$name', (m) => {
     expect(r.unmatched).toEqual([]);
   });
 
+  test('no table is a bare header: every table has at least one data row', () => {
+    const bare = [];
+    for (const sec of r.body.sections) {
+      const lines = (sec.body ?? '').split('\n').map(l => l.trim());
+      lines.forEach((l, i) => {
+        const isHeader = /^\|.+\|$/.test(l) && /^\|[\s|:-]+\|$/.test(lines[i + 1] ?? '') && !/^\|[\s|:-]+\|$/.test(l);
+        if (isHeader && !/^\|.+\|$/.test(lines[i + 2] ?? '') ) bare.push(`${sec.heading}: ${l}`);
+      });
+    }
+    expect(bare).toEqual([]);
+  });
+
   if (m.manifest.length) {
     test('govuk_manifest shows which sources returned data (the log that exposed the Part A outage)', () => {
       expect(r.manifests).toHaveLength(m.manifest.length);
@@ -131,5 +143,59 @@ describe('Branch 2 writes an observation under every table (spec: "data table, t
     const { body } = await run('b2-caterham-vs-ucs');
     const ids = body.sections.map(s => headingId(s.heading));
     for (const id of ['A2.obs', 'A3.obs', 'A4.obs', 'A7.obs']) expect(ids).toContain(id);
+  });
+});
+
+describe('Branch 2: missing sub-sections are marked, through the whole pipeline', () => {
+  test('Caterham vs UCS: A3.1…A3.17 appear in numeric order with no hole, and the markers keep their flag', async () => {
+    const { body } = await run('b2-caterham-vs-ucs');
+    const a3 = body.sections.filter(s => /^A3\.\d+\./.test(s.heading));
+    expect(a3.map(s => s.heading.match(/^A3\.(\d+)/)[1]).map(Number)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17]);
+    const markers = a3.filter(s => s._empty);
+    expect(markers.length).toBeGreaterThanOrEqual(2);              // at least A3.13 and A3.15 (no data source yet)
+    expect(markers.every(m => /^_[^|]+_$/.test(m.body))).toBe(true);
+  });
+});
+
+describe('Branch 1: missing A3 sub-tables are marked, through the whole pipeline', () => {
+  const markers = (body) => body.split('\n').flatMap((l, i, a) => (/^_(No data available for this school|Not published for independent schools)\._$/.test(l) ? [`${a[i - 1].replace(/\*/g, '')} -> ${l}`] : []));
+
+  test('Redriff (primary, EES data): the KS2 gaps are named — and no secondary/sixth-form heading or marker appears', async () => {
+    const { body } = await run('b1-redriff-primary');
+    const m = markers(get(body, /^A3\. Academic/).body);
+    expect(m).toEqual(expect.arrayContaining(['Cohort -> _No data available for this school._', 'Progress (KS1 to KS2) — 2022/23 -> _No data available for this school._']));
+    expect(m.join('\n')).not.toMatch(/Progress 8|A-level|Post-16/);
+  });
+
+  test('Caterham (independent): Progress 8 and post-16 destinations say "not published for independent schools"', async () => {
+    const { body } = await run('b1-caterham-independent');
+    const m = markers(get(body, /^A3\. Academic/).body);
+    expect(m).toEqual(expect.arrayContaining([
+      'Progress 8 -> _Not published for independent schools._',
+      'Post-16 destinations (2023 leavers) -> _Not published for independent schools._',
+    ]));
+  });
+});
+
+describe('what the header model call is FED: a DfE suppression marker is "no data", never a score', () => {
+  test.each(['b2-caterham-vs-ucs', 'b1-caterham-independent'])('%s: no 0.0% / "—%%" cell in the call-1 input', async (name) => {
+    const { modelPayloads } = await run(name);
+    const call1 = modelPayloads.find(p => p?.tool_choice === 'none');
+    const text = `${call1.instructions ?? ''}\n${typeof call1.input === 'string' ? call1.input : JSON.stringify(call1.input)}`;
+    expect(text).not.toMatch(/\|\s*0(\.0)?%?\s*\|/);        // "| 0.0% |" would read as a real, terrible score
+    expect(text).not.toMatch(/—%/);
+  });
+});
+
+describe('what the header model is told about independent schools', () => {
+  const call1Text = async (name) => { const { modelPayloads } = await run(name); const c = modelPayloads.find(p => p?.tool_choice === 'none'); return `${c.instructions ?? ''}\n${typeof c.input === 'string' ? c.input : JSON.stringify(c.input)}`; };
+
+  test.each(['b1-caterham-independent', 'b2-caterham-vs-ucs'])('%s: told not to rate or rank on GCSE figures', async (name) => {
+    const t = await call1Text(name);
+    expect(t).toMatch(/GCSE-based figures here .* EXCLUDE IGCSEs/);
+    expect(t).toMatch(/never rate, rank or pick a winner on Attainment 8/);
+  });
+  test.each(['b1-redriff-primary', 'b1-reigate-secondary', 'b2-redriff-vs-reigate'])('%s (state schools): no such note', async (name) => {
+    expect(await call1Text(name)).not.toMatch(/EXCLUDE IGCSEs/);
   });
 });

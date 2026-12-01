@@ -12,7 +12,7 @@
 import { readFileSync } from 'fs';
 import { fileURLToPath } from 'url';
 import { dirname, join } from 'path';
-import { renderPartAComparison } from '../../govuk.js';
+import { renderPartAComparison, COMPARISON_A3_HEADINGS, INDEPENDENT_GCSE_READER_NOTE } from '../../govuk.js';
 import { normaliseComparisonTable, tagPartLabels } from '../../index.js';
 
 const __dir = dirname(fileURLToPath(import.meta.url));
@@ -100,5 +100,88 @@ describe('missing data is shown as "—", never as zero', () => {
   test('rows with no data for any school are dropped and empty sections removed', () => {
     const secs = renderPartAComparison([empty('125427'), empty('100065')]);
     expect(a3(secs).filter(s => !String(s.body).trim())).toEqual([]);   // no empty A3 sections
+  });
+});
+
+describe('a sub-section with no data is MARKED, not dropped — the A3 numbering never has a hole', () => {
+  const ids = (secs) => a3(secs).map(s => s.heading);
+
+  test('Caterham vs UCS (KS4 + KS5): every spec sub-section is present once, in spec order', () => {
+    const secs = renderPartAComparison([fx('125427'), fx('100065')]);
+    expect(ids(secs)).toEqual([...COMPARISON_A3_HEADINGS.KS4, ...COMPARISON_A3_HEADINGS.KS5]);
+  });
+
+  test('Redriff vs Reigate (KS2 + KS4, no sixth form): KS2 then KS4, and no KS5 markers', () => {
+    const secs = renderPartAComparison([fx('137648'), fx('145217')]);
+    expect(ids(secs)).toEqual([...COMPARISON_A3_HEADINGS.KS2, ...COMPARISON_A3_HEADINGS.KS4]);
+  });
+
+  test('a marker is one italic line, flagged _empty, with no table; a real section is never flagged', () => {
+    const secs = a3(renderPartAComparison([fx('125427'), fx('100065')]));
+    const markers = secs.filter(s => s._empty);
+    expect(markers.length).toBeGreaterThan(0);
+    for (const m of markers) expect(m.body).toMatch(/^_[^|\n]+\._$/);
+    for (const r of secs.filter(s => !s._empty)) expect(r.body).toContain('|');
+  });
+
+  test('why it is missing is stated: independents have no Progress 8; the spec sections with no source say "no data"', () => {
+    const secs = a3(renderPartAComparison([fx('125427'), fx('100065')]));
+    const by = (h) => secs.find(s => s.heading === h);
+    expect(by('A3.2. Progress 8').body).toBe('_Not published for independent schools._');
+    expect(by('A3.13. A-level Value-Added — Disadvantaged')).toMatchObject({ _empty: true, body: '_No data available for these schools._' });
+    expect(by('A3.15. Tech Levels & Applied General')._empty).toBe(true);
+  });
+
+  test('nothing the builder emits is lost: every A3 heading rendered for these pairs is in the spec list', () => {
+    const known = new Set(Object.values(COMPARISON_A3_HEADINGS).flat());
+    for (const pair of [['125427', '100065'], ['137648', '145217'], ['125068', '137648'], ['145217', '102055']]) {
+      for (const h of ids(renderPartAComparison(pair.map(fx)))) expect(known.has(h)).toBe(true);
+    }
+  });
+
+  test('a phase divider still sits on the first section of each phase, even when that one is a marker', () => {
+    const l = labelled(renderPartAComparison([fx('125427'), fx('100065')]));
+    expect(l.map(s => s.heading)).toEqual(['A3.1. Attainment 8', 'A3.11. A-level Attainment']);
+  });
+
+  test('the deterministic A3 analysis is attached to a real table, never to a marker', () => {
+    const secs = a3(renderPartAComparison([fx('125427'), fx('100065')]));
+    for (const m of secs.filter(s => s._empty)) expect(m.body.split('\n')).toHaveLength(1);
+  });
+});
+
+describe('a school that could not be resolved never looks like a school with no data', () => {
+  const unresolved = { input: 'University College School', identity: null, ofsted: null, performance: null, financial: null };
+  const secs = renderPartAComparison([fx('125427'), unresolved]);
+  const a1 = secs.find(s => /^A1\./.test(s.heading)).body;
+
+  test('A1 says, in words, that it could not be matched (and names the school)', () => {
+    expect(a1).toContain('_University College School could not be matched to a school in the government register (GIAS)');
+  });
+  test('a resolved pair gets no such note', () => {
+    const ok = renderPartAComparison([fx('125427'), fx('100065')]).find(s => /^A1\./.test(s.heading)).body;
+    expect(ok).not.toContain('could not be matched');
+  });
+  test('no table cell is blank or the text "undefined" (A1 phase cell, A7 IMD decile)', () => {
+    for (const sec of secs) {
+      expect(sec.body).not.toMatch(/undefined/);
+      for (const row of sec.body.split('\n').filter(l => l.startsWith('|') && !/^\|[\s|:-]+\|$/.test(l)))
+        expect(row.split('|').slice(1, -1).slice(1).some(c => c.trim() === '')).toBe(false);   // (the header's top-left cell is legitimately empty)
+    }
+  });
+});
+
+describe('independent schools in a comparison: the IGCSE caveat leads the GCSE tables', () => {
+  test('two independents: the note is the first line of A3.1, once in the whole report', () => {
+    const secs = renderPartAComparison([fx('125427'), fx('100065')]);
+    expect(secs.find(s => s.heading === 'A3.1. Attainment 8').body.startsWith(INDEPENDENT_GCSE_READER_NOTE + '\n\n|')).toBe(true);
+    expect(secs.filter(s => s.body.includes(INDEPENDENT_GCSE_READER_NOTE))).toHaveLength(1);
+  });
+  test('independent vs state: still shown (the comparison is the risky one)', () => {
+    const secs = renderPartAComparison([fx('125427'), fx('145217')]);
+    expect(secs.find(s => s.heading === 'A3.1. Attainment 8').body).toContain(INDEPENDENT_GCSE_READER_NOTE);
+  });
+  test('two state schools: no note', () => {
+    expect(renderPartAComparison([fx('145217'), fx('102055')]).some(s => s.body.includes('IGCSE'))).toBe(false);
   });
 });

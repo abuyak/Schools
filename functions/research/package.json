@@ -14,7 +14,8 @@
     "test:smoke": "node --experimental-vm-modules node_modules/jest/bin/jest.js --testPathIgnorePatterns=/node_modules/ --testPathPatterns=__tests__/live/smoke --testTimeout=120000",
     "capture-fixtures": "node scripts/capture-fixtures.mjs",
     "record-cassettes": "node scripts/record-cassettes.mjs",
-    "eval": "node scripts/eval.mjs"
+    "eval": "node scripts/eval.mjs",
+    "test:browser": "node --experimental-vm-modules node_modules/jest/bin/jest.js --testPathIgnorePatterns=/node_modules/ --testPathPatterns=__tests__/browser/ --runInBand"
   },
   "jest": {
     "testEnvironment": "node",
@@ -22,13 +23,15 @@
     "testPathIgnorePatterns": [
       "/node_modules/",
       "/__tests__/contract/",
+      "/__tests__/browser/",
       "/__tests__/live/",
       "/__tests__/support/"
     ],
     "testTimeout": 120000
   },
   "devDependencies": {
-    "jest": "^30.3.0"
+    "jest": "^30.3.0",
+    "playwright": "^1.63.0"
   },
   "dependencies": {
     "pdf-parse": "1.1.1"

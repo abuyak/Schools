@@ -38,6 +38,7 @@ powershell -ExecutionPolicy Bypass -File .\server\Start-SchoolScanner.ps1 -Port 
 cd functions/research
 npm test                                    # OFFLINE: unit + component + acceptance (what CI runs, ~44 s)
 npm run test:unit | test:component | test:acceptance   # one layer
+npm run test:browser                        # real front end in Chromium (needs `npx playwright install chromium`); CI gates deploy on it
 npm run test:contract                       # LIVE upstream contract tests (every government source) — needs network
 npm run record-cassettes                    # re-record acceptance HTTP (network); review the diff
 npm run eval -- <scenario|all>              # on demand: REAL model on frozen data (needs OPENAI_API_KEY)

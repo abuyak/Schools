@@ -29,6 +29,7 @@ export async function runScenario(name, { model: modelOpts = {}, override, stubs
     logs,
     manifests: logs.filter(l => l.event === 'govuk_manifest'),
     modelCalls: model.calls,
+    modelPayloads: model.payloads,
     unmatched: http.unmatched,
   };
 }

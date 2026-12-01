@@ -412,10 +412,10 @@ describe('renderPartAComparison — section structure', () => {
       expect(pair).not.toBeNull();
     });
 
-    test('Progress 8 is hidden for independent schools', () => {
+    test('Progress 8 is not shown for independent schools: a marker says why, with no table', () => {
       if (!pair) return;
-      const headings = sections.map(s => s.heading);
-      expect(headings.filter(h => h?.includes('Progress 8')).length).toBe(0);
+      const p8 = sections.find(s => s.heading?.includes('Progress 8'));
+      expect(p8).toMatchObject({ _empty: true, body: '_Not published for independent schools._' });
     });
 
     test('A2 heading references ISI', () => {

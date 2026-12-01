@@ -414,7 +414,15 @@
         currentList = null; currentListType = null;
         lastOlLi = null; nestedUl = null; groupList = null;
         var p = document.createElement("p");
-        appendTextWithLinks(p, line);
+        // A whole line wrapped in underscores (_Not retrieved_, the server's "no data" markers) is italic text.
+        var italic = /^_([^_].*[^_]|[^_])_$/.exec(line);
+        if (italic) {
+          var em = document.createElement("em");
+          appendTextWithLinks(em, italic[1]);
+          p.appendChild(em);
+        } else {
+          appendTextWithLinks(p, line);
+        }
         container.appendChild(p);
       }
     });
@@ -444,7 +452,7 @@
       }
 
       const article = document.createElement("article");
-      article.className = "answer-section" + (flag !== "none" ? " answer-section--" + flag : "") + (section._partLabel ? " answer-section--has-part-label" : "") + (section._phaseLabel ? " answer-section--has-phase-label" : "");
+      article.className = "answer-section" + (flag !== "none" ? " answer-section--" + flag : "") + (section._partLabel ? " answer-section--has-part-label" : "") + (section._phaseLabel ? " answer-section--has-phase-label" : "") + (section._empty ? " answer-section--empty" : "");
 
       const headingRow = document.createElement("div");
       headingRow.className = "answer-section-heading-row";
@@ -455,7 +463,7 @@
       headingRow.appendChild(heading);
 
       // Per-section feedback mini-widget (beta)
-      if (ENABLE_SECTION_FEEDBACK) {
+      if (ENABLE_SECTION_FEEDBACK && !section._empty) {   // nothing to rate on a "no data" marker
         const secHeading = section.heading || "";
 
         const mini = document.createElement("span");
