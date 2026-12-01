@@ -27,3 +27,27 @@ for (const cfg of DATASETS) {
     console.log(`${cfg.key}-${urn}: ${body.results.length} rows`);
   }
 }
+
+// ── KS4 local-authority lookup: record exactly what production requests ──────
+// We wrap fetch, call the real getLAPerformanceKS4(), and save every response it saw, so the
+// offline test replays genuine API output for the genuine request URLs.
+{
+  const { getLAPerformanceKS4 } = await import('../govuk.js');
+  const { resetEesLookupCache } = await import('../ees-school.js');
+  resetEesLookupCache();
+  const realFetch = globalThis.fetch;
+  const seen = [];
+  globalThis.fetch = async (url, opts) => {
+    const res = await realFetch(url, opts);
+    const copy = res.clone();
+    try { seen.push({ url: String(url), body: await copy.json() }); } catch { /* ignore non-JSON */ }
+    return res;
+  };
+  const result = await getLAPerformanceKS4('E10000030'); // Surrey
+  globalThis.fetch = realFetch;
+  const meta = seen.find(x => x.url.endsWith('/meta')).body;
+  const slimMeta = { indicators: meta.indicators, filters: meta.filters, timePeriods: meta.timePeriods };  // drop 6k-school location list
+  const queries = Object.fromEntries(seen.filter(x => x.url.includes('/query?')).map(x => [new URL(x.url).searchParams.get('timePeriods.in'), x.body]));
+  fs.writeFileSync(path.join(OUT, 'KS4-LA-E10000030.json'), JSON.stringify({ meta: slimMeta, queries, result }) + '\n');
+  console.log(`KS4-LA-E10000030: ${Object.keys(queries).length} years, ${Object.keys(result ?? {}).length} metrics`);
+}

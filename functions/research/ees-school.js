@@ -93,6 +93,18 @@ export function deriveLNamespace(gias, religiousCharacter = null) {
 
 const comboKey = (obj) => JSON.stringify(Object.entries(obj).sort(([a], [b]) => (a < b ? -1 : 1)));
 
+/**
+ * Renders an API number in the OLD CSV text format (see textFormat() in
+ * scripts/build-ees-map.mjs). Downstream code compares these strings (e.g. "0.0%" is
+ * treated as a DfE suppression marker), so the text must match, not just the number.
+ */
+export function formatValue(raw, v) {
+  const n = Number(raw);
+  if (!Number.isFinite(n)) return raw;
+  const body = Number.isInteger(v.dp) ? n.toFixed(v.dp) : String(n);
+  return v.u ? `${body}${v.u}` : body;
+}
+
 export function buildNamespace(spec, apiRows) {
   // Index rows by "period|filter-combination" (only non-"Total" filters count).
   const idx = new Map();
@@ -113,7 +125,7 @@ export function buildNamespace(spec, apiRows) {
     if (raw === undefined || raw === null) continue;
     const value = String(raw).trim();
     if (SUPPRESSED.has(value.toLowerCase())) continue;
-    rows.push({ variable, value, description: v.d });
+    rows.push({ variable, value: formatValue(value, v), description: v.d });
   }
   return rows;
 }
@@ -173,4 +185,44 @@ export async function getEesSchoolPerformance(urn, { fetchJson, religiousCharact
     if (rows.length) namespaces[map[key].namespace] = rows;
   }
   return { namespaces, status };
+}
+
+// ── Local-authority comparisons (KS4) ────────────────────────────────────────
+// EES indicator/filter IDs are NOT stable: when DfE re-issues a data set the IDs change, and
+// an old ID can even be reused for a different measure (seen on 2026-10-28 for the KS4 LA data
+// set — the lookup silently returned nothing and the LA column showed "—"). So we resolve IDs
+// at runtime from the data set's metadata, by stable COLUMN NAME, and select the all-pupils row
+// by passing the "Total" option of every filter group.
+
+/** Renderer key → EES column, for the KS4 LA data set. Only keys verified against the 2026-10-09 captures
+ *  (Surrey: att8 50.8, att8Eng 10.6, grade4Em 73.5, lan94 76.8, ...) are mapped. */
+export const KS4_LA_COLUMNS = {
+  att8: 'attainment8_average', p8: 'progress8_average',
+  grade5Em: 'engmath_95_percent', grade4Em: 'engmath_94_percent',
+  att8Eng: 'attainment8eng_average', att8Mat: 'attainment8mat_average', att8Ebacc: 'attainment8ebacc_average',
+  att8Open: 'attainment8open_average', att8OpenG: 'attainment8open_gcse_average', att8OpenNg: 'attainment8open_nongcse_average',
+  eng95: 'eng_95_percent', mat95: 'mat_95_percent', sci95: 'sci_95_percent', lan95: 'lan_95_percent',
+  eng94: 'eng_94_percent', mat94: 'mat_94_percent', sci94: 'sci_94_percent', lan94: 'lan_94_percent',
+  eng1: 'eng_91_percent', mat1: 'mat_91_percent', sci1: 'sci_91_percent', lan1: 'lan_91_percent',
+};
+// Deliberately NOT mapped (rendered "—"): ebaccEntry/ebacc4/ebacc5/ebaccAPS, hum*, destOver/destEdu and the EBacc-entry
+// keys ebEeng/ebEmat/ebEsci/ebEhum/ebElan. The values the old IDs returned (e.g. Surrey "Humanities 48.8%",
+// "Languages 84.3%") cannot be reproduced by any current column — 48.8% is today's "entering a foreign language"
+// — so the old labels were misaligned and a guess by column name would show a wrong number.
+
+const _lookupCache = new Map();
+export function resetEesLookupCache() { _lookupCache.clear(); }
+
+/** @returns {Promise<{idByColumn:Record<string,string>, totalFilterIds:string[], periods:string[]}|null>} */
+export async function getEesLookup(dataSetId, fetchJson) {
+  if (_lookupCache.has(dataSetId)) return _lookupCache.get(dataSetId);
+  const meta = await fetchJson(`${EES_BASE}/data-sets/${dataSetId}/meta`);
+  if (!Array.isArray(meta?.indicators) || !Array.isArray(meta?.filters)) return null; // do not cache failures
+  const lookup = {
+    idByColumn: Object.fromEntries(meta.indicators.map(i => [i.column, i.id])),
+    totalFilterIds: meta.filters.flatMap(f => f.options.filter(o => o.label === 'Total').map(o => o.id)),
+    periods: (meta.timePeriods ?? []).map(t => t.period),
+  };
+  _lookupCache.set(dataSetId, lookup);
+  return lookup;
 }

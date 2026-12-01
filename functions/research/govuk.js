@@ -16,7 +16,7 @@
  */
 
 import { readFileSync } from 'fs';
-import { getEesSchoolPerformance } from './ees-school.js';
+import { getEesSchoolPerformance, getEesLookup, KS4_LA_COLUMNS } from './ees-school.js';
 import { getSchoolEthnicity, findSchoolsNear } from './local-data.js';
 import { getISIInspection, getIndependentFees } from './independent.js';
 
@@ -65,6 +65,7 @@ const GLOG_ALWAYS = new Set([
   'govuk_perf_fail',         // EES school-level data request failed → performance missing
   'govuk_perf_no_data',      // school has no exam-data rows in the data sets we queried
   'govuk_perf_ok',           // exam data built (namespaces + per-data-set status)
+  'govuk_ks4_la_fail',       // KS4 local-authority comparison missing → LA column shows "—"
   'govuk_gias_detail_fail',  // GIAS detail page failed → age range/admissions/religion missing
   'govuk_gias_detail_empty', // GIAS detail page fetched but nothing parsed
   'govuk_fin_census_fail',   // FBIT census ZIP failed → staffing/QTS missing
@@ -188,7 +189,8 @@ const paFlag = (key) => pa(key);
 
 // ─── Shared data helpers ──────────────────────────────────────────────────────
 
-const _parseNum = v => (v != null && typeof v === 'string') ? parseFloat(v.replace(/[%,£\s,]/g, '')) : Number(v);
+// null/undefined must be NaN, not 0: Number(null) === 0 made every MISSING figure render as "0.0" / "0.0%".
+const _parseNum = v => v == null ? NaN : (typeof v === 'string' ? parseFloat(v.replace(/[%,£\s,]/g, '')) : Number(v));
 const _fmtVal = v => { const n = _parseNum(v); return !isNaN(n) ? n.toFixed(1) : null; };
 const _fmtPct = v => { const n = _parseNum(v); return !isNaN(n) ? n.toFixed(1) + '%' : null; };
 const _val = (v, fallback) => v != null ? v : (fallback ?? '—');
@@ -1730,32 +1732,23 @@ export async function getLAPerformanceKS4(laCode) {
   if (!laCode) return null;
 
   const EES_BASE = 'https://api.education.gov.uk/statistics/v1';
-  // Build base params (everything except time period)
-  const baseParams = new URLSearchParams({
-    'locations.in':  `LA|code|${laCode}`,
-    'pageSize':      '10',
-  });
-  baseParams.append('filters.in', 'uRBo4');
-  baseParams.append('filters.in', 'bVOtT');
-  const INDICATORS = [
-    'S9YVx','OvpCL','kxGhs','HPhzL','UZ5RF','4c9UZ','u2bo4','CpmId',
-    'R8uka','bBrtT','yxmaB','DOiQe','ea0uS','5USdi',
-    'XdlfK','5kQdi','tfREm','TawPJ','cDF31',
-    'YTyHK','BVh7J','zecFQ','qHPjG','a1GLP',
-    'ISTBz','6gYrf','0yZT5','iG76X','LibWj',
-    'olpmX','dh70Z','75TXo','SUzVx','VRg5X','GJQgr','rO8Nj',
-  ];
+
+  // IDs are resolved from the data set's metadata by COLUMN NAME (see ees-school.js): the
+  // hardcoded IDs this used to rely on broke silently when DfE re-issued the data set.
+  const lookup = await getEesLookup(EES_KS4_LA_DATASET, (u) => safeFetchJson(u));
+  if (!lookup) { glog('govuk_ks4_la_fail', { laCode, reason: 'meta' }); return null; }
+
+  const KEYS = Object.keys(KS4_LA_COLUMNS).filter(k => lookup.idByColumn[KS4_LA_COLUMNS[k]]);
+  const INDICATORS = KEYS.map(k => lookup.idByColumn[KS4_LA_COLUMNS[k]]);
+
+  // "Total" of every filter group → exactly one all-pupils row per year.
+  const baseParams = new URLSearchParams({ 'locations.in': `LA|code|${laCode}`, pageSize: '10' });
+  for (const id of lookup.totalFilterIds) baseParams.append('filters.in', id);
   for (const ind of INDICATORS) baseParams.append('indicators', ind);
 
   const clean = (v) => (v && v !== 'z' && v !== 'x' && v !== 'c') ? String(v) : null;
-  const KEYS = ['att8','p8','grade5Em','grade4Em','ebaccEntry','ebaccAPS','ebacc5','ebacc4',
-    'att8Eng','att8Mat','att8Ebacc','att8Open','att8OpenG','att8OpenNg',
-    'eng95','mat95','sci95','hum95','lan95',
-    'eng94','mat94','sci94','hum94','lan94',
-    'eng1','mat1','sci1','hum1','lan1',
-    'destOver','destEdu','ebEeng','ebEmat','ebEsci','ebEhum','ebElan'];
 
-  // Fetch 3 years: 2022/23, 2023/24, 2024/25
+  // 3 years: 2022/23, 2023/24, 2024/25 (kept for parity with the previous output)
   const YEARS = ['2022/2023|AY', '2023/2024|AY', '2024/2025|AY'];
   const YEAR_KEYS = ['yr23', 'yr24', 'yr25'];
 
@@ -1767,22 +1760,21 @@ export async function getLAPerformanceKS4(laCode) {
     const data = await safeFetchJson(url).catch(() => null);
     if (!data?.results?.length) continue;
     const vals = data.results[0].values ?? {};
-    const yrKey = YEAR_KEYS[yi];
     for (let ki = 0; ki < KEYS.length; ki++) {
       const val = clean(vals[INDICATORS[ki]]);
       if (val != null) {
         allResults[KEYS[ki]] = allResults[KEYS[ki]] || {};
-        allResults[KEYS[ki]][yrKey] = val;
+        allResults[KEYS[ki]][YEAR_KEYS[yi]] = val;
       }
     }
   }
 
   if (!Object.keys(allResults).length) {
-    glog('govuk_ks4_la_fail', { laCode });
+    glog('govuk_ks4_la_fail', { laCode, reason: 'no_rows' });
     return null;
   }
 
-  glog('govuk_ks4_la_ok', { laCode, metrics: Object.keys(allResults).length, years: Object.values(allResults)[0] ? Object.keys(Object.values(allResults)[0]).length : 0 });
+  glog('govuk_ks4_la_ok', { laCode, metrics: Object.keys(allResults).length });
   return allResults;
 }
 
@@ -4491,8 +4483,12 @@ export function renderPartAComparison(schools) {
   const isState = (s) => _isState(s);
   const nsField = (s, v) => _nsField(s, v);
   const lField = (s, v) => _lField(s, v);
-  const fmt = (v) => _fmtVal(v);
-  const fmtPct = (v) => _fmtPct(v);
+  // DfE publishes 0 / 0% / 0.0% as a suppression marker for small cohorts and non-reporting
+  // schools (e.g. independents), so a zero is shown as "—", matching Branch 1.
+  const isZeroMarker = (v) => /^\s*0(\.0+)?\s*%?\s*$/.test(String(v ?? ''));
+  const fmt = (v) => (isZeroMarker(v) ? null : _fmtVal(v));
+  const fmtPct = (v) => (isZeroMarker(v) ? null : _fmtPct(v));
+  const fmtKeep0 = (v) => _fmtVal(v);   // progress / value-added / gaps: 0.0 can be a real value
   const val = (fn, fallback) => { const v = fn(); return _val(v, fallback ?? '—'); };
 
   const hasKS2 = schools.some(s => Object.keys(s.performance ?? {}).some(k => k.slice(0,3) === 'KS2'));
@@ -4503,10 +4499,17 @@ export function renderPartAComparison(schools) {
   const nat4 = NATIONAL_AVG.KS4 ?? {};
   const nat5 = NATIONAL_AVG.KS5 ?? {};
 
+  // A cell that carries no data for a school ("—", or "—%" from a unit suffix on a missing value).
+  const isMissingCell = (c) => /^—%?$/.test(String(c).trim());
+  // Rows where NO school has a value are dropped (wiremock: "hidden when no data"); if nothing is
+  // left the table is '' and the empty section is removed below.
   const buildTable4 = (lastCol, rows) => {
+    const built = rows.map(([label, fn, nat]) => ({ label, cells: schools.map(fn), nat }));
+    const kept = built.filter(r => r.cells.some(c => !isMissingCell(c)));
+    if (!kept.length) return '';
     return '| | ' + names.join(' | ') + ' | ' + lastCol + ' |\n' +
       '|---:|---:|---:|---:|\n' +
-      rows.map(([label, fn, nat]) => '| ' + label + ' | ' + schools.map(fn).join(' | ') + ' | ' + (typeof nat === 'function' ? nat() : (nat ?? '—')) + ' |').join('\n');
+      kept.map(r => '| ' + r.label + ' | ' + r.cells.join(' | ') + ' | ' + (typeof r.nat === 'function' ? r.nat() : (r.nat ?? '—')) + ' |').join('\n');
   };
 
   const sections = [];
@@ -4555,9 +4558,12 @@ export function renderPartAComparison(schools) {
   // Sub-section naming matches the wiremock: A3.1. Attainment 8, etc.
 
   const buildTable3 = (rows) => {
+    // same rule as buildTable4: rows where no school has a value are dropped; '' if none are left
+    const kept = rows.map(([label, fn]) => ({ label, cells: schools.map(fn) })).filter(r => r.cells.some(c => !isMissingCell(c)));
+    if (!kept.length) return '';
     return '| | ' + names.join(' | ') + ' |\n' +
       '|---:|---:|---:|\n' +
-      rows.map(([label, fn]) => '| ' + label + ' | ' + schools.map(fn).join(' | ') + ' |').join('\n');
+      kept.map(r => '| ' + r.label + ' | ' + r.cells.join(' | ') + ' |').join('\n');
   };
 
   // ── KS2 (primary) sub-sections ──────────────────────────────────────────────
@@ -4638,8 +4644,8 @@ export function renderPartAComparison(schools) {
     sections.push({
       heading: 'A3.7. Disadvantage Gap',
       body: buildTable4('National', [
-        ['RWM expected — gap vs national (pp)', s => val(() => fmt(nsField(s, 'DIFFN_RWM_EXP'))), '0'],
-        ['RWM higher — gap vs national (pp)', s => val(() => fmt(nsField(s, 'DIFFN_RWM_HIGH'))), '0'],
+        ['RWM expected — gap vs national (pp)', s => val(() => fmtKeep0(nsField(s, 'DIFFN_RWM_EXP'))), '0'],
+        ['RWM higher — gap vs national (pp)', s => val(() => fmtKeep0(nsField(s, 'DIFFN_RWM_HIGH'))), '0'],
       ]),
       flag: 'none',
     });
@@ -4710,7 +4716,7 @@ export function renderPartAComparison(schools) {
       sections.push({
         heading: 'A3.2. Progress 8',
         body: buildTable4('National', [
-          ['Progress 8 score', s => isState(s) ? val(() => fmt(nsField(s, 'P8MEA'))) : '(indep)', '0'],
+          ['Progress 8 score', s => isState(s) ? val(() => fmtKeep0(nsField(s, 'P8MEA'))) : '(indep)', '0'],
         ]),
         flag: 'none',
       });
@@ -4829,9 +4835,9 @@ export function renderPartAComparison(schools) {
         ['Attainment 8 (2024)', s => val(() => fmt(nsField(s, 'ATT8SCR_PREV'))), '—'],
         ['Attainment 8 (2025)', s => val(() => fmt(nsField(s, 'ATT8SCR'))), () => nat4.ATT8SCR != null ? String(nat4.ATT8SCR) : '—'],
       ].concat(anyState ? [
-        ['Progress 8 (2023)', s => val(() => fmt(nsField(s, 'P8MEA_PREV2'))), '0'],
-        ['Progress 8 (2024)', s => val(() => fmt(nsField(s, 'P8MEA_PREV'))), '0'],
-        ['Progress 8 (2025)', s => val(() => fmt(nsField(s, 'P8MEA'))), '0'],
+        ['Progress 8 (2023)', s => val(() => fmtKeep0(nsField(s, 'P8MEA_PREV2'))), '0'],
+        ['Progress 8 (2024)', s => val(() => fmtKeep0(nsField(s, 'P8MEA_PREV'))), '0'],
+        ['Progress 8 (2025)', s => val(() => fmtKeep0(nsField(s, 'P8MEA'))), '0'],
         ['Grade 5+ EM (2023)', s => val(() => fmtPct(nsField(s, 'PTL2BASICS_95_PREV2'))), '—'],
         ['Grade 5+ EM (2024)', s => val(() => fmtPct(nsField(s, 'PTL2BASICS_95_PREV'))), '—'],
         ['Grade 5+ EM (2025)', s => val(() => fmtPct(nsField(s, 'PTL2BASICS_95'))), () => nat4.PTL2BASICS_95 != null ? nat4.PTL2BASICS_95 + '%' : '—'],
@@ -4880,7 +4886,7 @@ export function renderPartAComparison(schools) {
     sections.push({
       heading: 'A3.12. A-level Progress',
       body: buildTable4('National', [
-        ['Progress score (VA)', s => val(() => fmt(nsField(s, 'VA_INS_ALEV'))), '0'],
+        ['Progress score (VA)', s => val(() => fmtKeep0(nsField(s, 'VA_INS_ALEV'))), '0'],
         ['Progress band', s => val(() => nsField(s, 'PROGRESS_BAND_ALEV')), '—'],
       ]),
       flag: 'none',
@@ -4897,6 +4903,43 @@ export function renderPartAComparison(schools) {
       ]),
       flag: 'none',
     });
+
+    // A3.16 — Results Over Time (KS5). Rows with no value for either school are dropped.
+    {
+      const yr = (base, sfx) => (sfx ? `${base}_${sfx}` : base);
+      const years = [['2022', '22'], ['2023', '23'], ['2024', '24'], ['2025', '']];
+      const rows = [];
+      for (const [label, sfx] of years) {
+        rows.push([`Average grade (${label})`, s => val(() => nsField(s, yr('TALLPPEGRD_ALEV_1618', sfx))), sfx === '' ? () => nat5.AVG_GRADE ?? '—' : '—']);
+      }
+      for (const [label, sfx] of years) {
+        rows.push([`Average points (${label})`, s => val(() => fmt(nsField(s, yr('TALLPPE_ALEV_1618', sfx)))), sfx === '' ? () => (nat5.AVG_PTS != null ? String(nat5.AVG_PTS) : '—') : '—']);
+      }
+      for (const [label, sfx] of years.filter(([, x]) => x === '24' || x === '')) {
+        rows.push([`Value-added score (${label})`, s => val(() => fmtKeep0(nsField(s, yr('VA_INS_ALEV', sfx)))), '—']);
+      }
+      const hasValue = (r) => schools.some(s => r[1](s) !== '—');
+      const kept = rows.filter(hasValue);
+      if (kept.length) {
+        sections.push({ heading: 'A3.16. Results Over Time — KS5', body: buildTable4('National', kept), flag: 'none' });
+      }
+    }
+
+    // A3.17 — Subjects Entered (KS5) from the bundled EES subject-entries data
+    if (schools.some(s => s.ks5SubjectEntries && s.ks5SubjectEntries.length)) {
+      const top = (s) => (s.ks5SubjectEntries ?? []).slice(0, 8);
+      const tops = schools.map(top);
+      const allNames = [...new Set(tops.flatMap(t => t.map(e => e.subject)))].slice(0, 12);
+      const cell = (e) => (e ? e.entries + ' entries' + (e.aToBPct != null ? ' (' + e.aToBPct + '% A–B)' : '') : '—');
+      const rows = allNames.map(sub => '| ' + sub + ' | ' + tops.map(t => cell(t.find(e => e.subject === sub))).join(' | ') + ' |');
+      if (rows.length) {
+        sections.push({
+          heading: 'A3.17. Subjects Entered — KS5',
+          body: '| Subject | ' + names.join(' | ') + ' |\n|---:|' + names.map(() => '---:').join('|') + '|\n' + rows.join('\n'),
+          flag: 'none',
+        });
+      }
+    }
   }
 
   // A4 — Intake & Cohort (available for all schools including independents)
@@ -4987,6 +5030,24 @@ export function renderPartAComparison(schools) {
         '\n\n⚠️ = below threshold (Would recommend <80%, Child feels safe <88%, Bullying <70%, Concerns <75%). Fewer than 20 responses = too thin to rely on.',
       flag: 'none',
     });
+  }
+
+  // Drop sections whose table had no data for any school.
+  for (let i = sections.length - 1; i >= 0; i--) {
+    if (!String(sections[i].body ?? '').trim()) sections.splice(i, 1);
+  }
+
+  // ── Phase dividers inside A3 (KS2 / KS4 / KS5) ───────────────────────────
+  // The first section of each phase carries `_phaseLabel`; the frontend draws a divider above it,
+  // so Primary, Secondary and Sixth-form results don't blur into one long list.
+  const PHASES = [
+    [/^A3\.1\. Cohort$/,          'Primary — Key Stage 2'],
+    [/^A3\.1\. Attainment 8$/,    'Secondary — Key Stage 4 (GCSE)'],
+    [/^A3\.11\. A-level Attainment$/, 'Sixth form — Key Stage 5 (A-level)'],
+  ];
+  for (const [re, label] of PHASES) {
+    const sec = sections.find(x => re.test(x.heading || ''));
+    if (sec) sec._phaseLabel = label;
   }
 
   // ── Append deterministic analysis to each table ──────────────────────────

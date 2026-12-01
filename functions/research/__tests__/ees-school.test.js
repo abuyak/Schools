@@ -17,6 +17,8 @@ import {
   getEesSchoolPerformance, eesQueryUrl,
 } from '../ees-school.js';
 import { getGiasSchool } from '../local-data.js';
+import { KS4_LA_COLUMNS, getEesLookup, resetEesLookupCache } from '../ees-school.js';
+import { getLAPerformanceKS4 } from '../govuk.js';
 
 const __dir = dirname(fileURLToPath(import.meta.url));
 const readJson = (p) => JSON.parse(readFileSync(join(__dir, p), 'utf8'));
@@ -92,12 +94,16 @@ describe('parity: new API values reproduce the old CSV values', () => {
     const mapped = Object.keys(built);
     expect(mapped.length).toBeGreaterThan(5);
 
-    const wrong = mapped.filter(v => {
-      if (!(v in old)) return false;
-      const a = num(built[v]), b = num(old[v]);
-      return a !== null && b !== null && Math.abs(a - b) > 1e-6;
-    });
+    // EXACT text match (not just numeric): downstream code compares strings such as "0.0%".
+    const wrong = mapped.filter(v => v in old && built[v] !== old[v]).map(v => `${v}: new ${built[v]} vs old ${old[v]}`);
     expect(wrong).toEqual([]);
+  });
+
+  test('percentages keep their % sign and old decimals (regression: 75.0% was rendering as 75)', () => {
+    const b = toMap(buildNamespace(map.KS4, recorded('KS4', '125427').results));
+    expect(b.PBPUP).toBe('55.3%');
+    expect(b.PTEBACLAN_E_PTQ_EE).toBe('75.0%');
+    expect(b.ATT8SCR).toBe('17.6');
   });
 
   test('Caterham headline figures (Attainment 8, pupils) are present and plausible', () => {
@@ -117,7 +123,7 @@ describe('buildNamespace edge cases', () => {
     filterOptions: { o1: ['Sex', 'Total'], o2: ['Sex', 'Girls'] },
     vars: {
       ATT8: { c: 'att8', d: 'A8' },
-      ATT8_GIRLS: { c: 'att8', f: { Sex: 'Girls' }, d: 'A8 girls' },
+      ATT8_GIRLS: { c: 'att8', f: { Sex: 'Girls' }, dp: 1, d: 'A8 girls' },   // dp: old text format kept (44 -> "44.0")
       ATT8_PREV: { c: 'att8', p: -1, d: 'A8 prev' },
       TPUP: { c: 'pupils', d: 'pupils' },
     },
@@ -130,7 +136,15 @@ describe('buildNamespace edge cases', () => {
       row('2024/2025', 'o2', { i1: '44.0' }),
       row('2023/2024', 'o1', { i1: '39.0' }),
     ]));
-    expect(out).toEqual({ ATT8: '40.5', ATT8_GIRLS: '44.0', ATT8_PREV: '39.0', TPUP: '120' });
+    expect(out).toEqual({ ATT8: '40.5', ATT8_GIRLS: '44.0', ATT8_PREV: '39', TPUP: '120' }); // shortest form unless the old text had fixed decimals
+  });
+
+  test('percent and decimal formats follow the old CSV text', () => {
+    const pctSpec = { ...spec, vars: {
+      PCT1: { c: 'att8', u: '%', dp: 1, d: '' }, PCT0: { c: 'att8', u: '%', dp: 0, d: '' },
+      ZERO: { c: 'pupils', u: '%', dp: 1, d: '' }, SHORT: { c: 'att8', d: '' } } };
+    const out = toMap(buildNamespace(pctSpec, [row('2024/2025', 'o1', { i1: '75', i2: '0' })]));
+    expect(out).toEqual({ PCT1: '75.0%', PCT0: '75%', ZERO: '0.0%', SHORT: '75' });
   });
 
   test.each(['z', 'c', 'x', 'u', 'LOW', 'NE', 'SUPP', ''])('suppressed value %p is dropped', (code) => {
@@ -187,5 +201,87 @@ describe('getEesSchoolPerformance', () => {
 describe('recorded fixtures exist', () => {
   test.each([['KS4', '125427'], ['KS5', '125427'], ['KS2', '137648']])('%s-%s', (key, urn) => {
     expect(existsSync(join(__dir, `fixtures/ees/${key}-${urn}.json`))).toBe(true);
+  });
+});
+
+// ── KS4 local-authority comparison ───────────────────────────────────────────
+// Regression: DfE re-issued the KS4 LA data set (2026-10-28); the hardcoded indicator/filter IDs
+// vanished (some were reused for other measures) and the whole "Local Authority" column showed "—".
+// IDs are now resolved by column name from the data set's metadata.
+describe('getLAPerformanceKS4 (resolves IDs by column name)', () => {
+  const rec = recorded('KS4-LA', 'E10000030'); // Surrey, real API responses (scripts/record-ees-responses.mjs)
+  const realFetch = global.fetch;
+  let urls;
+
+  /** Replay the recorded API. `renameIds` simulates a re-issued data set where every indicator id changed. */
+  const replay = ({ renameIds = false, failMeta = false } = {}) => {
+    const rn = (id) => (renameIds ? `N${id}` : id);
+    urls = [];
+    global.fetch = async (url) => {
+      url = String(url); urls.push(url);
+      const json = (b) => ({ ok: true, status: 200, json: async () => b, text: async () => JSON.stringify(b) });
+      if (url.endsWith('/meta')) {
+        if (failMeta) return { ok: false, status: 503, json: async () => ({}), text: async () => '' };
+        return json({ ...rec.meta, indicators: rec.meta.indicators.map(i => ({ ...i, id: rn(i.id) })) });
+      }
+      const year = new URL(url).searchParams.get('timePeriods.in');
+      const q = rec.queries[year];
+      if (!q) return json({ results: [] });
+      return json({ ...q, results: q.results.map(r => ({ ...r, values: Object.fromEntries(Object.entries(r.values).map(([k, v]) => [rn(k), v])) })) });
+    };
+  };
+  beforeEach(() => resetEesLookupCache());
+  afterAll(() => { global.fetch = realFetch; });
+
+  test('returns values that match the 2026-10-09 capture for Surrey', async () => {
+    replay();
+    const r = await getLAPerformanceKS4('E10000030');
+    expect(r.att8.yr25).toBe('50.8');
+    expect(r.att8Eng.yr25).toBe('10.6');
+    expect(r.att8Mat.yr25).toBe('10.2');
+    expect(r.grade4Em.yr25).toBe('73.5');
+    expect(r.eng94.yr25).toBe('80.5');
+    expect(r.lan94.yr25).toBe('76.8');
+    expect(r.lan95.yr25).toBe('64.2');
+    expect(r.lan1.yr25).toBe('98.2');
+  });
+
+  test('keeps working when DfE re-issues the data set with different indicator ids', async () => {
+    replay({ renameIds: true });
+    const r = await getLAPerformanceKS4('E10000030');
+    expect(r.att8.yr25).toBe('50.8');
+  });
+
+  test('selects the all-pupils row by passing the Total option of every filter group', async () => {
+    replay();
+    await getLAPerformanceKS4('E10000030');
+    const q = new URL(urls.find(u => u.includes('/query?'))).searchParams;
+    const totals = rec.meta.filters.flatMap(f => f.options.filter(o => o.label === 'Total').map(o => o.id));
+    expect(totals.length).toBeGreaterThan(5);
+    expect(q.getAll('filters.in').sort()).toEqual([...totals].sort());
+  });
+
+  test('measures we cannot reproduce are absent, not guessed', async () => {
+    replay();
+    const r = await getLAPerformanceKS4('E10000030');
+    for (const k of ['ebaccEntry', 'ebEeng', 'ebEmat', 'ebEsci', 'ebEhum', 'ebElan', 'destOver', 'destEdu', 'hum94']) {
+      expect(r[k]).toBeUndefined();
+    }
+  });
+
+  test('metadata failure returns null and logs govuk_ks4_la_fail (always-logged)', async () => {
+    replay({ failMeta: true });
+    const realLog = console.log; const lines = [];
+    console.log = (...a) => { lines.push(a.map(String).join(' ')); };
+    let r;
+    try { r = await getLAPerformanceKS4('E10000030'); } finally { console.log = realLog; }
+    const logged = lines.join('\n');
+    expect(r).toBeNull();
+    expect(logged).toContain('govuk_ks4_la_fail');
+  });
+
+  test('every mapped column exists in the recorded metadata', () => {
+    const cols = new Set(rec.meta.indicators.map(i => i.column));
+    expect(Object.values(KS4_LA_COLUMNS).filter(c => !cols.has(c))).toEqual([]);
   });
 });

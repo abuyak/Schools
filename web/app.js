@@ -435,8 +435,16 @@
         answerSections.appendChild(div);
       }
 
+      // Phase label (KS2 / KS4 / KS5 inside A3) — a lighter divider than the Part labels
+      if (section._phaseLabel) {
+        const pdiv = document.createElement("div");
+        pdiv.className = "phase-divider";
+        pdiv.textContent = section._phaseLabel;
+        answerSections.appendChild(pdiv);
+      }
+
       const article = document.createElement("article");
-      article.className = "answer-section" + (flag !== "none" ? " answer-section--" + flag : "") + (section._partLabel ? " answer-section--has-part-label" : "");
+      article.className = "answer-section" + (flag !== "none" ? " answer-section--" + flag : "") + (section._partLabel ? " answer-section--has-part-label" : "") + (section._phaseLabel ? " answer-section--has-phase-label" : "");
 
       const headingRow = document.createElement("div");
       headingRow.className = "answer-section-heading-row";

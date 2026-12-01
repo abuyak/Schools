@@ -27,8 +27,8 @@
  * proxy, use NODE_USE_ENV_PROXY=1 (Node >= 22.21).
  */
 
-import { loadEesMap, eesQueryUrl, buildNamespace, EES_BASE } from '../../ees-school.js';
-import { getPerformanceData, getGIASDetails } from '../../govuk.js';
+import { loadEesMap, eesQueryUrl, buildNamespace, EES_BASE, KS4_LA_COLUMNS } from '../../ees-school.js';
+import { getPerformanceData, getGIASDetails, getLAPerformanceKS2, getLAPerformanceKS4, getLAPerformanceKS5 } from '../../govuk.js';
 
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36';
 const T = 60_000;
@@ -125,10 +125,77 @@ describe('End to end through govuk.js: getPerformanceData() returns usable data'
 });
 
 describe('GIAS school detail page (feeds A1: admissions policy, religious character)', () => {
-  test('Caterham detail page is reachable and parses', async () => {
+  const URL_ = 'https://www.get-information-schools.service.gov.uk/Establishments/Establishment/Details/125427';
+
+  // Probe the page itself first, with retries (GIAS is slow and occasionally 5xx). If this fails the
+  // message says WHY (status, redirect target, challenge page), which getGIASDetails() cannot: it
+  // swallows errors and just returns null.
+  async function probe(tries = 3) {
+    let last;
+    for (let i = 1; i <= tries; i++) {
+      try {
+        const res = await fetch(URL_, { headers: { 'User-Agent': UA }, redirect: 'manual', signal: AbortSignal.timeout(40_000) });
+        const body = res.status === 200 ? await res.text() : '';
+        if (res.status === 200 || (res.status >= 300 && res.status < 500)) {
+          return { status: res.status, location: res.headers.get('location'), bytes: body.length, hasName: /Caterham/i.test(body), head: body.slice(0, 160).replace(/\s+/g, ' ') };
+        }
+        last = { status: res.status };
+      } catch (e) { last = { error: String(e.message ?? e) }; }
+      await new Promise(r => setTimeout(r, 3000 * i));
+    }
+    return last;
+  }
+
+  test('Caterham detail page is reachable (and is the real page, not a redirect or challenge)', async () => {
+    const p = await probe();
+    expect(p).toMatchObject({ status: 200, hasName: true });   // on failure, jest prints status/location/head
+  }, 150_000);
+
+  test('Caterham detail page parses into admissions policy and religious character', async () => {
     const d = await getGIASDetails('125427');
     expect(d).not.toBeNull();
     expect(d.admissionsPolicy).toBeTruthy();
     expect(d.religiousCharacter).toBeTruthy();
+  }, 150_000);
+});
+
+// ── Local-authority comparison data sets ─────────────────────────────────────
+// These feed the "Local Authority" columns. They broke silently on 2026-10-28 when DfE re-issued
+// the KS4 data set (hardcoded ids vanished or changed meaning), blanking every LA column.
+// Test LA: Surrey (E10000030).
+describe('LA comparison data (feeds the "Local Authority" columns)', () => {
+  const SURREY = 'E10000030';
+  const EES_KS4_LA_DATASET = 'b3e19901-5d2b-b676-bb4c-e60937d74725';
+
+  test('KS4 LA data set still has every column we map', async () => {
+    const { body: meta } = await getJson(`${EES_BASE}/data-sets/${EES_KS4_LA_DATASET}/meta`);
+    const cols = new Set(meta.indicators.map(i => i.column));
+    expect(Object.values(KS4_LA_COLUMNS).filter(c => !cols.has(c))).toEqual([]);
+  }, T);
+
+  test('KS4 LA: Surrey returns plausible Attainment 8 and English & maths figures', async () => {
+    const r = await getLAPerformanceKS4(SURREY);
+    expect(r).not.toBeNull();
+    expect(num(r.att8.yr25)).toBeGreaterThan(30);
+    expect(num(r.att8.yr25)).toBeLessThan(70);
+    expect(num(r.grade4Em.yr25)).toBeGreaterThan(40);
+    expect(num(r.grade4Em.yr25)).toBeLessThan(95);
+    expect(Object.keys(r).length).toBeGreaterThan(15);
+  }, T);
+
+  test('KS2 LA: Surrey returns a plausible reading/writing/maths expected-standard %', async () => {
+    const r = await getLAPerformanceKS2(SURREY);
+    expect(r).not.toBeNull();
+    const latest = r.rwm.yr25 ?? r.rwm.yr24;
+    expect(num(latest.expected)).toBeGreaterThan(40);
+    expect(num(latest.expected)).toBeLessThan(90);
+  }, T);
+
+  test('KS5 LA: Surrey returns numeric average points and retention', async () => {
+    const r = await getLAPerformanceKS5(SURREY);
+    expect(r).not.toBeNull();
+    expect(num(r.avgPoints)).toBeGreaterThan(20);
+    expect(num(r.avgPoints)).toBeLessThan(60);
+    expect(num(r.retention)).toBeGreaterThan(50);
   }, T);
 });
