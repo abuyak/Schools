@@ -144,6 +144,28 @@ inferred from behaviour. **Add a row for every deploy.**
 
 ## Change Log
 
+### 2026-12-01 — Branch 3 rebuilt as a sorted, scored area table (TD-031)
+
+- TD-030 (PR #64, `1c90b8c`) deployed: Jest, browser, contract, deploy and smoke all green (run 46659627503).
+- Owner decisions: one-mile radius for all phases, bands ("let's try" scoring), one table (not separate per phase) but sorted so all-through
+  schools are never lost, and the output must serve both "choosing where to move" and "choosing among schools".
+- What was wrong: the school list was every school in the SAME POSTCODE DISTRICT (SE16), not a radius, with no quality data; the "comparison grid" was
+  model-written from web search. A true one-mile radius around SE16 5LQ is 25 schools; the district filter dropped the rest.
+- New `area-schools.js`: candidates = open schools within a mile (any district); real WALKING distance for all of them in one request to a free OpenStreetMap
+  router (a river, railway or tunnel can double the walk: St Peter's London Docks is 0.85 mi in a straight line and a 1.9 mi, 44 min walk; flagged ⚠, sorted down);
+  per school Ofsted (page only) + headline results (KS2 reading/writing/maths, KS4 Attainment 8, existing parity-verified EES mapping) + bands + overall.
+  Phase comes from the age range (primary, secondary, all-through, sixth form, special, independent, nursery); independents/special/nursery are listed, not scored.
+- Honesty rules: a grade over six years old is shown "out of date" and not banded (the old timeline fallback had shown St John's as "Good, February 2011");
+  area grades or report cards are averaged where Ofsted gives no single grade; an overall resting on one measure says "(results only)"; infants show "n/a (infant school)";
+  a note appears when fewer than three secondary/all-through schools are within a mile; if routing fails, straight-line distances are marked `*`.
+- The model now receives the same table, is told not to repeat or re-score it and not to run its own school search; the prompt's "School Discovery" web-search steps were replaced.
+  The front end draws the band words as colour chips (Branch 3 table only; stale grades stay plain).
+- CI's live contract job failed once on this PR: the end-to-end table test saw the free walking router unavailable from the GitHub runner (the direct routing tests passed with a longer timeout, so likely latency). The service is now retried once on a timeout or 5xx, the timeout is 8 s, and the REASON is recorded (log `area_schools_walking.reason`; contract test prints it).
+- Findings: Progress 8 is not published for the 2024/25 and 2025/26 cohorts; the KS4 data set has provisional 2025/26 results the pipeline does not use (open decision, TD-031).
+- Fixed on the way: two suites that mock `govuk.js` failed to LOAD (an export missing from their mock list) and my grep hid it: check the "Test Suites:" line, not just "Tests:".
+- Tests: unit (classification, bands, inspection signal, walking, sorting), render (table, notes, model block), 8 acceptance on real recorded data, 3 failure modes
+  (routing down, Ofsted down, EES down), 6 browser (chips, stale grades plain, phone), 4 live contract. Offline 663, browser 40. Live: 25 schools in ~10 s.
+
 ### 2026-12-01 — TD-030: school census and leavers' destinations from the EES API
 
 - PR #63 merged (`7c9914a`) and deployed: Jest, browser, contract, deploy and smoke all green (run 46649950205).

@@ -9,8 +9,9 @@
 import { readFileSync } from 'fs';
 import { fileURLToPath } from 'url';
 import { dirname, join } from 'path';
-import { renderPartA, computeFlags, renderPartAComparison, renderPartBArea, renderPartASchools, fetchSchoolsInArea } from '../../govuk.js';
+import { renderPartA, computeFlags, renderPartAComparison, renderPartBArea } from '../../govuk.js';
 import { loadSectionOrder, checkAgainstSpec } from '../support/wiremock-spec.js';
+import { renderAreaSchools } from '../../area-schools.js';
 
 const __dir = dirname(fileURLToPath(import.meta.url));
 const fx = (urn) => JSON.parse(readFileSync(join(__dir, '..', 'fixtures', `${urn}.json`), 'utf8'));
@@ -31,9 +32,9 @@ describe('the specs themselves parse', () => {
     expect(spec2.filter(s => /^A3\.\d+$/.test(s.id)).length).toBe(17);
   });
 
-  test('Branch 3 v1: area tables B1–B4 are server-rendered, A and C are AI', () => {
+  test('Branch 3 v1: the school table A2 and the area tables B1–B4 are server-rendered; the rest of A and C are AI', () => {
     const owner = Object.fromEntries(spec3.map(s => [s.id, s.owner]));
-    expect(owner).toMatchObject({ A1: 'ai', A2: 'ai', B1: 'server', B2: 'server', B3: 'server', B4: 'server', C1: 'ai' });
+    expect(owner).toMatchObject({ A1: 'ai', A2: 'server', A3: 'ai', B1: 'server', B2: 'server', B3: 'server', B4: 'server', C1: 'ai' });
   });
 });
 
@@ -108,18 +109,13 @@ describe('Branch 3: area sections', () => {
   });
 
   /**
-   * KNOWN DEVIATION (TD-026): the spec says "A2. Top Schools — AI numbered shortlist (3–5 schools)". The code
-   * renders "A2. Nearby Schools" on the server from the bundled GIAS index, listing ALL schools in range,
-   * because the AI shortlist invented or dropped schools. If either side changes, this test fails so the
-   * deviation is resolved on purpose (update the spec, or the code) rather than drifting further.
+   * RESOLVED (2026-12-01; was TD-026): the spec's A2 is now the server-rendered "Nearby Schools" table (area-schools.js),
+   * matching the code. The model's own shortlist is A3, drawn from that table.
    */
-  test('A2 is a documented deviation: server "Nearby Schools" where the spec has an AI "Top Schools" shortlist', () => {
-    const schools = fetchSchoolsInArea(area.lat, area.lon, 1.5, 10);
-    expect(schools.length).toBeGreaterThan(0);
-    const a2 = renderPartASchools(schools, 'SE16 5LQ', 'SE16');
-    expect(a2.heading).toMatch(/^A2\./);
-    expect(a2.heading).toMatch(/Nearby Schools/);
-    expect(spec3.find(s => s.id === 'A2')).toMatchObject({ title: 'Top Schools', owner: 'ai' });
+  test('A2 is the server-rendered "Nearby Schools" table in the spec and in the code', () => {
+    expect(spec3.find(s => s.id === 'A2')).toMatchObject({ title: 'Nearby Schools', owner: 'server' });
+    const a2 = renderAreaSchools([{ urn: '1', name: 'A School', group: 'primary', label: 'Primary', ages: '3–11', straightMi: 0.4, walk: null, bands: {}, ofsted: null }], { where: 'SE16 5LQ', walkingAvailable: false });
+    expect(a2.heading).toBe('A2. Nearby Schools');
   });
 });
 

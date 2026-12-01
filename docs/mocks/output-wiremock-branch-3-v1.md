@@ -16,7 +16,7 @@ estimates FYE 2018. `lr` = Land Registry Price Paid. `n` = Nomis Census 2021.
 
 ```
 A1. Direct Answer                  ← AI paragraph: "strong for state/private/both/limited"
-A2. Top Schools                    ← AI numbered shortlist (3–5 schools)
+A2. Nearby Schools                 ← server table: every open school within a mile, sorted and banded (2026-12-01)
 A3. Quick Comparison Grid          ← AI lightweight table (Academic | Access | Fit | Flag)
 A4. Area Strengths & Weaknesses    ← AI narrative
 B1. Area Profile                   ← server table (IMD, income, ethnicity, qualifications)
@@ -51,38 +51,28 @@ Flag format: none (informational section, no verdict).
 
 ---
 
-### A2. Top Schools
+### A2. Nearby Schools
 
-AI-written. Numbered shortlist of 3–5 schools within catchment/proximity.
+**Server-rendered (2026-12-01; `area-schools.js`). The AI does not write this section.** One table of every open
+school within a mile as the crow flies of the postcode (any postcode district), sorted by phase group (primary,
+secondary, all-through, sixth form, then special, independent, nursery) and, inside each, by WALKING distance.
 
 ```
-1. **Redriff Primary School** (state, mixed, ages 3–11)
-   - Why it matters: Ofsted Outstanding, strong KS2 results, established catchment
-   - Best for: Families wanting a high-performing state primary within walking distance
-   - Main caution: Tight catchment — address must be within ~0.3 mi for reliable entry
-
-2. **St John's Catholic Primary School** (state, mixed, ages 4–11)
-   - Why it matters: Good Ofsted, strong community reputation, faith-based entry
-   - Best for: Catholic families or those comfortable with faith admissions criteria
-   - Main caution: Faith-based admissions — non-Catholic places extremely limited
-
-3. **Bacon's College** (state, mixed, ages 11–18)
-   - Why it matters: Good Ofsted, Church of England secondary with sixth form
-   - Best for: Families wanting an all-through secondary with faith ethos
-   - Main caution: Progress 8 slightly below national — check latest performance data
-
-4. **City of London Academy** (state, mixed, ages 11–18)
-   - Why it matters: Strong Progress 8, sponsored by City of London, modern facilities
-   - Best for: Ambitious families seeking strong academic progress at secondary
-   - Main caution: Oversubscribed — 4+ applicants per place in recent years
-
-5. **Haberdashers' Aske's Hatcham College** (state, mixed, ages 11–18)
-   - Why it matters: Outstanding Ofsted, consistently high Progress 8, music specialism
-   - Best for: Academically driven families; strong music programme
-   - Main caution: Highly selective — banded admissions with entrance tests for music
+| School | Phase · ages | Walk | Inspection | Results | Overall |
+| **Redriff Primary, City of London Academy** (478 pupils) | Primary · 3–11 | 0.3 mi · 6 min | Outstanding (November 2023) | Strong (reading, writing & maths 89%) | Strong |
+| **St Peter's London Docks CofE Primary School** (232 pupils) | Primary · 3–11 | 1.9 mi · 44 min ⚠ | Outstanding (March 2019, out of date) | Strong (reading, writing & maths 83%) | Strong (results only) |
+| **Cavendish School** (38 pupils) | Special · 11–16 | 1.1 mi · 24 min | — | — | not scored |
 ```
 
-Flag format: none.
+- **Walk** comes from a walking-route service (OpenStreetMap, one request for all schools); ⚠ = at least 1.5x the straight
+  line and at least 0.3 mi further (a river, railway or tunnel). If the service fails: straight-line distances, marked `*`.
+- **Fixed criteria** (printed under the table): Inspection (Ofsted: Outstanding = Strong, Good = Good, Requires
+  improvement = Mixed, Inadequate = Weak; area grades or report cards averaged where there is no single grade; a grade more
+  than six years old is shown as "out of date" and not banded). Results: primary reading, writing & maths vs the national
+  figure (+10 / 0 / -10 points); secondary Attainment 8 vs national (+5 / 0 / -5). Overall: the average of what could be
+  scored, saying "(results only)" or "(inspection only)" when it rests on one measure.
+- Independent, special and nursery schools are listed, not scored. All-through schools are scored on both key stages.
+- If fewer than three secondary or all-through schools are within a mile, a note says so.
 
 ---
 

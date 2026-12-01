@@ -16,6 +16,9 @@ await jest.unstable_mockModule('../../govuk.js', () => ({
   renderPartBArea: jest.fn().mockReturnValue([]),
   fetchSchoolsInArea: jest.fn().mockReturnValue([]),
   renderPartASchools: jest.fn().mockReturnValue(null),
+  getOfstedData: jest.fn().mockResolvedValue(null),
+  safeFetchJson: jest.fn().mockResolvedValue(null),
+  NATIONAL_AVG: { KS2: { PTRWM_EXP: 62 }, KS4: { ATT8SCR: 46.1 } },
 }));
 
 // Mock fetch globally before importing the handler

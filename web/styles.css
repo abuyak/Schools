@@ -909,3 +909,6 @@ input[type="email"]:focus,
 .answer-section--empty { padding-top: 0.45rem; padding-bottom: 0.45rem; opacity: 0.75; }
 .answer-section--empty .answer-section-heading-row h4 { font-size: 0.85rem; font-weight: 600; }
 .answer-section--empty .answer-section-body p { margin: 0.15rem 0 0; font-size: 0.85rem; font-style: italic; }
+
+/* Area school table (Branch 3): a coloured chip for the band word at the start of Inspection / Results / Overall cells. */
+.band-chip { display: inline-block; padding: 0.05rem 0.5rem; margin-right: 0.3rem; border-radius: 999px; font-family: "Trebuchet MS", "Segoe UI", sans-serif; font-size: 0.78rem; font-weight: 700; white-space: nowrap; }

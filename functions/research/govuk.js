@@ -86,7 +86,7 @@ function glog(event, props = {}) {
 //   KS4:     https://explore-education-statistics.service.gov.uk/find-statistics/key-stage-4-attainment
 //   Absence: https://explore-education-statistics.service.gov.uk/find-statistics/pupil-absence-in-schools-in-england
 // ⚠️  Verify and update these figures each November when DfE publishes new provisional data.
-const NATIONAL_AVG = {
+export const NATIONAL_AVG = {
   // KS2 attainment 2024/25 (provisional, published Nov 2025)
   KS2: {
     PTRWM_EXP:              62,   // % meeting expected standard in reading, writing and maths
@@ -255,7 +255,7 @@ async function safeFetchText(url, extraHeaders = {}) {
   return withRetry(attempt);
 }
 
-async function safeFetchJson(url, extraHeaders = {}) {
+export async function safeFetchJson(url, extraHeaders = {}) {
   const tag = url.slice(0, 100);
   const attempt = async () => {
     try {
@@ -1825,7 +1825,8 @@ export async function getLAPerformanceKS4(laCode) {
   return allResults;
 }
 
-export async function getOfstedData(urn) {
+export async function getOfstedData(urn, { light = false } = {}) {
+  // light: the inspection grade only (one page, no report PDF). Used for area tables of 20+ schools.
   // Provider 23 is the current Ofsted URL but is increasingly JS-rendered
   // (returns an 8KB HTML shell with no inspection data). Provider 21 still
   // serves SSR content.  Try 23 first, but fall back to 21 if the response
@@ -1966,9 +1967,13 @@ export async function getOfstedData(urn) {
     pupilExperience: null,
     nextSteps:       null,
   };
+  // pageOverall / pageDate are the LATEST inspection on the page; `overall`/`date` may have fallen back to an older graded one.
+  if (light) return { ...result, pageOverall: overall, pageDate: date };
 
   // ── PDF enrichment ────────────────────────────────────────────────────────
   // Fetch and parse the main report PDF for narrative + sub-grades.
+  // (light mode, used for area tables of 20+ schools, returns before this: page parse + timeline fallback only; under the
+  //  Nov-2025 report cards there may be no single overall grade, but the report-card areas are present.)
   // If the page had no sub-grades (ungraded or old-framework), also fetch
   // the most recent graded inspection PDF for sub-grade fallback.
   let pdfSections = null;
