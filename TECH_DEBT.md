@@ -900,6 +900,32 @@ Facts worth keeping:
 **Done when:** the section shows crimes per 1,000 residents with a comparison to the local authority and England.
 
 
+## TD-036 · Front page: put the question first, make the answer scannable (UX feedback, 2026-12-02)
+**Severity:** Medium: no data is wrong, but the first screen and the answer header decide whether a parent asks a question and whether they read the verdict
+**Files:** `web/index.html` (hero, flow, branch cards, question form, result header), `web/styles.css`, `web/app.js` (`renderBodyText`, header rendering around `resultSummary`), prompt files in `functions/research/.md/` (the summary/verdict wording), `__tests__/browser/*`
+**Source:** a reviewer's annotated screenshot of the live page plus four comments (translated from Russian), taken as one job. In the screenshot the whole top card is crossed out (small eyebrow "Trust-first school choice guidance", the big heading "Ask the four school-choice questions parents actually have." and the paragraph under it), and arrows point from it to the "Three-step flow" block, and from the four branch cards down to the question box.
+
+**What the reviewer asked for (four fixes):**
+1. **Remove the top (hero) section completely** and make the question field the centre of the layout. The first thing on the page is the thing a parent does.
+2. **Move the branch buttons into the middle of the question widget**, with the input. Later, change the inputs with the chosen type: Compare schools gets 2 or 3 separate text fields (one per school); Check an area gets one short field (postcode or area); and so on. Today the textarea and its long placeholder are the same for every branch (the placeholder is a Reigate vs St Paul's comparison even on "Check an area"), so switching a branch looks like it did nothing, and the page does not show that the system adapts to the situation.
+3. **Simplify the headings**, for example a single line such as "Find the right school with confidence" with the question widget directly under it. The "Three-step flow" kicker, the numbered steps and "Pick a question path, then ask once." go (or shrink to a hint inside the widget).
+4. **Give the answer a visual hierarchy.** The reviewer liked what the answer says, but the one thing they care about ("Parish is the better choice") sits in an ordinary paragraph, and most people skim rather than read. Show the verdict with size, weight and colour (a headline verdict, then the supporting points), not as plain body text.
+
+**What is true in the code today (checked, not assumed):**
+- `index.html` has the hero (eyebrow, `h1`, `lede`), then a "flow" section with its own kicker, `h2`, a three-item stepper, the four cards (`.branch-grid`, `data-branch`), then the form. The form is one hidden `branch` input and one `textarea#question` with one placeholder for all branches (plus one help paragraph).
+- The page builds the request from `branch` + `question` only. A multi-field form needs a decision on how fields become the one question string (the backend takes `question`), or on adding structured fields.
+- The answer header is `result-title`, then `result-summary` (the model's summary text, drawn as paragraphs/bullets by `renderBodyText`), then the scorecard. The verdict is whatever the model puts first in the summary; nothing marks it as the verdict. Branch 3 already overrides the scorecard with a computed assessment, so there is precedent for a structured verdict.
+- Related change already shipped (2026-12-02): the branch cards share the full width however many are switched on (feature flags); Branch 4 is off by default. Any new layout must keep that (cards or tabs come from `GET /api/features`; a branch that is off is removed, not hidden).
+
+**Suggested order (each its own PR, each with browser tests):**
+1. Remove the hero, shorten the headings, put the form first (items 1 and 3). Small, no backend change. Test: the form is above the fold on a phone and desktop; no `h1` text from the old hero.
+2. Move the cards into the widget (item 2, part 1). Test: still flag-driven, still full width, selected state, keyboard use.
+3. Per-branch inputs and placeholders (item 2, part 2). Decision needed first: join several fields into one question string (cheap) or send structured fields (backend and prompts change). Start with branch-specific placeholder and help text, which needs neither.
+4. A verdict block at the top of the answer (item 4). Needs a decision: have the model return a separate one-line `verdict` field (prompt and parser change, an `on`/`off` flag test) or lift the first sentence of the summary. A structured field is sturdier; Branch 3 can fill it from its computed assessment, Branch 2 from the comparison, Branch 1 from the scorecard.
+
+**Not decided (needs the user):** whether to keep any "how it works" text anywhere (a one-line hint under the widget is the suggestion); the final wording of the single heading; how many school fields Compare shows (2 or 3).
+**Done when:** a first-time visitor lands on one heading and the question widget with the branch choice inside it, each branch shows inputs and a placeholder that fit it, and the answer opens with a visually dominant verdict. Browser tests cover each step on phone and desktop widths.
+
 ## TD-035 · Coverage ledger: version 1 covers what the DfE publishes and the map cannot reach (2026-12-02)
 **Severity:** Medium: it stops NEW silent gaps; the existing backlog is still there
 **Files:** `docs/coverage/ees-ledger.json`, `scripts/build-coverage-ledger.mjs`, `functions/research/ees-school.js` (`eesCoverage`, `KS5_OVERLAY`), `__tests__/unit/ees-coverage.test.js`

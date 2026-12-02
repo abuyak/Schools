@@ -670,3 +670,7 @@ docs and stray `tests/async_test.txt`.
 ## 2026-12-02 — Branch cards share the full width
 - `.branch-grid` was a fixed four-column grid, so with Branch 4 off the three cards filled only three quarters of the frame. Now one column per card (`grid-auto-flow: column`), so 2, 3 or 4 cards fill the row; on a tablet-width page (two columns) an odd last card spans the whole row. Browser tests for 3, 2 and 4 cards and the tablet case (they fail on the old CSS).
 
+## 2026-12-02 — Ticket TD-036: front-page UX feedback
+- A reviewer's annotated screenshot and four comments (remove the hero, put the branch choice inside the question widget with per-branch inputs, simplify the headings, make the verdict stand out in the answer) are logged as one ticket, TD-036 in `TECH_DEBT.md`, with the code facts checked and a four-PR order. Nothing built yet; three questions for the user are listed there.
+- Deployed: branch cards share the full width (PR #82, `5e37c45`).
+
