@@ -901,6 +901,16 @@ Facts worth keeping:
 **Done when:** the section shows crimes per 1,000 residents with a comparison to the local authority and England.
 
 
+## TD-034 · Feature flags: phase 1 done; what is still open (2026-12-02)
+**Severity:** Medium: only the branches and the platform features are switchable; the sections and lookups inside a branch are not yet
+**Files:** `functions/research/features.js`, `index.js`, `web/app.js`, `web/feature-defaults.js`, `template.yaml`
+- **Done (phase 1):** registry + resolver, `GET /api/features`, branch gating (refused before any lookup or model call), analytics / feedback form / section thumbs / paywall as features, page defaults, coverage guard, smoke check.
+- **Phase 2:** register the sections and lookups of every branch (B1-B4, A2, nearby crime, stations, walking routes, required web search) under their branch, and gate the work behind them, with an off test each.
+- **Phase 3:** split `index.js` (1,800+ lines, a hard-coded `if (branch === ...)` block per branch) into one module per branch behind a common interface, one branch per PR.
+- **A console edit of `FEATURES` is lost at the next deploy** (CloudFormation rewrites the environment). A lasting change today means changing a default in `features.js`. Better: pass a GitHub repository variable to `sam deploy --parameter-overrides`; not done because the quoting could not be tested here.
+- Flags are read from the environment on every request; there is no history of who changed what or when (a settings file in S3 or a small admin page would give that).
+**Done when:** every section and lookup is a registered feature with on and off tests, and a flag change survives a deploy.
+
 ## TD-033 · Branch 3: housing and sources limits (2026-12-01)
 **Severity:** Low-Medium
 **Files:** `functions/research/govuk.js` (`summarisePricePaid`), `index.js`

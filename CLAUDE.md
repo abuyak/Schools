@@ -18,6 +18,11 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 **Keep the project log current:**
 - Append an entry to `PROJECT_LOG.md` after each working session or change set: date, what changed, why, commit hashes.
 
+**Feature flags (`functions/research/features.js`):**
+- Anything switchable is a feature in the registry (a branch is a feature; sections and lookups sit under their branch). Gate the WORK, not just the output: a feature that is off must not fetch, call the model or draw anything.
+- Adding one needs an `on` and an `off` test, tagged `[flag <id> on]` / `[flag <id> off]` (or `flagTest('<id>', 'on'|'off', ...)`); `unit/feature-coverage.test.js` fails without both, and fails if `web/feature-defaults.js` differs from the registry.
+- Flip one without a deploy: set the Lambda env var `FEATURES` (`branch.4:off,platform.paywall:on`). The next deploy resets it from `template.yaml`.
+
 **Keep it simple:**
 - govuk.js is large. Make surgical edits; don't rewrite functions unless necessary.
 - Prompt files are short — edit directly.
@@ -95,6 +100,7 @@ Branch 2 also uses two calls (comparison summary, then analysis). Branches 3 and
 | File | Role |
 |---|---|
 | `functions/research/index.js` | Lambda handler — validation, prompt loading, OpenAI call, response parsing |
+| `functions/research/features.js` | The feature registry: every branch, section, lookup and platform feature (analytics, feedback form, section thumbs, paywall) with a parent and a default; `resolveFeatures()` applies the `FEATURES` env var and an admin-only `_features` override. A feature is on only if its ancestors are. `GET /api/features` tells the page. Page defaults: `web/feature-defaults.js` |
 | `functions/research/govuk.js` | All UK government data fetching (~3,300 lines) — GIAS, Ofsted, DfE performance, financial, area/census |
 | `functions/research/local-data.js` | Zero-latency bundled data lookups (DfE ethnicity index) |
 | `functions/research/police-uk.js` | Branch 3 B2 crime: Police UK street-level API, counts by category, compared with the same count around eight points two miles away; honest about what counts are |

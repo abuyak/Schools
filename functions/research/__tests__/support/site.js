@@ -11,6 +11,7 @@ import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import playwright from 'playwright';
+import { resolveFeatures, publicFeatures } from '../../features.js';
 
 const WEB = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '..', '..', '..', 'web');
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json' };
@@ -41,7 +42,7 @@ export async function launch() {
 const CORS = {
   'access-control-allow-origin': '*',
   'access-control-allow-headers': '*',
-  'access-control-allow-methods': 'POST, OPTIONS',
+  'access-control-allow-methods': 'GET, POST, OPTIONS',
 };
 
 /**
@@ -52,19 +53,27 @@ const CORS = {
  * @param {(payload:object)=>{status?:number, body?:object|string, abort?:boolean, delayMs?:number}} o.respond
  *        what the "Lambda" answers to each research POST
  * @param {{width:number,height:number}} [o.viewport]
+ * @param {string} [o.features]       the FEATURES setting the "server" has (e.g. 'platform.paywall:on,branch.4:off'); default = nothing overridden
+ * @param {'fail'|'slow'} [o.featuresMode]  'fail' = GET /api/features errors (the page must use its built-in defaults)
  * @returns {Promise<{page, requests:object[], analytics:object[], pageErrors:string[], close:()=>Promise<void>}>}
  */
-export async function openSite({ browser, port, respond, viewport = { width: 1280, height: 900 } }) {
+export async function openSite({ browser, port, respond, viewport = { width: 1280, height: 900 }, features = '', featuresMode }) {
   const context = await browser.newContext({ viewport });
   const page = await context.newPage();
   const requests = [];     // research payloads the page sent
   const analytics = [];    // analytics events the page sent
+  const featureRequests = [];   // GET /api/features calls
   const pageErrors = [];   // uncaught JS errors in the page
   page.on('pageerror', e => pageErrors.push(String(e)));
 
   await page.route(/lambda-url\.eu-west-2\.on\.aws/, async (route) => {
     const req = route.request();
     if (req.method() === 'OPTIONS') return route.fulfill({ status: 204, headers: CORS });
+    if (req.method() === 'GET' && /\/api\/features$/.test(new URL(req.url()).pathname)) {
+      featureRequests.push(req.url());
+      if (featuresMode === 'fail') return route.abort('failed');
+      return route.fulfill({ status: 200, headers: CORS, contentType: 'application/json', body: JSON.stringify({ httpStatus: 200, features: publicFeatures(resolveFeatures({ setting: features }).flags) }) });
+    }
     const isAnalytics = /\/api\/analytics\/click$/.test(new URL(req.url()).pathname);
     const payload = JSON.parse(req.postData() ?? '{}');
     if (isAnalytics) { analytics.push(payload); return route.fulfill({ status: 200, headers: CORS, contentType: 'application/json', body: '{}' }); }
@@ -79,7 +88,7 @@ export async function openSite({ browser, port, respond, viewport = { width: 128
   });
 
   await page.goto(`http://${HOST}:${port}/`);
-  return { page, requests, analytics, pageErrors, close: () => context.close() };
+  return { page, requests, analytics, featureRequests, pageErrors, close: () => context.close() };
 }
 
 /** Types a question into the open page and submits it. */

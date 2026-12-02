@@ -26,7 +26,19 @@ async function fetchWithRetry(url, options, { maxAttempts = 3, delayMs = 3000 } 
   return lastRes;
 }
 
+import { FEATURES } from '../../features.js';
+
 describe('Smoke — deployed Lambda', () => {
+
+  // A deploy resets the Lambda's environment from template.yaml, so right after one the flags must be the registry defaults.
+  // This catches a stray FEATURES override that would silently switch a branch or section off in production.
+  test('GET /api/features reports every feature at its default', async () => {
+    const res = await fetchWithRetry(new URL('api/features', LAMBDA_URL).toString(), { method: 'GET', signal: AbortSignal.timeout(15_000) });
+    expect(res.status).toBe(200);
+    expect(res.headers.get('cache-control')).toBe('no-store');
+    const body = await res.json();
+    expect(body.features).toEqual(Object.fromEntries(Object.entries(FEATURES).map(([id, f]) => [id, f.default])));
+  });
 
   test('returns a completed research response with valid structure', async () => {
     const res = await fetchWithRetry(LAMBDA_URL, {

@@ -1,8 +1,18 @@
 (function () {
   "use strict";
 
-  const ENABLE_PAYWALL = false;
-  const ENABLE_SECTION_FEEDBACK = true; // per-section thumbs up/down
+  // ── Feature flags ─────────────────────────────────────────────────────────────────────────────
+  // What is switched on is decided by the server (functions/research/features.js, GET /api/features). Until it answers,
+  // or if it never does, the page uses the defaults in feature-defaults.js. A feature that is off is REMOVED from the
+  // page, not just hidden, and its analytics are not sent.
+  var API_BASE = "https://ep6az35owvnis2c6n6wcl7axyy0elrlh.lambda-url.eu-west-2.on.aws";
+  var features = Object.assign({}, window.SS_FEATURE_DEFAULTS || {});
+  function isOn(id) { return features[id] === true; }
+  function featureForEvent(name) {
+    if (name === "feedback_submit") return "platform.feedback_form";
+    if (name === "section_feedback") return "platform.section_feedback";
+    return "platform.analytics";
+  }
 
   const form = document.getElementById("question-form");
   const branchInput = document.getElementById("branch-input");
@@ -65,6 +75,13 @@
   // Sends to the local server (relative path) in dev, or to the Lambda
   // Function URL in production, since CloudFront only routes /api/research.
   function trackEvent(name, props) {
+    featuresReady.then(function () {
+      if (!isOn(featureForEvent(name))) return;
+      sendEvent(name, props);
+    });
+  }
+
+  function sendEvent(name, props) {
     try {
       var payload = Object.assign({ event: name }, props || {});
       var body = JSON.stringify(payload);
@@ -100,6 +117,34 @@
         }).catch(function () {});
       }
     } catch (_e) {}
+  }
+
+  // Asks the server what is on (3 s at most), then removes whatever is off. Never rejects: a failure means "use the defaults".
+  var featuresReady = (function () {
+    var ctl = typeof AbortController === "function" ? new AbortController() : null;
+    var timer = ctl ? setTimeout(function () { ctl.abort(); }, 3000) : null;
+    return fetch(API_BASE + "/api/features", { cache: "no-store", credentials: "omit", signal: ctl ? ctl.signal : undefined })
+      .then(function (r) { return r.ok ? r.json() : null; })
+      .then(function (data) { if (data && data.features) features = Object.assign({}, features, data.features); })
+      .catch(function () {})
+      .then(function () { if (timer) clearTimeout(timer); applyFeatures(); });
+  })();
+
+  function applyFeatures() {
+    var cards = branchGrid.querySelectorAll("[data-branch]");
+    cards.forEach(function (card) {
+      var n = (card.getAttribute("data-branch") || "").replace("prompt_branch_", "");
+      if (!isOn("branch." + n)) card.remove();
+    });
+    var left = branchGrid.querySelectorAll("[data-branch]");
+    if (!left.length) {
+      branchGrid.textContent = "No question paths are available right now. Please try again later.";
+      form.remove();            // removed, not hidden: the stylesheet overrides [hidden] on this panel
+    } else if (!branchGrid.querySelector('[data-branch="' + branchInput.value + '"]')) {
+      selectBranch(left[0].getAttribute("data-branch"));
+    }
+    if (!isOn("platform.feedback_form")) { var fp = document.getElementById("feedback-panel"); if (fp) fp.remove(); }
+    if (!isOn("platform.paywall")) { premiumPanel.remove(); }
   }
 
   function selectBranch(branch) {
@@ -485,7 +530,7 @@
       headingRow.appendChild(heading);
 
       // Per-section feedback mini-widget (beta)
-      if (ENABLE_SECTION_FEEDBACK && !section._empty) {   // nothing to rate on a "no data" marker
+      if (isOn("platform.section_feedback") && !section._empty) {   // nothing to rate on a "no data" marker
         const secHeading = section.heading || "";
 
         const mini = document.createElement("span");
@@ -564,7 +609,7 @@
       sectionsToolbar.hidden = true;
     }
 
-    if (ENABLE_PAYWALL) {
+    if (isOn("platform.paywall")) {
       premiumPanel.hidden = false;
       renderList(premiumPoints, result.premiumPoints || []);
       gateNote.textContent = result.gate && result.gate.note ? result.gate.note : "";
@@ -668,7 +713,7 @@
   // ── Per-section thumbs (beta) ────────────────────────────────────────
 
   answerSections.addEventListener("click", function (e) {
-    if (!ENABLE_SECTION_FEEDBACK) return;
+    if (!isOn("platform.section_feedback")) return;
 
     var btn = e.target.closest(".sfm-btn");
     if (!btn || btn.classList.contains("sfm-send")) return;
@@ -754,8 +799,8 @@
 
   form.addEventListener("submit", submitQuestion);
   selectBranch(branchInput.value);
-  if (!ENABLE_PAYWALL) {
-    premiumPanel.hidden = true;
+  if (!isOn("platform.paywall")) {
+    premiumPanel.hidden = true;        // applyFeatures() removes it once the server has answered
   }
 
 })();

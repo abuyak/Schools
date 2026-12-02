@@ -9,10 +9,17 @@ import { fakeModel } from './fake-model.js';
 import { SCENARIOS, eventFor, ENV } from './scenarios.js';
 import { resetEesLookupCache } from '../../ees-school.js';
 
-export async function runScenario(name, { model: modelOpts = {}, override, stubs } = {}) {
+/**
+ * @param {object} [o]
+ * @param {Record<string,string|undefined>} [o.env]   environment variables for THIS run only (e.g. { FEATURES: 'branch.3:off' }); restored afterwards
+ * @param {object} [o.bodyExtras]                     extra request-body fields (e.g. { _adminKey, _features })
+ */
+export async function runScenario(name, { model: modelOpts = {}, override, stubs, env = {}, bodyExtras = {} } = {}) {
   const s = SCENARIOS.find(x => x.name === name);
   if (!s) throw new Error(`unknown scenario ${name}`);
   Object.assign(process.env, ENV);
+  const saved = {};
+  for (const [k, v] of Object.entries(env)) { saved[k] = process.env[k]; if (v === undefined) delete process.env[k]; else process.env[k] = v; }
   resetEesLookupCache();                                   // each cassette is self-contained
   const { handler } = await import('../../index.js');
   const model = fakeModel({ branch: s.branch, ...modelOpts });
@@ -21,7 +28,10 @@ export async function runScenario(name, { model: modelOpts = {}, override, stubs
   const realLog = console.log;
   console.log = (line) => { try { logs.push(JSON.parse(line)); } catch { /* not a structured log line */ } };
   let res;
-  try { res = await handler(eventFor(s)); } finally { console.log = realLog; http.restore(); }
+  try { res = await handler(eventFor(s, bodyExtras)); } finally {
+    console.log = realLog; http.restore();
+    for (const [k, v] of Object.entries(saved)) { if (v === undefined) delete process.env[k]; else process.env[k] = v; }
+  }
   return {
     scenario: s,
     statusCode: res.statusCode,
@@ -31,5 +41,6 @@ export async function runScenario(name, { model: modelOpts = {}, override, stubs
     modelCalls: model.calls,
     modelPayloads: model.payloads,
     unmatched: http.unmatched,
+    requested: http.requested,
   };
 }

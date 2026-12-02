@@ -48,12 +48,14 @@ export function loadCassette(name) {
 export function installHttp({ mode, name, model, stubs = DEFAULT_STUBS, override }) {
   const realFetch = globalThis.fetch;
   const unmatched = [], modelCalls = [], recorded = [];
+  const requested = [];      // every URL asked for (model, stubbed, replayed or recorded), so a test can prove a lookup was NOT made
   const cassette = mode === 'replay' ? loadCassette(name) : null;
   const used = new Map();
 
   globalThis.fetch = async (input, init = {}) => {
     const url = typeof input === 'string' ? input : input.url;
     const method = (init.method ?? 'GET').toUpperCase();
+    requested.push(`${method} ${url}`);
 
     if (isModel(url)) {
       const payload = init.body ? JSON.parse(init.body) : {};
@@ -93,7 +95,7 @@ export function installHttp({ mode, name, model, stubs = DEFAULT_STUBS, override
   };
 
   return {
-    unmatched, modelCalls, recorded,
+    unmatched, modelCalls, recorded, requested,
     restore: () => { globalThis.fetch = realFetch; },
     save: (meta = {}, { merge = false } = {}) => {
       mkdirSync(HTTP_DIR, { recursive: true });

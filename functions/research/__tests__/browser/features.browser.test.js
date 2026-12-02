@@ -1,0 +1,178 @@
+/**
+ * BROWSER — feature flags on the real page (web/app.js + feature-defaults.js), with the "server" answering GET /api/features.
+ * Titles carry [flag <id> on] / [flag <id> off]: __tests__/unit/feature-coverage.test.js fails if a feature has neither.
+ * OFF means REMOVED from the page (not just hidden) and its analytics are not sent.
+ */
+import { startStaticServer, launch, openSite, ask } from '../support/site.js';
+import { flagTest } from '../support/flag-test.js';
+
+const SLOW = 120_000;
+const REPORT = { status: 'completed', httpStatus: 200, title: 'T', summary: 'A verdict.', scorecard: [], sections: [{ heading: 'A1. Direct Answer', body: 'Something useful.', flag: 'none' }, { heading: 'B2. Crime & Safety', body: 'Some facts.', flag: 'none' }] };
+let server, browser;
+beforeAll(async () => { server = await startStaticServer(); browser = await launch(); }, SLOW);
+afterAll(async () => { await browser?.close(); await server?.close(); });
+
+/** Opens the page with the server's FEATURES setting, optionally asks one question, and waits for the page to have heard the flags. */
+async function open(features = '', { featuresMode, ask: q = false, branch = 'prompt_branch_3', viewport } = {}) {
+  const site = await openSite({ browser, port: server.port, features, featuresMode, viewport, respond: () => ({ body: REPORT }) });
+  await until(() => site.featureRequests.length >= 1);
+  await site.page.waitForTimeout(150);                              // let applyFeatures() run
+  if (q) {
+    await ask(site.page, { branch, question: 'What are the schools like near SE16 5LQ?' });
+    await site.page.waitForSelector('#result-card:not([hidden])');
+  }
+  return site;
+}
+async function until(fn, ms = 4000) { const t = Date.now(); while (Date.now() - t < ms) { if (fn()) return true; await new Promise(r => setTimeout(r, 40)); } return false; }
+const count = (page, sel) => page.locator(sel).count();
+const names = (site) => site.analytics.map(a => a.event);
+
+const cardOn = (n) => async () => {
+  const id = `prompt_branch_${n}`;
+  const site = await open('');
+  try {
+    expect(await count(site.page, `[data-branch="${id}"]`)).toBe(1);
+    await site.page.click(`[data-branch="${id}"]`);
+    expect(await site.page.inputValue('#branch-input')).toBe(id);
+  } finally { await site.close(); }
+};
+const cardOff = (n) => async () => {
+  const id = `prompt_branch_${n}`;
+  const site = await open(`branch.${n}:off`);
+  try {
+    expect(await count(site.page, `[data-branch="${id}"]`)).toBe(0);
+    expect(await count(site.page, '[data-branch]')).toBe(3);
+    const chosen = await site.page.inputValue('#branch-input');
+    expect(chosen).not.toBe(id);
+    expect(await count(site.page, `[data-branch="${chosen}"].is-selected`)).toBe(1);
+    expect(site.pageErrors).toEqual([]);
+  } finally { await site.close(); }
+};
+describe('a branch is a feature: its question card', () => {
+  flagTest('branch.1', 'on', 'its card is on the page and choosing it selects it', cardOn(1), SLOW);
+  flagTest('branch.1', 'off', 'its card is REMOVED (not hidden), the other three stay, one of them is selected', cardOff(1), SLOW);
+  flagTest('branch.2', 'on', 'its card is on the page and choosing it selects it', cardOn(2), SLOW);
+  flagTest('branch.2', 'off', 'its card is REMOVED (not hidden), the other three stay, one of them is selected', cardOff(2), SLOW);
+  flagTest('branch.3', 'on', 'its card is on the page and choosing it selects it', cardOn(3), SLOW);
+  flagTest('branch.3', 'off', 'its card is REMOVED (not hidden), the other three stay, one of them is selected', cardOff(3), SLOW);
+  flagTest('branch.4', 'on', 'its card is on the page and choosing it selects it', cardOn(4), SLOW);
+  flagTest('branch.4', 'off', 'its card is REMOVED (not hidden), the other three stay, one of them is selected', cardOff(4), SLOW);
+});
+
+test('with every branch off the page says so plainly and offers no form', async () => {
+  const site = await open('branch.1:off,branch.2:off,branch.3:off,branch.4:off');
+  try {
+    expect(await count(site.page, '[data-branch]')).toBe(0);
+    expect(await site.page.textContent('#branch-grid')).toMatch(/No question paths are available right now/);
+    expect(await site.page.isVisible('#question-form')).toBe(false);
+    expect(site.pageErrors).toEqual([]);
+  } finally { await site.close(); }
+}, SLOW);
+
+describe('platform.analytics', () => {
+  test('[flag platform.analytics on] branch chosen, question sent and result shown are reported', async () => {
+    const site = await open('', { ask: true });
+    try {
+      await until(() => names(site).includes('result_rendered'));
+      expect(names(site)).toEqual(expect.arrayContaining(['branch_selected', 'question_submitted', 'result_rendered']));
+    } finally { await site.close(); }
+  }, SLOW);
+
+  test('[flag platform.analytics off] NOTHING is sent for those three, the page still works, and the feedback form still can report', async () => {
+    const site = await open('platform.analytics:off', { ask: true });
+    try {
+      await site.page.waitForTimeout(400);
+      expect(names(site).filter(e => ['branch_selected', 'question_submitted', 'result_rendered'].includes(e))).toEqual([]);
+      expect(await site.page.textContent('#result-title')).toBe('T');
+      await site.page.fill('#feedback-text', 'still works');
+      await site.page.click('#feedback-submit');
+      await until(() => names(site).includes('feedback_submit'));
+      expect(names(site)).toEqual(['feedback_submit']);
+    } finally { await site.close(); }
+  }, SLOW);
+});
+
+describe('platform.feedback_form', () => {
+  test('[flag platform.feedback_form on] the form is there and sends the text', async () => {
+    const site = await open('', { ask: true });
+    try {
+      expect(await count(site.page, '#feedback-panel')).toBe(1);
+      await site.page.fill('#feedback-text', 'B4 was useful');
+      await site.page.click('#feedback-submit');
+      await until(() => names(site).includes('feedback_submit'));
+      expect(site.analytics.find(a => a.event === 'feedback_submit')).toMatchObject({ text: 'B4 was useful' });
+    } finally { await site.close(); }
+  }, SLOW);
+
+  test('[flag platform.feedback_form off] the form is REMOVED and no feedback is sent; thumbs and analytics carry on', async () => {
+    const site = await open('platform.feedback_form:off', { ask: true });
+    try {
+      expect(await count(site.page, '#feedback-panel')).toBe(0);
+      expect(await count(site.page, '#feedback-submit')).toBe(0);
+      await until(() => names(site).includes('result_rendered'));
+      expect(names(site)).not.toContain('feedback_submit');
+      expect(await count(site.page, '.sfm-btn')).toBeGreaterThan(0);
+    } finally { await site.close(); }
+  }, SLOW);
+});
+
+describe('platform.section_feedback', () => {
+  test('[flag platform.section_feedback on] each section has thumbs, and a click reports the section', async () => {
+    const site = await open('', { ask: true });
+    try {
+      expect(await count(site.page, '.sfm-btn')).toBeGreaterThan(0);
+      await site.page.locator('.sfm-btn').first().click();
+      await until(() => names(site).includes('section_feedback'));
+      expect(site.analytics.find(a => a.event === 'section_feedback')).toMatchObject({ section: 'A1. Direct Answer' });
+    } finally { await site.close(); }
+  }, SLOW);
+
+  test('[flag platform.section_feedback off] no thumbs are drawn on any section; the sections themselves still are; the feedback form stays', async () => {
+    const site = await open('platform.section_feedback:off', { ask: true });
+    try {
+      expect(await count(site.page, '.sfm-btn')).toBe(0);
+      expect(await count(site.page, '.answer-section')).toBe(2);
+      expect(await count(site.page, '#feedback-panel')).toBe(1);
+      await site.page.waitForTimeout(300);
+      expect(names(site)).not.toContain('section_feedback');
+    } finally { await site.close(); }
+  }, SLOW);
+});
+
+describe('platform.paywall', () => {
+  test('[flag platform.paywall on] the panel is shown with the answer', async () => {
+    const site = await open('platform.paywall:on', { ask: true });
+    try {
+      expect(await count(site.page, '#premium-panel')).toBe(1);
+      expect(await site.page.isVisible('#premium-panel')).toBe(true);
+    } finally { await site.close(); }
+  }, SLOW);
+
+  test('[flag platform.paywall off] the panel is REMOVED from the page (it is off by default)', async () => {
+    const site = await open('', { ask: true });
+    try {
+      expect(await count(site.page, '#premium-panel')).toBe(0);
+      expect(site.pageErrors).toEqual([]);
+    } finally { await site.close(); }
+  }, SLOW);
+});
+
+describe('when the server cannot be asked', () => {
+  test('GET /api/features failing → the page uses its built-in defaults: all four cards, feedback and thumbs, analytics, no paywall', async () => {
+    const site = await open('branch.3:off', { featuresMode: 'fail', ask: true });      // the server WOULD say branch 3 is off, but cannot be reached
+    try {
+      expect(await count(site.page, '[data-branch]')).toBe(4);
+      expect(await count(site.page, '#feedback-panel')).toBe(1);
+      expect(await count(site.page, '.sfm-btn')).toBeGreaterThan(0);
+      expect(await count(site.page, '#premium-panel')).toBe(0);
+      await until(() => names(site).includes('result_rendered'));
+      expect(names(site)).toEqual(expect.arrayContaining(['branch_selected', 'question_submitted', 'result_rendered']));
+      expect(site.pageErrors).toEqual([]);
+    } finally { await site.close(); }
+  }, SLOW);
+
+  test('the page asks the server once, at load, and sends no research request until the user asks', async () => {
+    const site = await open('');
+    try { expect(site.featureRequests).toHaveLength(1); expect(site.requests).toEqual([]); } finally { await site.close(); }
+  }, SLOW);
+});

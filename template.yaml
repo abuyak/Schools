@@ -31,6 +31,10 @@ Globals:
         # intermediate fetch steps). Leave '0' in production — only start/done,
         # the per-school manifest, and hard failures are logged by default.
         GOVUK_VERBOSE_LOGS: '0'
+        # Feature flags (functions/research/features.js): "id:off,id:on", e.g. "branch.4:off,platform.paywall:on".
+        # Empty = every feature at its default. Edit it in the Lambda console to switch a feature at once, no deploy;
+        # the NEXT deploy rewrites the environment from this file, so a lasting change belongs in features.js defaults.
+        FEATURES: ''
 
 Resources:
 
