@@ -476,13 +476,15 @@ describe('Branch 3: the header summary and C1 (how the answer is laid out)', () 
   }, SLOW);
 });
 
-describe('Branch 3: C4 sources are written by the server, and web research is required', () => {
+const ADMISSIONS_ON = { FEATURES: 'branch.3.web_admissions:on' };      // the web research into admissions is OFF by default (features.js)
+
+describe('Branch 3: C4 sources are written by the server; with web admissions research ON the model is required to search', () => {
   const c4 = async (opts) => (opts ? await runScenario('b3-se16-area', opts) : await run('b3-se16-area')).body.sections.find(x => /^C4\./.test(x.heading));
 
-  test('the model is REQUIRED to use web search (it skipped it when allowed, and then cited nothing)', async () => {
-    const { modelPayloads } = await run('b3-se16-area');
+  test('web admissions research ON: the model is REQUIRED to use web search (it skipped it when allowed, and then cited nothing)', async () => {
+    const { modelPayloads } = await runScenario('b3-se16-area', { env: ADMISSIONS_ON });
     expect(modelPayloads[0].tool_choice).toBe('required');
-  });
+  }, SLOW);
 
   test('Branch 1 keeps tool_choice auto: only Branch 3 pays for mandatory research', async () => {
     const { modelPayloads } = await run('b1-redriff-primary');
@@ -494,8 +496,12 @@ describe('Branch 3: C4 sources are written by the server, and web research is re
     for (const n of ['Get Information About Schools', 'Police UK', 'Census 2021 via Nomis', 'NaPTAN', 'OpenStreetMap routing']) expect(body).toContain(n);
   });
 
-  test('when the model retrieved no web pages, C4 says admissions were NOT checked', async () => {
-    expect((await c4()).body).toMatch(/none\. The AI retrieved no web pages for this answer, so admissions rules were NOT checked/);
+  test('web admissions research ON but the model retrieved no web pages: C4 says admissions were NOT checked', async () => {
+    expect((await c4({ env: ADMISSIONS_ON })).body).toMatch(/none\. The AI retrieved no web pages for this answer, so admissions rules were NOT checked/);
+  }, SLOW);
+
+  test('web admissions research OFF (the default): C4 says it is switched off and to read each school\'s own policy', async () => {
+    expect((await c4()).body).toMatch(/Secondary Sources:\*\* none\. Web research is switched off for this report, so admissions rules are NOT checked here: read each school's own admissions policy/);
   });
 
   test('a made-up C4 from the model is replaced', async () => {

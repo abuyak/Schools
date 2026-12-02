@@ -147,10 +147,20 @@ inferred from behaviour. **Add a row for every deploy.**
 | 2026-12-02 (PR #73) | CI | `master` `8f1bdea` — feature flags phase 1 + the `FEATURES` repository variable passed to `sam deploy`. Run 46862285260 green incl. smoke (live flags checked against defaults + variable). First deploy to use the new parameter step | success |
 | 2026-12-02 (PR #74) | CI | `master` `dc8f8e0` — router calls keep a 1.2 s gap and retry 429 after Retry-After. Run 46867817326 green incl. smoke. Live check did NOT fix the fallback (see log) | success |
 | 2026-12-02 (PR #75) | CI | `master` `756044a` — ONE walking-route request per search (schools and stations together), 14 s timeout, timeouts not retried. Run 46871745073 | see the entry below |
+| 2026-12-02 (PR #76) | CI | `master` `a66e5d7` — layout repairs: A3 Child fit, A4 Weaknesses, Branch 1 C1/C2, Branch 3 B1 header. Run 46880111939 green incl. smoke; live check OK |  success |
 
 ---
 
 ## Change Log
+
+### 2026-12-02 (later 5) — `branch.3.web_admissions`: web research into admissions as a feature flag, off by default
+
+- **Owner's call:** unsure Branch 3 needs admissions research at all; asked for a feature flag. Reasons it earns little: the model was forced to search (`tool_choice: required`) yet the live runs retrieved no pages (C4 said admissions were NOT checked), the forced search adds time and cost to every search, and what matters for choosing already comes from the register without a search (faith-limited, single-sex and selective schools are flagged, and "Access realism" is computed from them). Branches 1, 2 and 4, where a named school makes admissions meaningful, are unchanged.
+- **Owner's question: does a flag that is off still cost tokens in the model call?** Only if the flag gates the output but not the prompt. So the rule (now in CLAUDE.md and the architecture page) is: gate the prompt and the tools as well. A branch that is off is refused before any model call (nothing spent). For this flag, off means: no `web_search` tool in the request, no `tool_choice`, no `include`, and the prompt's "You MUST run web searches" paragraph replaced by "Do NOT search the web" (prompt blocks `<!-- if:id -->` and `<!-- if:!id -->`, removed by `applyPromptFeatures` before the request). The tests assert the payload no longer contains the tool or the text, and that the off request is smaller than the on one. Server-rendered sections (B1-B4) are not written by the model, so switching one of those off will save its lookups, not model tokens; model-written sections will need their prompt text wrapped the same way.
+- **Behaviour change on deploy:** Branch 3 stops searching the web by default. C4 now says "Web research is switched off for this report, so admissions rules are NOT checked here: read each school's own admissions policy". To switch it back on: set the GitHub variable `FEATURES` to `branch.3.web_admissions:on` and Run workflow (or edit the Lambda variable for an instant change).
+- Also confirmed live after #76: B1 header row, A3 table rows complete, A4 "Weaknesses:" on its own line, Branch 1 C1 with no leading pipe, C2 "Reasons to think twice" its own heading, and both A2 and B4 with real walking times from the one router request.
+- Tests: 941 offline (29 suites) + 67 browser: `[flag branch.3.web_admissions on]` and `[flag ... off]` (payload, prompt and C4), `applyPromptFeatures` (on, off, parent off, unknown id, no markers, no blank-line runs), and the page-defaults check now only covers branch and platform features (the page does not need the server's lookups).
+- Commits: this change, after `a66e5d7`.
 
 ### 2026-12-02 (later 4) — A3 "Child fit" inside the table again, "Weaknesses:" run on in A4, Branch 1 C1/C2 layout, B1's first table
 

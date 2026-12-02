@@ -6,7 +6,7 @@ import { fetchCrimeSummary, crimeModelBlock } from './police-uk.js';
 import { buildStationRows, stationDestinations, stationsModelBlock } from './stations.js';
 import { originNote, placeLabel } from './area-origin.js';
 import { tidySections } from './format-fixes.js';
-import { resolveFeatures, isOn, publicFeatures, BRANCH_FEATURES, featureForEvent } from './features.js';
+import { resolveFeatures, isOn, applyPromptFeatures, publicFeatures, BRANCH_FEATURES, featureForEvent } from './features.js';
 import { buildAreaSchoolRows, fetchWalkingBatch, renderAreaSchools, areaSchoolsModelBlock, assessArea, areaScorecard, summaryWithRealityCheck, liftChildFitOut, splitStrengthsWeaknesses, alignC1Ratings, branch3Sources, RADIUS_MILES } from './area-schools.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -1735,6 +1735,7 @@ export const handler = async (event) => {
   }
 
   const isReasoningModel = /^o\d/i.test(model);
+  const webSearchOn = body.branch !== 'prompt_branch_3' || isOn(features, 'branch.3.web_admissions');
 
   let apiResponse;
   let openaiMs = 0;
@@ -1742,15 +1743,18 @@ export const handler = async (event) => {
     const openaiT0 = Date.now();
     const requestPayload = {
       model,
-      tools: [{
-        type: 'web_search',
-        user_location: { type: 'approximate', country: 'GB', city: 'London', region: 'London', timezone: 'Europe/London' },
-        external_web_access: true,
-      }],
-      // Branch 3 must actually research admissions for its shortlist (it skipped web search entirely when allowed to, and so checked nothing)
-      tool_choice: body.branch === 'prompt_branch_3' ? 'required' : 'auto',
-      include: ['web_search_call.action.sources'],
-      instructions,
+      // Web search. Branch 3 only gets it when branch.3.web_admissions is ON (then it MUST search: it skipped it when merely allowed, and
+      // so checked nothing). Off = the tool is not in the request at all, so no search calls, no search results in the context, no tokens.
+      ...(webSearchOn ? {
+        tools: [{
+          type: 'web_search',
+          user_location: { type: 'approximate', country: 'GB', city: 'London', region: 'London', timezone: 'Europe/London' },
+          external_web_access: true,
+        }],
+        tool_choice: body.branch === 'prompt_branch_3' ? 'required' : 'auto',
+        include: ['web_search_call.action.sources'],
+      } : {}),
+      instructions: applyPromptFeatures(instructions, features),       // text that belongs to a feature that is off is not sent
       input: body.question,
       max_output_tokens: parseInt(process.env.OPENAI_MAX_TOKENS ?? '8000', 10),
       text: { format: RESPONSE_SCHEMA },
@@ -1805,7 +1809,7 @@ export const handler = async (event) => {
     // C4 is written by code from what was actually fetched; the model's own list contained URLs it never retrieved
     const hasSecondary = (result.sections ?? []).some(sec => /^Secondary Sources$/i.test(sec.heading ?? ''));
     for (const sec of result.sections ?? []) {
-      if (/^(C4\.\s*)?(Primary )?Sources?$/i.test(sec.heading ?? '')) { sec.heading = 'C4. Sources'; sec.body = branch3Sources(areaSourcesUsed ?? {}, { hasSecondary }); }
+      if (/^(C4\.\s*)?(Primary )?Sources?$/i.test(sec.heading ?? '')) { sec.heading = 'C4. Sources'; sec.body = branch3Sources(areaSourcesUsed ?? {}, { hasSecondary, webResearch: webSearchOn }); }
     }
   }
 

@@ -31,6 +31,8 @@ export const FEATURES = {
   'branch.3': { label: 'Branch 3: check an area', parent: null, default: true, kind: 'branch' },
   'branch.4': { label: 'Branch 4: plan backup options', parent: null, default: true, kind: 'branch' },
 
+  'branch.3.web_admissions': { label: 'Branch 3: web research into the admissions rules of each shortlisted school', parent: 'branch.3', default: false, kind: 'lookup', note: 'off: no web-search tool in the request and no instruction to search, so no search tokens; Access comes from the register only' },
+
   'platform.analytics': { label: 'Usage analytics (branch chosen, question sent, result shown)', parent: null, default: true, kind: 'platform' },
   'platform.feedback_form': { label: 'The feedback form at the bottom of an answer', parent: null, default: true, kind: 'platform' },
   'platform.section_feedback': { label: 'Thumbs up and down on each section', parent: null, default: true, kind: 'platform' },
@@ -90,6 +92,19 @@ export function resolveFeatures({ setting = process.env.FEATURES, requestSetting
 
 /** Is this feature on? An id that is not in the registry is OFF (a typo in code must not ship a feature that cannot be turned off). */
 export const isOn = (flags, id) => flags?.[id] === true;
+
+/**
+ * Prompt text that belongs to a feature. In a prompt file wrap it:
+ *     <!-- if:branch.3.web_admissions --> ...text kept only when the feature is ON... <!-- /if:branch.3.web_admissions -->
+ *     <!-- if:!branch.3.web_admissions --> ...text kept only when it is OFF... <!-- /if:!branch.3.web_admissions -->
+ * Dropped blocks are removed completely, so a feature that is off costs no prompt tokens and cannot make the model do the work.
+ * A block for an id that is not in the registry is treated as OFF. The marker comments themselves never reach the model.
+ */
+export function applyPromptFeatures(text, flags) {
+  return String(text ?? '')
+    .replace(/[ \t]*<!--\s*if:(!?)([a-z0-9_.]+)\s*-->[ \t]*\n?([\s\S]*?)<!--\s*\/if:\1\2\s*-->[ \t]*\n?/gi, (m, not, id, inner) => ((isOn(flags, id.toLowerCase()) !== (not === '!')) ? inner : ''))
+    .replace(/\n{3,}/g, '\n\n');
+}
 
 /** What the front end is told: just the resolved on/off map. */
 export const publicFeatures = (flags) => ({ ...flags });

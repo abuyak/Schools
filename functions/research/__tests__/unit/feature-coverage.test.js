@@ -42,7 +42,8 @@ describe('the page and the server agree', () => {
   const pageDefaults = sandbox.window.SS_FEATURE_DEFAULTS;
 
   test('web/feature-defaults.js has exactly the registry\'s features, with the registry\'s defaults', () => {
-    expect(pageDefaults).toEqual(Object.fromEntries(Object.entries(FEATURES).filter(([id]) => /^(branch|platform)\./.test(id)).map(([id, f]) => [id, f.default])));
+    // the page only needs the features it acts on itself: the branch cards and the platform features (lookups and sections are the server's)
+    expect(pageDefaults).toEqual(Object.fromEntries(Object.entries(FEATURES).filter(([, f]) => f.kind === 'branch' || f.kind === 'platform').map(([id, f]) => [id, f.default])));
   });
   test('index.html offers exactly the four branch cards the registry has', () => {
     const html = fs.readFileSync(path.join(WEB, 'index.html'), 'utf8');
