@@ -2773,7 +2773,7 @@ function fmtAreaData(area) {
     lines.push('|---|---|---|');
     if (imd.imdScore  != null) lines.push(`| Overall IMD Score | ${imd.imdScore} | Higher = more deprived |`);
     if (imd.imdRank   != null) lines.push(`| Overall IMD Rank | ${imd.imdRank.toLocaleString('en-GB')} | (1 = most deprived in England) |`);
-    if (imd.imdDecile != null) lines.push(`| Overall IMD Decile | ${imd.imdDecile} / 10 | (1 = most deprived 10%) |`);
+    if (imd.imdDecile != null) lines.push(`| Overall IMD Decile | ${imd.imdDecile} / 10 | 1 = most deprived 10%, 10 = least deprived 10%: ${imdPlain(imd.imdDecile)} |`);
     if (imd.subDomains && Object.keys(imd.subDomains).length) {
       lines.push('| | | |');
       lines.push('| **Sub-domain deciles** | **Decile** | **1 = most deprived** |');
@@ -3721,7 +3721,7 @@ function fmtAreaDataSlim(area) {
     const weakDomains = imd.subDomains
       ? Object.entries(imd.subDomains).filter(([, d]) => d <= 6).map(([k, d]) => `${k} ${d}/10`).join(', ')
       : null;
-    lines.push(`- Deprivation (IMD ${imd.year}): decile **${imd.imdDecile}/10**${weakDomains ? ` · weaker sub-domains: ${weakDomains}` : ' (all sub-domains ≥ 7)'}`);
+    lines.push(`- Deprivation (IMD ${imd.year}): decile **${imd.imdDecile}/10** (10 = LEAST deprived): ${imdPlain(imd.imdDecile)}${weakDomains ? ` · weaker sub-domains: ${weakDomains}` : ' (all sub-domains ≥ 7)'}`);
   }
 
   // Income
@@ -4226,6 +4226,41 @@ export const COMPARISON_A3_HEADINGS = {
     'A3.14. Facilitating Subjects & Destinations', 'A3.15. Tech Levels & Applied General',
     'A3.16. Results Over Time — KS5', 'A3.17. Subjects Entered — KS5'],
 };
+/**
+ * IMD deciles in plain words, for the MODEL (and the scorecard). The number alone is misread: a model that sees "10/10" next to
+ * "deprivation" reads it as the worst score. 1 = the most deprived 10% of areas in England, 10 = the least deprived 10%.
+ */
+const imdNum = (decile) => (decile == null || decile === '' ? NaN : Number(decile));     // null must not become decile 0
+export function imdPlain(decile) {
+  const d = imdNum(decile);
+  if (!Number.isFinite(d)) return '';
+  if (d <= 1) return 'among the MOST deprived 10% of areas in England (a concern)';
+  if (d <= 3) return 'more deprived than most areas in England (a concern)';
+  if (d <= 7) return 'around the middle of England';
+  if (d <= 9) return 'less deprived than most areas in England (not a concern)';
+  return 'among the LEAST deprived 10% of areas in England (not a concern)';
+}
+/** The scorecard rating for the neighbourhood deprivation row: high decile = good. */
+export const imdRating = (decile) => (imdNum(decile) <= 3 ? 'weak' : imdNum(decile) <= 7 ? 'mixed' : 'good');
+/**
+ * The model's scorecard row for neighbourhood deprivation is replaced by what the data says: a model that misreads the decile
+ * (10 = least deprived) otherwise ships "weak" for the best-off neighbourhoods. Returns a new array; other rows are untouched.
+ */
+export function correctDeprivationRow(scorecard, decile) {
+  const d = imdNum(decile);
+  if (!Array.isArray(scorecard) || !Number.isFinite(d)) return scorecard;
+  return scorecard.map(row => (/deprivation|\bIMD\b/i.test(String(row?.dimension ?? ''))
+    ? { ...row, rating: imdRating(d), note: `The neighbourhood around the school is in IMD decile ${d} of 10 (1 = most deprived, 10 = least deprived): ${imdPlain(d)}.` }
+    : row));
+}
+/** True if the text says the opposite of the decile ("among the most deprived" for decile 10, "least deprived" for decile 1). For logging. */
+export function imdDirectionWrong(text, decile) {
+  const d = imdNum(decile), t = String(text ?? '');
+  if (!Number.isFinite(d)) return false;
+  const saysMore = /\b(most|more|highly|very)\s+deprived\b|high deprivation/i.test(t.replace(/\b(least|less)\s+deprived\b/gi, ''));
+  const saysLess = /\b(least|less)\s+deprived\b/i.test(t);
+  return (d >= 8 && saysMore) || (d <= 3 && saysLess);
+}
 /** The one wording for the Primary / Secondary / Sixth-form dividers, used by Branch 1 (inside its A3 body) and Branch 2 (one per section). */
 export const PHASE_LABELS = { KS2: 'Primary — Key Stage 2', KS4: 'Secondary — Key Stage 4 (GCSE)', KS5: 'Sixth form — Key Stage 5 (A-level)' };
 /** A body line the page draws as the phase divider bar (web/app.js renderBodyText). */
@@ -4311,7 +4346,7 @@ function buildComparisonBlock(schools) {
   }
 
   if (schools.some(s => s.area?.imd?.imdDecile != null)) {
-    rows.push(['IMD decile (1=most deprived)', s => s.area?.imd?.imdDecile != null ? s.area.imd.imdDecile + '/10' : '—']);
+    rows.push(['IMD decile (1 = most deprived, 10 = LEAST deprived)', s => s.area?.imd?.imdDecile != null ? `${s.area.imd.imdDecile}/10: ${imdPlain(s.area.imd.imdDecile)}` : '—']);
   }
 
   const header = `| Metric | ${names.join(' | ')} |`;

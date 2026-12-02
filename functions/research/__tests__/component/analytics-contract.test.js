@@ -23,6 +23,8 @@ await jest.unstable_mockModule('../../govuk.js', () => ({
   getOfstedData: jest.fn().mockResolvedValue(null),
   safeFetchJson: jest.fn().mockResolvedValue(null),
   NATIONAL_AVG: { KS2: { PTRWM_EXP: 62 }, KS4: { ATT8SCR: 46.1 } },
+  correctDeprivationRow: jest.fn((card) => card),
+  imdDirectionWrong: jest.fn().mockReturnValue(false),
 }));
 const mockFetch = jest.fn();
 global.fetch = mockFetch;

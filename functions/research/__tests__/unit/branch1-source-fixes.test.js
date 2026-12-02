@@ -5,7 +5,7 @@
  */
 import { loadEesMap, buildNamespace, KS5_OVERLAY } from '../../ees-school.js';
 import { extractISIRecommendations } from '../../independent.js';
-import { phaseLabel, admissionsLabel, boardingLabel, ks5BandWords, computeFlags } from '../../govuk.js';
+import { phaseLabel, admissionsLabel, boardingLabel, ks5BandWords, computeFlags, imdPlain, imdRating, correctDeprivationRow, imdDirectionWrong } from '../../govuk.js';
 
 const IMPROVEMENT = 'What the School Needs to Improve';          // the section's heading is the key its flag is stored under
 
@@ -130,5 +130,40 @@ describe('A1 wording for the register fields that are "Not applicable" for an in
   test('boarding', () => {
     expect(boardingLabel('No boarders')).toBe('Day school (no boarders)');
     expect(boardingLabel('Boarding school')).toBe('Boarding school');
+  });
+});
+
+describe('IMD decile direction (10 = LEAST deprived): the quick take said "decile 10 ... among the most deprived" and rated it weak', () => {
+  test('plain words say which way, for every decile', () => {
+    expect(imdPlain(10)).toMatch(/LEAST deprived/);
+    expect(imdPlain(9)).toMatch(/less deprived than most/);
+    expect(imdPlain(5)).toMatch(/middle/);
+    expect(imdPlain(2)).toMatch(/more deprived than most/);
+    expect(imdPlain(1)).toMatch(/MOST deprived/);
+    expect(imdPlain(null)).toBe('');
+    expect(['weak', 'mixed', 'good']).toEqual([imdRating(1), imdRating(5), imdRating(10)]);
+    expect([imdRating(3), imdRating(4), imdRating(7), imdRating(8)]).toEqual(['weak', 'mixed', 'mixed', 'good']);
+  });
+  test('the model\'s deprivation row is replaced by the data; other rows are untouched', () => {
+    const card = [
+      { dimension: 'Ofsted', rating: 'good', note: 'Good in 2019.' },
+      { dimension: 'Neighbourhood deprivation', rating: 'weak', note: 'The neighbourhood around the school is in IMD decile 10 (1=most deprived).' },
+    ];
+    const out = correctDeprivationRow(card, 10);
+    expect(out[0]).toEqual(card[0]);
+    expect(out[1].rating).toBe('good');
+    expect(out[1].note).toMatch(/IMD decile 10 of 10 \(1 = most deprived, 10 = least deprived\): among the LEAST deprived/);
+    expect(correctDeprivationRow(card, 2)[1].rating).toBe('weak');
+    expect(correctDeprivationRow(card, null)).toBe(card);                     // no data: leave it alone
+    expect(correctDeprivationRow(card, 'x')).toBe(card);
+  });
+  test('prose that gets the direction backwards is detected (it is logged, not rewritten)', () => {
+    const wrong = 'the area around the school is in IMD decile 10, so it is among the most deprived areas.';
+    expect(imdDirectionWrong(wrong, 10)).toBe(true);
+    expect(imdDirectionWrong('the area is in IMD decile 10, among the least deprived in England.', 10)).toBe(false);
+    expect(imdDirectionWrong('the area is among the least deprived', 1)).toBe(true);
+    expect(imdDirectionWrong('the area is among the most deprived', 1)).toBe(false);
+    expect(imdDirectionWrong(wrong, null)).toBe(false);
+    expect(imdDirectionWrong('mid-range deprivation', 5)).toBe(false);
   });
 });
