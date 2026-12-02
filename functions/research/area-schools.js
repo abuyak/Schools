@@ -251,7 +251,7 @@ export async function buildAreaSchoolRows({ origin, schools, deps }) {
   rows.sort((a, b) => GROUPS[a.group].order - GROUPS[b.group].order
     || (a.walk?.miles ?? a.straightMi) - (b.walk?.miles ?? b.straightMi)
     || a.name.localeCompare(b.name));
-  return { rows, walkingAvailable: !!walking };
+  return { rows, walkingAvailable: !!walking, walkingReason: walking ? undefined : outcome.reason };
 }
 
 // ── A critical reading of the whole table ──────────────────────────────────────────────────────────────────────────
@@ -363,7 +363,7 @@ function schoolCell(r) {
 }
 
 /** The A2 section: intro, one sorted table, criteria and distance notes. */
-export function renderAreaSchools(rows, { where, walkingAvailable, widened = false, origin = '' }) {
+export function renderAreaSchools(rows, { where, walkingAvailable, walkingReason, widened = false, origin = '' }) {
   if (!rows.length) return null;
   const lines = [];
   const scored = rows.filter(r => GROUPS[r.group].scored).length;
@@ -382,7 +382,7 @@ export function renderAreaSchools(rows, { where, walkingAvailable, widened = fal
   if (nSecondary < 3) lines.push(`_Only ${nSecondary === 0 ? 'no' : nSecondary} secondary or all-through school${nSecondary === 1 ? ' is' : 's are'} within a mile. Secondary schools often draw from much further away, so check the wider area before deciding._\n`);
   lines.push(walkingAvailable
     ? '_Walking distances use OpenStreetMap routes from the postcode centre; check the route and crossings yourself._'
-    : '_*Straight-line distances (the walking-route service did not answer). Rivers, railways and tunnels can make the real walk much longer._');
+    : `_*Straight-line distances (the walking-route service did not answer${walkingReason ? `: ${walkingReason}` : ''}). Rivers, railways and tunnels can make the real walk much longer._`);
   lines.push('');
   lines.push(CRITERIA_TEXT.join('\n'));
   return { heading: 'A2. Nearby Schools', body: lines.join('\n'), flag: 'none' };

@@ -150,7 +150,7 @@ describe('Branch 3: the area table degrades honestly', () => {
     const r = await runScenario('b3-se16-area', { override: down(/routing\.openstreetmap\.de/) });
     expect(r.body.status).toBe('completed');
     const a2 = rowsOf(r.body);
-    expect(a2).toMatch(/_\*Straight-line distances \(the walking-route service did not answer\)/);
+    expect(a2).toMatch(/_\*Straight-line distances \(the walking-route service did not answer: HTTP 503\)/);        // the reason is on the page, so a live failure explains itself
     expect(a2).toMatch(/\| \d\.\d+ mi\* \|/);
     expect(a2).not.toContain('⚠ The walk is at least');
     expect(r.logs.find(l => l.event === 'area_schools_walking')).toMatchObject({ available: false });
@@ -208,7 +208,7 @@ describe('Branch 3: stations lookup degrades honestly', () => {
     const r = await runScenario('b3-se16-area', { override: down(/routing\.openstreetmap\.de/) });
     const b4 = r.body.sections.find(x => /^B4\./.test(x.heading)).body;
     expect(b4).toMatch(/\| \*\*[^|]+\*\* \| [^|]+ \| \d\.\d+ mi\* \|/);
-    expect(b4).toMatch(/_\*Straight-line distances/);
+    expect(b4).toMatch(/_\*Straight-line distances \(the walking-route service did not answer: HTTP 503\)/);
     expect(r.logs.find(l => l.event === 'stations_walking')).toMatchObject({ available: false });
     expect(r.body.status).toBe('completed');
   }, SLOW);

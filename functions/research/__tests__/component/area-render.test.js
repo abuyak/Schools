@@ -73,6 +73,7 @@ describe('what is shown when data is missing', () => {
     const body = render([row({ walk: null })], { walkingAvailable: false });
     expect(body).toContain('0.4 mi*');
     expect(body).toMatch(/_\*Straight-line distances \(the walking-route service did not answer\)/);
+    expect(render([row({ walk: null })], { walkingAvailable: false, walkingReason: 'HTTP 429' })).toMatch(/\(the walking-route service did not answer: HTTP 429\)/);
   });
   test('walking service up but no route for one school: say "straight line", not a made-up walk', () => {
     expect(render([row({ walk: null })])).toContain('0.4 mi (straight line)');

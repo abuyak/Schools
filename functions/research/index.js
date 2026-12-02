@@ -1675,11 +1675,11 @@ export const handler = async (event) => {
           const where = usedPc;
           if (candidates.length) {
             try {
-              const { rows, walkingAvailable } = await buildAreaSchoolRows({
+              const { rows, walkingAvailable, walkingReason } = await buildAreaSchoolRows({
                 origin: { lat, lon }, schools: candidates,
                 deps: { fetchJson: (u) => safeFetchJson(u), getOfsted: (urn) => getOfstedData(urn, { light: true }), national: NATIONAL_AVG, log },
               });
-              const a2Section = renderAreaSchools(rows, { where, walkingAvailable, widened, origin });
+              const a2Section = renderAreaSchools(rows, { where, walkingAvailable, walkingReason, widened, origin });
               if (a2Section) {
                 a2Section._partLabel = 'Part A — Official Record';
                 partASections = [a2Section];
