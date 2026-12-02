@@ -387,7 +387,16 @@ function extractISIKeyFindings(text) {
 /**
  * Extracts the Recommendations section (3.3) from the EQI section.
  */
-function extractISIRecommendations(text) {
+/**
+ * The ISI report's recommendation(s), as a short line plus a bullet list.
+ *
+ * Found live (Reigate Grammar School, 2026-12-02): the text ended mid-word with the NEXT section's heading dragged in ("...and gender identity.
+ * The quality of the pupils' academic and other achieve"), and the intro and the recommendation ran together as one paragraph. Two causes:
+ * the next heading was only recognised when it carried a paragraph number (2023+ reports do not number it), so the 250-character cap cut
+ * it; and every line break and bullet mark was flattened. Now: stop at the next heading with or without a number, cap at a SENTENCE
+ * (never mid-word), drop a trailing fragment that does not end in punctuation (a heading, or a cut), and keep the bullets.
+ */
+export function extractISIRecommendations(text) {
   // Find the QUALITY recommendation (not "material change" compliance one).
   // Older reports use "Recommendation\n3.3", 2023+ use different numbering.
   let recStart = -1;
@@ -397,22 +406,43 @@ function extractISIRecommendations(text) {
   }
   if (recStart < 0) return null;
 
-  // Stop at the next numbered section heading, or cap at 250 chars
-  const boundaryRe = /\n?[0-9]+\.[0-9]+\s*The quality of the pupils/;
+  // The recommendation ends where the next section begins: a heading, numbered or not.
+  const MAX = 700;
+  const boundaryRe = /\n\s*(?:\d+\.\d+\s*)?(?:The quality of (?:the )?(?:pupils|school|education|pupils')|The contribution of|The effectiveness of|Inspection evidence|Section\s+\d|Part\s+\d|Annex|Appendix|Recommendation\s*\n)/i;
   const nextSection = text.slice(recStart + 1).search(boundaryRe);
-  let recEnd = nextSection > 0 ? recStart + 1 + nextSection : -1;
-  if (recEnd < 0 || recEnd - recStart > 250) recEnd = recStart + 250;
+  let recEnd = nextSection > 0 ? recStart + 1 + nextSection : recStart + MAX;
+  if (recEnd - recStart > MAX) recEnd = recStart + MAX;
   const raw = text.slice(recStart, recEnd);
 
-  return raw
-    .replace(/^Recommendation\s*\n?/im, '')  // Strip "Recommendation" heading
-    .replace(/\b\d+\.\d+\s*/g, '')            // Strip paragraph numbers
-    .replace(/[-]/g, '')                   // Strip PDF bullet glyphs
-    .replace(/\n{3,}/g, '\n\n')               // Collapse blank lines
-    .replace(/[ \t]+$/gm, '')                 // Trim trailing whitespace per line
-    .replace(/([^\n])\n([^\n])/g, '$1 $2')    // Rejoin broken lines
-    .replace(/[ \t]{2,}/g, ' ')               // Collapse multiple spaces
+  const BULLET = '\u0001';
+  let t = raw
+    .replace(/^Recommendation\s*\n?/im, '')                 // Strip "Recommendation" heading
+    .replace(/(^|\n)[ \t]*\d+\.\d+[ \t]*/g, '$1')          // Strip paragraph numbers at the start of a line
+    .replace(/[\uE000-\uF8FF\u2022]\s*/g, BULLET)            // PDF bullet glyphs become list markers (they used to be deleted)
+    .replace(/\n{3,}/g, '\n\n')
+    .replace(/[ \t]+$/gm, '')
+    .replace(/([^\n])\n([^\n])/g, '$1 $2')                  // Rejoin lines broken by the PDF
+    .replace(/[ \t]{2,}/g, ' ')
     .trim();
+
+  // A trailing piece that does not end in punctuation is a heading or a cut: drop it (never end mid-word).
+  const lastStop = Math.max(t.lastIndexOf('.'), t.lastIndexOf('!'), t.lastIndexOf('?'));
+  if (lastStop >= 0 && lastStop < t.length - 1) t = t.slice(0, lastStop + 1);
+  t = t.trim();
+  if (!t) return null;
+
+  // Shape: an intro line, then each recommendation on its own line.
+  let intro = null, items = [];
+  if (t.includes(BULLET)) {
+    const [head, ...rest] = t.split(BULLET);
+    intro = head.trim() || null;
+    items = rest.map(x => x.trim()).filter(Boolean);
+  } else {
+    const m = /^(.*?(?:following (?:improvements?|recommendations?|areas?)[^.!?]*[.:!?]))\s+(\S[\s\S]*)$/i.exec(t);
+    if (m) { intro = m[1].trim(); items = (m[2].match(/[^.!?]+[.!?]+/g) ?? [m[2]]).map(x => x.trim()).filter(Boolean); }
+  }
+  if (intro && items.length) return `${intro}\n\n${items.map(x => `- ${x}`).join('\n')}`;
+  return t.replace(new RegExp(BULLET, 'g'), ' ').replace(/[ \t]{2,}/g, ' ').trim();
 }
 
 

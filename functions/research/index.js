@@ -170,6 +170,8 @@ Your task — produce exactly three things:
 
 Rules:
 - Use ONLY the pre-fetched block. Do not search the web.
+- Area figures (deprivation decile, income, ethnicity, qualifications, house prices) describe the NEIGHBOURHOOD around the school's postcode, not the school or its pupils, and each covers a different size of area. Write "the neighbourhood around the school is in IMD decile 7", never "the school sits in IMD decile 7".
+- Boarding: if the block gives the register's "Boarders" line, it is authoritative. "No boarders" means a DAY school: never call it a boarding or "day and boarding" school.
 - If the data block carries a note that independent schools' GCSE figures are not comparable, obey it: never rate, rank or pick a winner on Attainment 8, English & maths or EBacc for those schools.
 - Use the official school name and local authority exactly as they appear in the pre-fetched block.
 - Do not generate any Part A, Part B, or Part C sections.

@@ -154,6 +154,8 @@ Never write a single prose paragraph. Use bullet points.
 
 Heading: `## B2. Admissions`
 
+**Boarding:** each school's "Boarders" line in the pre-fetched block (official school register) is authoritative. "No boarders" means a DAY school: never call it a boarding or "day and boarding" school. If the block has no Boarders line, do not say either way.
+
 Using results from searches 1, 2, and 3 above:
 
 For each school, report:

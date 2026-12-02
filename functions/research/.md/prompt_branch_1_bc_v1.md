@@ -193,6 +193,8 @@ Only cite contact details if they appear on the school's official website — do
 
 For independent schools: add fees, bursaries, scholarship details.
 
+**Boarding:** the pre-fetched block's "Boarders" line (from the official school register) is authoritative. If it says "No boarders", this is a DAY school: never call it a boarding or "day and boarding" school, even if a web page seems to say so. If the block has no Boarders line, do not say either way.
+
 ---
 
 ### **B3. Extracurricular**

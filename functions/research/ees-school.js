@@ -37,9 +37,44 @@ export const EES_BASE = 'https://api.education.gov.uk/statistics/v1';
 // DfE suppression / not-applicable markers used by the EES API.
 const SUPPRESSED = new Set(['z', 'c', 'x', 'u', 'low', 'ne', 'na', 'supp', 'np', 'lowcov', '']);
 
+/**
+ * KS5 figures the DfE PUBLISHES for a school but the generated map (sources/ees-school-map.json) does not carry. That script keeps a
+ * mapping only when it can prove the new API's value equals the old CSV's for every reference school, so it dropped the current-year A-level
+ * progress score and band (it found two cohorts that could match: "A level" and "Academic"), the two grade columns (text, not a number),
+ * the student counts, and the earlier years of average points (found live 2026-12-02, Reigate Grammar School, URN 125422: the page said "no
+ * data" for A-level progress while the DfE publishes value added +0.04, band "Average", average grade A-, best-3 grade A).
+ *
+ * NOT mapped on purpose: TALLPUP_ALEV_1618 (the number of A-level students). The API's nearest counts differ from the old CSV's (176 vs 149 for
+ * one reference school), so it is a different measure and we do not show a number we cannot prove.
+ *
+ * Each entry is the same "A level" cohort the generated map already uses for the prior-year twin of the same variable (VA_INS_ALEV_24,
+ * UCI_INS_ALEV_24, TALLPPE_ALEV_1618_24 are generated and mapped to "A level"), so this only fills the gaps in a row of years. A generated
+ * mapping always wins; these never override one. A test checks every column and filter named here still exists in the generated map, and
+ * the daily contract test checks the live data set still has them.
+ */
+const BAND_CODES = { 'well above average': '1', 'above average': '2', 'average': '3', 'below average': '4', 'well below average': '5' };
+export const KS5_OVERLAY = {
+  TALLPUP_1618:          { c: 'end1618_student_count',     f: { 'Exam cohort': 'A level' }, d: 'Number of students at end of 16-18 study' },
+  TALLPPEGRD_ALEV_1618:  { c: 'aps_per_entry_grade',       f: { 'Exam cohort': 'A level' }, d: 'Average grade per A level entry' },
+  TB3PTSE_GRD:           { c: 'best_three_alevels_grade',  f: { 'Exam cohort': 'A level' }, d: "Average grade in best 3 A levels" },
+  VA_INS_ALEV:           { c: 'value_added',               f: { 'Exam cohort': 'A level' }, d: 'A level value added' },
+  UCI_INS_ALEV:          { c: 'value_added_upper_ci',      f: { 'Exam cohort': 'A level' }, d: 'A level value added upper confidence limit' },
+  // The old CSV stored the band as a code 1-5 (1 = well above average ... 5 = well below), and the flag logic reads it that way; the page turns it into words.
+  PROGRESS_BAND_ALEV:    { c: 'progress_banding',          f: { 'Exam cohort': 'A level' }, codes: BAND_CODES, d: 'A level progress banding' },
+  PROGRESS_BAND_ALEV_24: { c: 'progress_banding',          f: { 'Exam cohort': 'A level' }, p: -1, codes: BAND_CODES, d: 'A level progress banding, previous year' },
+  TALLPPEGRD_ALEV_1618_24: { c: 'aps_per_entry_grade',     f: { 'Exam cohort': 'A level' }, p: -1, d: 'Average grade per A level entry, previous year' },
+  TALLPPEGRD_ALEV_1618_23: { c: 'aps_per_entry_grade',     f: { 'Exam cohort': 'A level' }, p: -2, d: 'Average grade per A level entry, two years ago' },
+  TALLPPEGRD_ALEV_1618_22: { c: 'aps_per_entry_grade',     f: { 'Exam cohort': 'A level' }, p: -3, d: 'Average grade per A level entry, three years ago' },
+  TALLPPE_ALEV_1618_23:  { c: 'aps_per_entry',             f: { 'Exam cohort': 'A level' }, p: -2, d: 'Average point score per A level entry, two years ago' },
+  TALLPPE_ALEV_1618_22:  { c: 'aps_per_entry',             f: { 'Exam cohort': 'A level' }, p: -3, d: 'Average point score per A level entry, three years ago' },
+};
+
 let _map = null;
 export function loadEesMap() {
-  if (!_map) _map = JSON.parse(readFileSync(new URL('./sources/ees-school-map.json', import.meta.url), 'utf8')).datasets;
+  if (!_map) {
+    _map = JSON.parse(readFileSync(new URL('./sources/ees-school-map.json', import.meta.url), 'utf8')).datasets;
+    if (_map.KS5?.vars) _map.KS5.vars = { ...KS5_OVERLAY, ..._map.KS5.vars };      // generated mappings win
+  }
   return _map;
 }
 
@@ -99,6 +134,7 @@ const comboKey = (obj) => JSON.stringify(Object.entries(obj).sort(([a], [b]) => 
  * treated as a DfE suppression marker), so the text must match, not just the number.
  */
 export function formatValue(raw, v) {
+  if (v.codes) return v.codes[String(raw).trim().toLowerCase()] ?? raw;       // a text band stored as the old CSV's numeric code
   const n = Number(raw);
   if (!Number.isFinite(n)) return raw;
   const body = Number.isInteger(v.dp) ? n.toFixed(v.dp) : String(n);
