@@ -144,10 +144,19 @@ inferred from behaviour. **Add a row for every deploy.**
 | 2026-12-01 22:5x (PR #70) | CI | `master` `fd8fb55` — origin note, crime vs nearby areas, shorter bands text. Run 46770243371; live curl OK (32 s) | success |
 | 2026-12-02 (PR #71) | CI | `master` `64fb586` — walking router calls take turns and retry after a pause. Run 46832370836. Live check did NOT confirm the fix (see log) | success |
 | 2026-12-02 (PR #72) | CI | `master` `865dc9f` — the walking-failure reason in the fallback note, and "approximate centre of <area>" labels. Run 46853977653 green incl. smoke. Rollback point for the feature-flag refactor | success |
+| 2026-12-02 (PR #73) | CI | `master` `8f1bdea` — feature flags phase 1 + the `FEATURES` repository variable passed to `sam deploy`. Run 46862285260 green incl. smoke (live flags checked against defaults + variable). First deploy to use the new parameter step | success |
 
 ---
 
 ## Change Log
+
+### 2026-12-02 (later 2) — the walking router's real answer: HTTP 429; calls now keep a gap
+
+- After #73 deployed (all green, `/api/features` live and correct), the live Branch 3 checks showed the cause the new fallback note was added to reveal: **"the walking-route service did not answer: HTTP 429"** (too many requests), on the schools table in all four live calls, while the stations table (the first router call of the request) always worked. So the free router refuses a second request that follows the first within about a second; #71's queue and a 0.4 s retry were inside that window. From the sandbox two back-to-back calls pass, so it only shows from the Lambda's shared address.
+- Fix: router calls take turns AND keep at least 1.2 s between the end of one and the start of the next (`ROUTER_MIN_GAP_MS`), and a 429 or 5xx is retried after 1.5 s (then longer), or as long as the router's `Retry-After` header says, up to 5 s (`ROUTER_BACKOFF_MS`). Tests set both to 0 so the suite does not wait; new tests pass their own values (gap kept, Retry-After honoured, a persistent 429 reported as "HTTP 429" and never a made-up walk). Costs about 1.2 s on a Branch 3 search. If it still 429s live, the next step is ONE combined router request for schools and stations, or a keyed router (TD-031).
+- Also confirmed live: the "(approximate centre of SE16)" label appears in the A2, B2 and B4 intros for a district question and the A2 note names SE16 2TU; a full postcode shows plain with "the postcode you gave".
+- Timing note: the offline suite now takes about 2.5 minutes on this machine (a warm Branch 3 replay is 9.7 s with or without this change; it makes ~460 replayed requests, 300 of them Land Registry postcodes that the cassette does not contain). Not a regression of this change; worth a look if CI time matters.
+- Commits: this change below, after `8f1bdea`.
 
 ### 2026-12-02 (later) — feature flags, phase 1: a registry, branches and platform features switchable without a deploy
 

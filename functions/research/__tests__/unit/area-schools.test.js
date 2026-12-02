@@ -7,6 +7,10 @@ import {
   inspectionSignal, fetchWalking, mapLimit, GROUPS, buildAreaSchoolRows,
 } from '../../area-schools.js';
 
+// No real waiting for the walking router in unit tests (production spaces its calls over a second apart); the spacing tests pass their own values.
+process.env.ROUTER_MIN_GAP_MS = '0';
+process.env.ROUTER_BACKOFF_MS = '0';
+
 const sch = (o) => ({ 'TypeOfEstablishment (name)': 'Community school', 'PhaseOfEducation (name)': 'Primary', StatutoryLowAge: 3, StatutoryHighAge: 11, ...o });
 const NOW = Date.parse('2026-12-01');
 
@@ -125,6 +129,26 @@ describe('walking distance: a river, railway or tunnel makes the walk much longe
     const good = fetchWalking(origin, [schools[0]], { fetchFn: async () => ({ ok: true, json: async () => ({ code: 'Ok', distances: [[0, 800]], durations: [[0, 600]] }) }) });
     expect(await bad).toBeNull();
     expect((await good) instanceof Map).toBe(true);
+  });
+  test('calls keep a gap between them: the router allows about one request a second (live, the second call within half a second got HTTP 429 every time)', async () => {
+    const starts = [];
+    const fetchFn = async () => { starts.push(Date.now()); return { ok: true, json: async () => ({ code: 'Ok', distances: [[0, 800]], durations: [[0, 600]] }) }; };
+    await Promise.all([fetchWalking(origin, [schools[0]], { fetchFn, minGapMs: 150 }), fetchWalking(origin, [schools[0]], { fetchFn, minGapMs: 150 }), fetchWalking(origin, [schools[0]], { fetchFn, minGapMs: 150 })]);
+    expect(starts).toHaveLength(3);
+    expect(starts[1] - starts[0]).toBeGreaterThanOrEqual(140);
+    expect(starts[2] - starts[1]).toBeGreaterThanOrEqual(140);
+  });
+  test('HTTP 429: it waits as long as the router asks (Retry-After, in seconds), then succeeds', async () => {
+    const times = []; let n = 0;
+    const fetchFn = async () => { times.push(Date.now()); return n++ === 0 ? { ok: false, status: 429, headers: new Headers({ 'retry-after': '0.2' }) } : { ok: true, json: async () => ({ code: 'Ok', distances: [[0, 800]], durations: [[0, 600]] }) }; };
+    const o = {}; const m = await fetchWalking(origin, [schools[0]], { fetchFn, outcome: o, backoffMs: 10, minGapMs: 0 });
+    expect(m instanceof Map).toBe(true);
+    expect(times[1] - times[0]).toBeGreaterThanOrEqual(190);
+    expect(o.reason).toBeUndefined();                                           // it recovered, so no failure is reported
+  });
+  test('HTTP 429 that does not clear: the reason on the page says so (HTTP 429), never a made-up walk', async () => {
+    const o = {}; const m = await fetchWalking(origin, [schools[0]], { fetchFn: async () => ({ ok: false, status: 429 }), outcome: o, backoffMs: 1, minGapMs: 0 });
+    expect(m).toBeNull(); expect(o.reason).toBe('HTTP 429');
   });
   test('a 429 or 5xx is retried after a pause, not instantly', async () => {
     const times = []; let n = 0;

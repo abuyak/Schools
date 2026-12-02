@@ -132,7 +132,8 @@ export function isDetour(straightMi, walkMi) {
  * failure returns null and the table falls back to (labelled) straight-line distances.
  * @returns {Promise<Map<string,{miles:number, minutes:number}>|null>}
  */
-async function walkOnce(origin, schools, { fetchFn = fetch, timeoutMs = 8000, retries = 1, backoffMs = 400, outcome = {} } = {}) {
+async function walkOnce(origin, schools, { fetchFn = fetch, timeoutMs = 8000, retries = 1, backoffMs, outcome = {} } = {}) {
+  const baseBackoff = setting(backoffMs, 'ROUTER_BACKOFF_MS', 1500);
   if (!schools.length) return new Map();
   const coords = [origin, ...schools].map(p => `${p.lon},${p.lat}`).join(';');
   // A free service with no SLA: one retry for a timeout or a 5xx, and the REASON is recorded so a failure explains itself.
@@ -141,7 +142,16 @@ async function walkOnce(origin, schools, { fetchFn = fetch, timeoutMs = 8000, re
       const res = await fetchFn(`${WALK_URL}/${coords}?sources=0&annotations=distance,duration`, {
         headers: { 'User-Agent': 'SchoolScanner/1.0 (school choice research)' }, signal: AbortSignal.timeout(timeoutMs),
       });
-      if (!res.ok) { outcome.reason = `HTTP ${res.status}`; if (res.status >= 500 || res.status === 429) { if (attempt < retries) await sleep(backoffMs * (attempt + 1)); continue; } return null; }
+      if (!res.ok) {
+        outcome.reason = `HTTP ${res.status}`;
+        if (res.status >= 500 || res.status === 429) {
+          // HTTP 429 = too many requests. The router says how long to wait (Retry-After, seconds); otherwise wait longer each time.
+          const told = Number(res.headers?.get?.('retry-after'));
+          if (attempt < retries) await sleep(Math.min(5000, Math.max(baseBackoff * (attempt + 1), Number.isFinite(told) ? told * 1000 : 0)));
+          continue;
+        }
+        return null;
+      }
       const d = await res.json();
       if (d.code !== 'Ok' || !d.distances?.[0]) { outcome.reason = `routing code ${d.code ?? 'none'}`; return null; }
       const out = new Map();
@@ -151,17 +161,26 @@ async function walkOnce(origin, schools, { fetchFn = fetch, timeoutMs = 8000, re
       });
       delete outcome.reason;
       return out;
-    } catch (err) { outcome.reason = `${err?.name ?? 'Error'}: ${String(err?.message ?? err).slice(0, 80)}`; if (attempt < retries) await sleep(backoffMs * (attempt + 1)); }
+    } catch (err) { outcome.reason = `${err?.name ?? 'Error'}: ${String(err?.message ?? err).slice(0, 80)}`; if (attempt < retries) await sleep(baseBackoff * (attempt + 1)); }
   }
   return null;
 }
 
 const sleep = (ms) => (ms > 0 ? new Promise(r => setTimeout(r, ms)) : Promise.resolve());
-// The schools table and the stations lookup both use this one free router. Asked at the same instant, one of them sometimes failed on the
-// live Lambda (seen twice in a row after stations were added), so calls take turns: each normally takes about half a second.
+/** An option if given, else the environment variable (tests set these to 0), else the built-in value. */
+const setting = (opt, envName, dflt) => opt ?? (process.env[envName] != null && process.env[envName] !== '' ? Number(process.env[envName]) : dflt);
+
+// The schools table and the stations lookup both use this one free router, whose fair-use limit is about ONE request a second.
+// Live, the stations call (first) always worked and the schools call (half a second later) got HTTP 429 every time, even after a retry
+// 0.4 s later. So calls take turns AND keep at least ROUTER_MIN_GAP_MS between the end of one and the start of the next.
 let routerQueue = Promise.resolve();
+let routerLastDone = 0;
 export function fetchWalking(origin, schools, opts = {}) {
-  const run = routerQueue.then(() => walkOnce(origin, schools, opts));
+  const gap = setting(opts.minGapMs, 'ROUTER_MIN_GAP_MS', 1200);
+  const run = routerQueue.then(async () => {
+    await sleep(routerLastDone + gap - Date.now());
+    try { return await walkOnce(origin, schools, opts); } finally { routerLastDone = Date.now(); }
+  });
   routerQueue = run.catch(() => {});
   return run;
 }
