@@ -6,7 +6,7 @@ import { fetchCrimeSummary, crimeModelBlock } from './police-uk.js';
 import { buildStationRows, stationDestinations, stationsModelBlock } from './stations.js';
 import { originNote, placeLabel } from './area-origin.js';
 import { resolveFeatures, isOn, publicFeatures, BRANCH_FEATURES, featureForEvent } from './features.js';
-import { buildAreaSchoolRows, fetchWalkingBatch, renderAreaSchools, areaSchoolsModelBlock, assessArea, areaScorecard, summaryWithRealityCheck, liftChildFitOut, alignC1Ratings, branch3Sources, RADIUS_MILES } from './area-schools.js';
+import { buildAreaSchoolRows, fetchWalkingBatch, renderAreaSchools, areaSchoolsModelBlock, assessArea, areaScorecard, summaryWithRealityCheck, liftChildFitOut, splitStrengthsWeaknesses, alignC1Ratings, branch3Sources, RADIUS_MILES } from './area-schools.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 
@@ -1798,6 +1798,7 @@ export const handler = async (event) => {
     result.summary = summaryWithRealityCheck(result.summary, areaAssessment);
     for (const sec of result.sections ?? []) {
       if (/^A3\./i.test(sec.heading ?? '')) sec.body = liftChildFitOut(sec.body);
+      if (/^A4\./i.test(sec.heading ?? '')) sec.body = splitStrengthsWeaknesses(sec.body);
       if (/^C1\./i.test(sec.heading ?? '')) sec.body = alignC1Ratings(sec.body, result.scorecard);   // same ratings as the header
     }
     // C4 is written by code from what was actually fetched; the model's own list contained URLs it never retrieved

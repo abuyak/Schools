@@ -3,7 +3,7 @@
  * "Child fit" out of the shortlist table. Born from a live SE16 result whose headline said the secondary offer was
  * "good" over a table where only one open-access secondary school was well evidenced and Good.
  */
-import { restrictionsOf, assessArea, areaScorecard, realityCheck, liftChildFitOut, REACHABLE_MINUTES } from '../../area-schools.js';
+import { restrictionsOf, assessArea, areaScorecard, realityCheck, liftChildFitOut, splitStrengthsWeaknesses, REACHABLE_MINUTES } from '../../area-schools.js';
 
 /** A row as buildAreaSchoolRows makes it: only what the assessment reads. */
 const row = (name, group, minutes, overall, { basis = 'both', insp = 'overall', gender = 'Mixed', admissions = 'Non-selective' } = {}) => ({
@@ -136,5 +136,56 @@ describe('"Child fit" is a comment about the child, not a school: it comes out o
     const out = liftChildFitOut(body);
     expect(out).toContain('| Kind School |');
     expect(out).toMatch(/\*\*Child fit:\*\* Text\.$/);
+  });
+});
+
+
+describe('Child fit: every way the model puts it inside the table', () => {
+  const HEAD = '| School | Academic | Access | Fit | Watch-out | Flag |\n|---|---|---|---|---|---|\n| Southwark Park | Strong | Not checked | Primary | None | 🟢 |';
+  const LAST = "| Bacon's College | Good | Not checked | Secondary | Decent but not standout | 🟡 |";
+  const TEXT = 'For a typical child needing an open-access state place, primary is the strongest part of this area.';
+  const wantEnd = `${LAST}\n\n**Child fit:** ${TEXT}`;
+
+  test('shape 2, as it was live: run onto the END OF THE LAST ROW', () => {
+    const out = liftChildFitOut(`${HEAD}\n${LAST} **Child fit:** ${TEXT}`);
+    expect(out.endsWith(wantEnd)).toBe(true);
+    expect(out.split('\n').filter(l => l.startsWith('|')).every(l => l.trim().endsWith('|'))).toBe(true);     // the table has no stray text after a pipe
+    expect(out).not.toMatch(/\| \*\*Child fit/);
+  });
+  test('shape 2 with a plain "Child fit:" instead of the bold one', () => {
+    expect(liftChildFitOut(`${HEAD}\n${LAST} Child fit: ${TEXT}`).endsWith(wantEnd)).toBe(true);
+  });
+  test('shape 3: a Child fit line DIRECTLY under the table gets a blank line, so markdown does not read it as another row', () => {
+    const out = liftChildFitOut(`${HEAD}\n${LAST}\n**Child fit:** ${TEXT}`);
+    expect(out.endsWith(wantEnd)).toBe(true);
+  });
+  test('shape 1 still works: a Child fit ROW is lifted out and its text kept', () => {
+    const out = liftChildFitOut(`${HEAD}\n${LAST}\n| Child fit | — | — | ${TEXT} | — | 🟡 |`);
+    expect(out.endsWith(wantEnd)).toBe(true);
+  });
+  test('already right (blank line, bold label) is left exactly as it was; no Child fit at all is left alone', () => {
+    const good = `${HEAD}\n${LAST}\n\n**Child fit:** ${TEXT}`;
+    expect(liftChildFitOut(good)).toBe(good);
+    expect(liftChildFitOut(`${HEAD}\n${LAST}`)).toBe(`${HEAD}\n${LAST}`);
+  });
+  test('a school whose name contains the words "child fit" in a CELL is not cut apart', () => {
+    const row = '| Child Fit Academy | Good | Not checked | Secondary | none | 🟡 |';
+    expect(liftChildFitOut(`${HEAD}\n${row}`)).toBe(`${HEAD}\n${row}`);
+  });
+});
+
+describe('A4: "Weaknesses:" starts its own line', () => {
+  test('run onto the end of the last strengths bullet (as it was live) → a blank line and a line of its own', () => {
+    const out = splitStrengthsWeaknesses('Strengths:\n- one.\n- Transport is practical enough. Weaknesses:\n- Secondary depth.');
+    expect(out).toBe('Strengths:\n- one.\n- Transport is practical enough.\n\nWeaknesses:\n- Secondary depth.');
+  });
+  test('bold heading too, and a heading already on its own line is untouched', () => {
+    expect(splitStrengthsWeaknesses('- a. **Weaknesses:**\n- b')).toBe('- a.\n\n**Weaknesses:**\n- b');
+    const ok = 'Strengths:\n- a\n\nWeaknesses:\n- b';
+    expect(splitStrengthsWeaknesses(ok)).toBe(ok);
+  });
+  test('the word "weaknesses" inside a sentence is not touched', () => {
+    const s = '- The area has few weaknesses: mostly secondary.';
+    expect(splitStrengthsWeaknesses(s)).toBe(s);
   });
 });

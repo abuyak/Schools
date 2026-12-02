@@ -579,3 +579,26 @@ describe('Branch 3: ONE walking-route request per search (the free router holds 
     expect(w.ok).toBeLessThanOrEqual(w.requested);
   });
 });
+
+
+describe('Branch 3: A3 Child fit and A4 Weaknesses, in the exact shapes the live model produced', () => {
+  const run3 = (sections) => runScenario('b3-se16-area', { model: { analysis: { title: 'T', summary: 's', scorecard: [], sections } } });
+  const A3_LIVE = "| School | Academic | Access | Fit | Watch-out | Flag |\n|---|---|---|---|---|---|\n| Redriff Primary, City of London Academy | Strong — KS2 RWM expected 89% | Admissions not checked | Parent prioritising a very strong results school | None found in the data | 🟢 |\n| Bacon's College | Good — Attainment 8 49.4 | Admissions not checked | General secondary option | Results are decent but not standout | 🟡 | **Child fit:** For a typical child needing an open-access state place, the primary landscape is the best part of this area; secondary choices are much more conditional.";
+
+  test('A3: Child fit run onto the last row comes out as its own paragraph UNDER the table, and every table line is a complete row', async () => {
+    const r = await run3([{ heading: 'A3. Quick Comparison Grid', body: A3_LIVE, flag: 'none' }]);
+    const body = r.body.sections.find(x => /^A3\./.test(x.heading)).body;
+    const lines = body.split('\n');
+    const table = lines.filter(l => l.startsWith('|'));
+    expect(table).toHaveLength(4);                                                       // header, separator, two schools
+    expect(table.every(l => l.trim().endsWith('|'))).toBe(true);
+    expect(lines.at(-1)).toMatch(/^\*\*Child fit:\*\* For a typical child/);
+    expect(lines.at(-2)).toBe('');                                                       // a blank line, so it is a paragraph and not another row
+    expect(body).not.toMatch(/\| \*\*Child fit/);
+  }, SLOW);
+
+  test('A4: "Weaknesses:" run onto the last strength starts its own line', async () => {
+    const r = await run3([{ heading: 'A4. Strengths & Weaknesses', body: 'Strengths:\n- Real depth at primary level.\n- Transport is practical enough. Weaknesses:\n- Secondary depth is the main weakness.', flag: 'none' }]);
+    expect(r.body.sections.find(x => /^A4\./.test(x.heading)).body).toBe('Strengths:\n- Real depth at primary level.\n- Transport is practical enough.\n\nWeaknesses:\n- Secondary depth is the main weakness.');
+  }, SLOW);
+});
