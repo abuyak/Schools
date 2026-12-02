@@ -145,10 +145,20 @@ inferred from behaviour. **Add a row for every deploy.**
 | 2026-12-02 (PR #71) | CI | `master` `64fb586` — walking router calls take turns and retry after a pause. Run 46832370836. Live check did NOT confirm the fix (see log) | success |
 | 2026-12-02 (PR #72) | CI | `master` `865dc9f` — the walking-failure reason in the fallback note, and "approximate centre of <area>" labels. Run 46853977653 green incl. smoke. Rollback point for the feature-flag refactor | success |
 | 2026-12-02 (PR #73) | CI | `master` `8f1bdea` — feature flags phase 1 + the `FEATURES` repository variable passed to `sam deploy`. Run 46862285260 green incl. smoke (live flags checked against defaults + variable). First deploy to use the new parameter step | success |
+| 2026-12-02 (PR #74) | CI | `master` `dc8f8e0` — router calls keep a 1.2 s gap and retry 429 after Retry-After. Run 46867817326 green incl. smoke. Live check did NOT fix the fallback (see log) | success |
 
 ---
 
 ## Change Log
+
+### 2026-12-02 (later 3) — the walking router HOLDS a second request for ~10 s: one request per search
+
+- #74 deployed green, but the three live checks still showed the schools table on straight lines, and the reason had changed from "HTTP 429" to "TimeoutError", with responses 10 s slower (45-48 s instead of 35 s). So the spacing stopped the refusals but the request was now accepted and held.
+- Measured from the sandbox with the exact 25-destination request the Lambda builds: a first call answers in 0.7 s, but once the router has been used, every further call is held until the next 10-second slot (finishes landed at 10.7, 20.7, 30.7 ... 60.7 s regardless of the 0.4 / 1.2 / 2.5 s gaps I tried; after a 6 s pause one was instant again). So the free router serves about ONE request per 10 seconds per address and queues or refuses the rest. That fits every live observation: the stations call (first) always worked; the second call, 1-2 s later, was refused (429) or held past our 8 s timeout. Spacing calls 1.2 s apart, retrying sooner, or queueing could never have worked.
+- Fix: ONE router request per search. `fetchWalkingBatch` sends every candidate school AND the nearest stations (39 destinations in the SE16 recording) in a single request; `buildAreaSchoolRows` and `buildStationRows` take its result instead of fetching (they still fetch for themselves if not given one). The timeout is 14 s (was 8 s, under the ~10 s hold) and a TIMEOUT is no longer retried (a retry only queues behind the first). The cassette `b3-se16-area` has the combined request recorded (merge mode).
+- Tests: 899 offline (28 suites) + 67 browser. New: one router request per search carrying schools plus stations, both tables get real walks, a timeout is not retried, the default timeout is over 12 s, and a router failure sends BOTH tables to straight lines with the same reason.
+- **Limit that remains (TD-031):** the router's limit is per address and the Lambda's address is shared, so two searches within about 10 s of each other (or one from another tenant) will make the second search's router call wait up to the 14 s timeout and then fall back, marked, to straight lines. This free service cannot carry real traffic: production needs a keyed router (OpenRouteService has a free tier with a key) or one we host. Until then the page says plainly when it fell back, and why.
+- Commits: this change, after `dc8f8e0`.
 
 ### 2026-12-02 (later 2) — the walking router's real answer: HTTP 429; calls now keep a gap
 

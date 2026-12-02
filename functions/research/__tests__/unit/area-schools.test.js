@@ -2,9 +2,10 @@
  * Branch 3 area table: the fixed criteria, phase grouping, walking-distance logic and sorting (area-schools.js).
  * Pure functions plus one injected fetch: no network.
  */
+import { jest } from '@jest/globals';
 import {
   classifySchool, bandPrimaryResults, bandSecondaryResults, bandOfsted, bandReportCard, overallBand, isDetour,
-  inspectionSignal, fetchWalking, mapLimit, GROUPS, buildAreaSchoolRows,
+  inspectionSignal, fetchWalking, fetchWalkingBatch, WALK_TIMEOUT_MS, mapLimit, GROUPS, buildAreaSchoolRows,
 } from '../../area-schools.js';
 
 // No real waiting for the walking router in unit tests (production spaces its calls over a second apart); the spacing tests pass their own values.
@@ -108,14 +109,41 @@ describe('walking distance: a river, railway or tunnel makes the walk much longe
     expect(m.get('A')).toEqual({ miles: 1, minutes: 10 });
     expect(m.get('B')).toEqual({ miles: 2, minutes: 25 });
   });
-  test('a timeout or 5xx is retried once (free service, no SLA); a success on the retry is used', async () => {
+  test('a 5xx is retried once (free service, no SLA); a success on the retry is used', async () => {
     let n = 0;
-    const fetchFn = async () => { n++; if (n === 1) throw Object.assign(new Error('timed out'), { name: 'TimeoutError' }); return { ok: true, json: async () => ({ code: 'Ok', distances: [[0, 1609.344, 1609.344]], durations: [[0, 60, 60]] }) }; };
+    const fetchFn = async () => { n++; if (n === 1) return { ok: false, status: 503 }; return { ok: true, json: async () => ({ code: 'Ok', distances: [[0, 1609.344, 1609.344]], durations: [[0, 60, 60]] }) }; };
     const outcome = {};
     const m = await fetchWalking(origin, schools, { fetchFn, outcome });
     expect(n).toBe(2);
     expect(m.get('A').miles).toBe(1);
     expect(outcome.reason).toBeUndefined();
+  });
+  test('a TIMEOUT is NOT retried: the router holds a second request for ~10 s, so asking again only queues behind it (and doubles the wait)', async () => {
+    let n = 0;
+    const fetchFn = async () => { n++; throw Object.assign(new Error('The operation was aborted due to timeout'), { name: 'TimeoutError' }); };
+    const outcome = {};
+    expect(await fetchWalking(origin, schools, { fetchFn, outcome })).toBeNull();
+    expect(n).toBe(1);
+    expect(outcome.reason).toMatch(/^TimeoutError/);
+  });
+  test('the default timeout is long enough for a request the router HOLDS for ~10 s (it was 8 s, and every held request timed out)', async () => {
+    const spy = jest.spyOn(AbortSignal, 'timeout');
+    try {
+      await fetchWalking(origin, [schools[0]], { fetchFn: async () => ({ ok: true, json: async () => ({ code: 'Ok', distances: [[0, 800]], durations: [[0, 600]] }) }) });
+      expect(spy).toHaveBeenCalledWith(WALK_TIMEOUT_MS);
+      expect(WALK_TIMEOUT_MS).toBeGreaterThanOrEqual(12000);
+    } finally { spy.mockRestore(); }
+  });
+  test('fetchWalkingBatch: ONE request for everything, and a failure carries its reason', async () => {
+    let calls = 0;
+    const ok = async () => { calls++; return { ok: true, json: async () => ({ code: 'Ok', distances: [[0, 800, 1600, 2400]], durations: [[0, 600, 1200, 1800]] }) }; };
+    const dests = [{ urn: 'A', lat: 1, lon: 1 }, { urn: 'B', lat: 2, lon: 2 }, { urn: 'st7', lat: 3, lon: 3 }];     // two schools and a station in the same request
+    const r = await fetchWalkingBatch(origin, dests, { fetchFn: ok });
+    expect(calls).toBe(1);
+    expect([...r.map.keys()]).toEqual(['A', 'B', 'st7']);
+    expect(r.reason).toBeUndefined();
+    const bad = await fetchWalkingBatch(origin, dests, { fetchFn: async () => ({ ok: false, status: 403 }) });
+    expect(bad).toEqual({ map: null, reason: 'HTTP 403' });
   });
   test('two lookups at the same instant take turns: never two in flight at once (the schools table and the stations share one free router)', async () => {
     let inFlight = 0, peak = 0;

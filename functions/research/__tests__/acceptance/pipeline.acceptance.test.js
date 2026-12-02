@@ -552,3 +552,30 @@ describe('Branch 3: every distance says where it is measured from', () => {
     expect(body.sections.find(x => /^B4\./.test(x.heading)).body).toContain('stations to SE16 5LQ');
   });
 });
+
+describe('Branch 3: ONE walking-route request per search (the free router holds a second request for about 10 s, so two meant one table always fell back)', () => {
+  test('exactly one request goes to the router, and it carries every school AND the stations', async () => {
+    const { requested, body, logs } = await run('b3-se16-area');
+    const router = requested.filter(u => /routing\.openstreetmap\.de/.test(u));
+    expect(router).toHaveLength(1);
+    const dests = (router[0].match(/;/g) || []).length;
+    const schools = logs.find(l => l.event === 'area_schools_walking').requested;
+    const stations = logs.find(l => l.event === 'stations_walking').requested;
+    expect(dests).toBe(schools + stations);
+    expect(dests).toBeGreaterThan(30);
+  });
+
+  test('both tables get real walking times from it: no fallback note anywhere', async () => {
+    const { body, logs } = await run('b3-se16-area');
+    for (const h of [/^A2\./, /^B4\./]) expect(get(body, h).body).not.toMatch(/Straight-line distances/);
+    expect(logs.find(l => l.event === 'area_schools_walking')).toMatchObject({ available: true });
+    expect(logs.find(l => l.event === 'stations_walking')).toMatchObject({ available: true, ok: 14 });
+    expect(get(body, /^B4\./).body).toMatch(/\| \*\*Canada Water\*\* \| Rail station \| 0\.\d mi · \d+ min/);
+  });
+
+  test('the schools count in the log is the SCHOOLS that got a walk, not the whole shared result', async () => {
+    const { logs } = await run('b3-se16-area');
+    const w = logs.find(l => l.event === 'area_schools_walking');
+    expect(w.ok).toBeLessThanOrEqual(w.requested);
+  });
+});

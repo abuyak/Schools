@@ -214,6 +214,19 @@ describe('Branch 3: stations lookup degrades honestly', () => {
   }, SLOW);
 });
 
+describe('Branch 3: the walking router failing takes BOTH tables to straight lines together, for the same reason, from one request', () => {
+  test('router down (HTTP 503): A2 and B4 both say so with the same reason, and only one distinct router URL was asked for (plus its retry)', async () => {
+    const r = await runScenario('b3-se16-area', { override: (e) => (/routing\.openstreetmap\.de/.test(e.url) ? { ...e, status: 503, blob: undefined } : null) });
+    expect(r.body.status).toBe('completed');
+    for (const h of [/^A2\./, /^B4\./]) {
+      expect(r.body.sections.find(x => h.test(x.heading)).body).toMatch(/_\*Straight-line distances \(the walking-route service did not answer: HTTP 503\)/);
+    }
+    const router = r.requested.filter(u => /routing\.openstreetmap\.de/.test(u));
+    expect(new Set(router).size).toBe(1);                      // never a separate stations request
+    expect(router.length).toBeLessThanOrEqual(2);              // the request and at most one retry of it
+  }, SLOW);
+});
+
 describe('Branch 3: the nearby-areas crime lookup is only an extra', () => {
   test('postcodes.io reverse lookups down → B2 keeps its category table and trend, just without the comparison', async () => {
     const r = await runScenario('b3-se16-area', { override: (e) => (/api\.postcodes\.io\/postcodes\?lon=[^&]+&lat=[^&]+&limit=1&radius=1000/.test(e.url) ? { ...e, status: 503, blob: undefined } : null) });
