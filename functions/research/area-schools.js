@@ -17,6 +17,7 @@
  */
 
 import { eesQueryUrl, buildNamespace, loadEesMap } from './ees-school.js';
+import { splitRunOnLabels } from './format-fixes.js';
 
 export const RADIUS_MILES = 1;
 export const WALK_URL = 'https://routing.openstreetmap.de/routed-foot/table/v1/driving';
@@ -471,9 +472,7 @@ export function liftChildFitOut(body) {
 }
 
 /** The model sometimes runs "Weaknesses:" onto the end of the last strengths bullet; it is a heading and starts its own line. */
-export function splitStrengthsWeaknesses(body) {
-  return String(body ?? '').replace(/([^\n])[ \t]+((?:\*\*)?weaknesses:?(?:\*\*)?:?)(?=\s*(?:\n|$))/gi, (m, before, heading) => `${before}\n\n${heading}`);
-}
+export function splitStrengthsWeaknesses(body) { return splitRunOnLabels(body, ['Weaknesses']); }
 
 /**
  * C1 "Area Scorecard" is written by the model and could contradict the computed scorecard in the header. Rows that match a computed

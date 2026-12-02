@@ -224,7 +224,7 @@ describe('Branch 3 — the area school table: band words become colour chips', (
   test('B1 Area Profile shows the census tables (age, qualifications, housing, cars) and no table has an empty-dash cell', async () => {
     const t = await site.page.$$eval('#answer-sections .answer-section', as => as.filter(a => /^B1\./.test(a.querySelector('h4').textContent)).map(a => ({ heads: [...a.querySelectorAll('thead th:first-child')].map(h => h.textContent), dashes: [...a.querySelectorAll('td')].filter(td => td.textContent.trim() === '—').length })));
     expect(t).toHaveLength(1);
-    expect(t[0].heads).toEqual(expect.arrayContaining(['Deprivation', 'Age (Census 2021)', 'Highest qualification, adults 16+ (Census 2021)', 'Housing, households (Census 2021)', 'Cars and vans, households (Census 2021)']));
+    expect(t[0].heads).toEqual(expect.arrayContaining(['Location', 'Deprivation', 'Age (Census 2021)', 'Highest qualification, adults 16+ (Census 2021)', 'Housing, households (Census 2021)', 'Cars and vans, households (Census 2021)']));
     expect(t[0].dashes).toBe(0);
   });
 
