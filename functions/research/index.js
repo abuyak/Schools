@@ -4,7 +4,7 @@ import { fileURLToPath } from 'url';
 import { fetchGovDataForPrompt, renderPartA, renderPartAComparison, computeFlags, getAreaData, renderPartBArea, fetchSchoolsInArea, renderPartASchools, getOfstedData, safeFetchJson, NATIONAL_AVG } from './govuk.js';
 import { fetchCrimeSummary, crimeModelBlock } from './police-uk.js';
 import { buildStationRows, stationsModelBlock } from './stations.js';
-import { originNote } from './area-origin.js';
+import { originNote, placeLabel } from './area-origin.js';
 import { buildAreaSchoolRows, renderAreaSchools, areaSchoolsModelBlock, assessArea, areaScorecard, summaryWithRealityCheck, liftChildFitOut, alignC1Ratings, branch3Sources, RADIUS_MILES } from './area-schools.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -1654,6 +1654,7 @@ export const handler = async (event) => {
         // Every distance on the page is measured from ONE postcode: say which (the one typed, or the one nearest the middle of the area typed)
         const usedPc = String(area?.postcode ?? lookupPc).toUpperCase();
         const origin = originNote({ asked: postcode, used: usedPc });
+        const whereLabel = placeLabel({ asked: postcode, used: usedPc });      // what the section intros say: plain postcode, or "…(approximate centre of SE16)"
         partBSections = renderPartBArea(area);
         govukMs = Date.now() - govukT0;
 
@@ -1675,11 +1676,11 @@ export const handler = async (event) => {
           const where = usedPc;
           if (candidates.length) {
             try {
-              const { rows, walkingAvailable } = await buildAreaSchoolRows({
+              const { rows, walkingAvailable, walkingReason } = await buildAreaSchoolRows({
                 origin: { lat, lon }, schools: candidates,
                 deps: { fetchJson: (u) => safeFetchJson(u), getOfsted: (urn) => getOfstedData(urn, { light: true }), national: NATIONAL_AVG, log },
               });
-              const a2Section = renderAreaSchools(rows, { where, walkingAvailable, widened, origin });
+              const a2Section = renderAreaSchools(rows, { where: whereLabel, walkingAvailable, walkingReason, widened, origin });
               if (a2Section) {
                 a2Section._partLabel = 'Part A — Official Record';
                 partASections = [a2Section];
@@ -1698,7 +1699,7 @@ export const handler = async (event) => {
         if (crimeP) {
           const crime = await crimeP;
           const stations = await stationsP;
-          partBSections = renderPartBArea(area, { crime, stations, where: usedPc });
+          partBSections = renderPartBArea(area, { crime, stations, where: whereLabel });
           instructions += crimeModelBlock(crime) + stationsModelBlock(stations);
           areaSourcesUsed = { crime: crime?.status === 'ok', census: !!area?.census, imd: !!area?.imd, income: !!area?.income, pricePaid: !!area?.pricePaid, stations: !!stations?.rows?.length };
         }

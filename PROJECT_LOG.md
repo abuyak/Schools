@@ -142,10 +142,18 @@ inferred from behaviour. **Add a row for every deploy.**
 | 2026-12-01 (PRs #63–#68) | CI | Branch 3 rebuild, crime, census: `7c9914a` … `413acb1`, each deployed green | success |
 | 2026-12-01 22:17 (PR #69) | CI | `master` `899d46c` — B4 stations, header layout, C1 chips, B3 counts, server-written C4. Run 46758063371; live curl OK | success |
 | 2026-12-01 22:5x (PR #70) | CI | `master` `fd8fb55` — origin note, crime vs nearby areas, shorter bands text. Run 46770243371; live curl OK (32 s) | success |
+| 2026-12-02 (PR #71) | CI | `master` `64fb586` — walking router calls take turns and retry after a pause. Run 46832370836. Live check did NOT confirm the fix (see log) | success |
 
 ---
 
 ## Change Log
+
+### 2026-12-02 — the router fix (#71) did not hold live; the page now says why the walking lookup failed
+
+- #71 deployed green (`64fb586`), but three live Branch 3 calls (a district and a full postcode, in turn) ALL showed the schools table on straight-line distances while the stations table had walking times. Before #71 the failure moved between the two lookups; after it, the schools lookup lost every time (it now runs second in the queue, shortly after the stations call). Not reproducible from the sandbox: 60- and 80-school requests, small stations-sized requests, back to back and after a pause, all return 200 in about 0.6 s. So it is specific to the Lambda's egress, and the Lambda's logs are not readable from this environment.
+- Rather than guess again, the fallback note now carries the reason the lookup failed (for example "(the walking-route service did not answer: HTTP 429)"), in A2 and B4. That is also honest for the reader. Once deployed, one live call shows the real cause (rate limit, timeout, block) and the next fix can target it. If it is a block or rate limit on AWS egress, the answer is a keyed or self-hosted router (TD-031), not more retries.
+- Owner note on B4: when the postcode was picked for an area, the intro should say so. A2, B2 and B4 intros now read "SE16 2TU (approximate centre of SE16)" (`placeLabel` in `area-origin.js`); a postcode the reader typed is shown plain; the "Here (…)" row in the crime comparison keeps the bare postcode.
+- Tests: 826 offline. Commits: `8c3df31` (reason in the note) and the one after it (centre label), both on PR #72, after `64fb586`.
 
 ### 2026-12-01 (late night, 3) — live check of #70 found the walking router failing under parallel use
 

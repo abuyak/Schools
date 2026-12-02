@@ -7,6 +7,17 @@
  */
 const squash = (s) => String(s ?? '').toUpperCase().replace(/\s+/g, '');
 
+/**
+ * How section intros name the starting point: the postcode alone when the reader gave it, but "SE16 2TU (approximate centre of SE16)"
+ * when we picked it for them, so a reader who typed only an area is not left thinking SE16 2TU is somewhere they chose.
+ */
+export function placeLabel({ asked, used } = {}) {
+  const u = String(used ?? '').toUpperCase().replace(/\s+/g, ' ').trim();
+  const a = String(asked ?? '').toUpperCase().replace(/\s+/g, ' ').trim();
+  if (!u) return '';
+  return !a || squash(a) === squash(u) ? u : `${u} (approximate centre of ${a})`;
+}
+
 /** @param {{asked?:string, used?:string}} p  asked = what the reader typed; used = the full postcode we measured from */
 export function originNote({ asked, used } = {}) {
   const u = String(used ?? '').toUpperCase().replace(/\s+/g, ' ').trim();
