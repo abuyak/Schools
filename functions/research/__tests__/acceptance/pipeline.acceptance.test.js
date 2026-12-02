@@ -12,6 +12,7 @@
  */
 import { runScenario } from '../support/run-scenario.js';
 import { loadSectionOrder, checkAgainstSpec, headingId } from '../support/wiremock-spec.js';
+import { imdPlain } from '../../govuk.js';
 
 const spec2 = loadSectionOrder('output-wiremock-branch-2-v2.md');
 const spec3 = loadSectionOrder('output-wiremock-branch-3-v1.md');
@@ -726,3 +727,23 @@ describe('Branch 1, independent school (recorded Caterham): fixes found by cross
     expect(all).toMatch(/\*\*Boarding:\*\* the pre-fetched block's "Boarders" line/);
   });
 });
+
+describe('Branch 1: the deprivation row and wording follow the data, not the model\'s reading of "10"', () => {
+  test('the quick take is told which way the decile runs, in words; a misread scorecard row is corrected; the prose misread is logged', async () => {
+    const r = await runScenario('b1-redriff-primary', { model: { quickTake: {
+      title: 'T', summary: 'The area around the school is among the most deprived and the least deprived at once.',
+      scorecard: [{ dimension: 'Neighbourhood deprivation', rating: 'unknown', note: 'misread' }, { dimension: 'Ofsted', rating: 'good', note: 'Good.' }],
+    } } });
+    const a7 = r.body.sections.find(x => /^A7\./.test(x.heading) && /Deprivation/.test(x.body)).body;
+    const decile = Number(/\| (\d+)\/10 \|/.exec(a7)[1]);
+    const row = r.body.scorecard.find(x => /deprivation/i.test(x.dimension));
+    expect(row.rating).toBe(decile <= 3 ? 'weak' : decile <= 7 ? 'mixed' : 'good');
+    expect(row.note).toContain(`IMD decile ${decile} of 10 (1 = most deprived, 10 = least deprived)`);
+    expect(r.body.scorecard.find(x => x.dimension === 'Ofsted')).toEqual({ dimension: 'Ofsted', rating: 'good', note: 'Good.' });
+    const qt = r.modelPayloads.find(p => /IMD decile \(1 = most deprived, 10 = LEAST deprived\)/.test(String(p.instructions)));
+    expect(qt).toBeTruthy();
+    expect(String(qt.instructions)).toContain(`${decile}/10: ${imdPlain(decile)}`);
+    expect(String(qt.instructions)).toMatch(/A HIGH decile \(8-10\) is a positive/);
+  }, SLOW);
+});
+

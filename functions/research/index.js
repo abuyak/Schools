@@ -1,7 +1,7 @@
 import { readFileSync } from 'fs';
 import { join, dirname } from 'path';
 import { fileURLToPath } from 'url';
-import { fetchGovDataForPrompt, renderPartA, renderPartAComparison, computeFlags, getAreaData, renderPartBArea, fetchSchoolsInArea, renderPartASchools, getOfstedData, safeFetchJson, NATIONAL_AVG } from './govuk.js';
+import { fetchGovDataForPrompt, renderPartA, renderPartAComparison, computeFlags, getAreaData, renderPartBArea, fetchSchoolsInArea, renderPartASchools, getOfstedData, safeFetchJson, NATIONAL_AVG, correctDeprivationRow, imdDirectionWrong } from './govuk.js';
 import { fetchCrimeSummary, crimeModelBlock } from './police-uk.js';
 import { buildStationRows, stationDestinations, stationsModelBlock } from './stations.js';
 import { originNote, placeLabel } from './area-origin.js';
@@ -176,6 +176,7 @@ Your task — produce exactly three things:
 Rules:
 - Use ONLY the pre-fetched block. Do not search the web.
 - Area figures (deprivation decile, income, ethnicity, qualifications, house prices) describe the NEIGHBOURHOOD around the school's postcode, not the school or its pupils, and each covers a different size of area. Write "the neighbourhood around the school is in IMD decile 7", never "the school sits in IMD decile 7".
+- IMD decile runs 1 (MOST deprived 10% of England) to 10 (LEAST deprived 10%). A HIGH decile (8-10) is a positive for the neighbourhood and is never a watchout; never call decile 8-10 "deprived". Decile 1-3 is the concern. The block states which it is in words: copy that, never infer it from the number.
 - Boarding: if the block gives the register's "Boarders" line, it is authoritative. "No boarders" means a DAY school: never call it a boarding or "day and boarding" school.
 - If the data block carries a note that independent schools' GCSE figures are not comparable, obey it: never rate, rank or pick a winner on Attainment 8, English & maths or EBacc for those schools.
 - Use the official school name and local authority exactly as they appear in the pre-fetched block.
@@ -1179,7 +1180,10 @@ export const handler = async (event) => {
     }
     const qt1Title    = qt1Parsed.title    || '';
     const qt1Summary  = qt1Parsed.summary  || '';
-    const qt1Scorecard = qt1Parsed.scorecard || [];
+    // The deprivation row comes from the data, not the model (it has read "decile 10" as the worst); a wrong direction in the prose is logged
+    const imdDecile = govukSchool?.area?.imd?.imdDecile ?? null;
+    const qt1Scorecard = correctDeprivationRow(qt1Parsed.scorecard || [], imdDecile);
+    if (imdDirectionWrong(`${qt1Summary} ${JSON.stringify(qt1Parsed.scorecard ?? [])}`, imdDecile)) log('imd_direction_mismatch', { branch: body.branch, decile: imdDecile });
 
     // ── Step 3: Server-render Part A ──────────────────────────────────────────
     // Flags come from structured data — fully deterministic, no AI needed.
