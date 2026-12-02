@@ -9,6 +9,8 @@ import { tidySections, hasResearchParts } from './format-fixes.js';
 
 // A research call that came back without its Part B / Part C sections is asked once more, but only while enough of the Lambda's time is left.
 const CALL2_RETRY_BUDGET_MS = 70000;
+/** Added to the question on the second attempt when Parts B/C came back missing: the same request again tends to give the same answer. */
+const CALL2_RETRY_NOTE = '[Note: your previous reply left out the Part B and Part C sections. Write every section the instructions list, in full, even if the question above asks for a short answer.]';
 import { resolveFeatures, isOn, applyPromptFeatures, publicFeatures, BRANCH_FEATURES, featureForEvent } from './features.js';
 import { buildAreaSchoolRows, fetchWalkingBatch, renderAreaSchools, areaSchoolsModelBlock, assessArea, areaScorecard, summaryWithRealityCheck, liftChildFitOut, splitStrengthsWeaknesses, alignC1Ratings, branch3Sources, RADIUS_MILES } from './area-schools.js';
 
@@ -1237,10 +1239,10 @@ export const handler = async (event) => {
       };
       if (call2IsReasoning) call2Payload.reasoning = { effort: process.env.OPENAI_REASONING_EFFORT ?? 'low' };
 
-      const sendCall2 = () => fetch(`${baseUrl}/responses`, {
+      const sendCall2 = (note) => fetch(`${baseUrl}/responses`, {
         method:  'POST',
         headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${apiKey}` },
-        body:    JSON.stringify(call2Payload),
+        body:    JSON.stringify(note ? { ...call2Payload, input: `${body.question}\n\n${note}` } : call2Payload),
         signal:  AbortSignal.timeout(110000),
       });
       const call2Res = await sendCall2();
@@ -1271,7 +1273,7 @@ export const handler = async (event) => {
       // Parts B and C missing (the model mislabelled them): ask once more if there is time
       if (!hasResearchParts(parseOpenAIResponse(call2Response).sections) && Date.now() - t0 < CALL2_RETRY_BUDGET_MS) {
         log('call2_missing_parts', { branch: body.branch, attempt: 1, headings: (parseOpenAIResponse(call2Response).sections ?? []).map(s => String(s?.heading ?? '').slice(0, 40)) });
-        const again = await sendCall2();
+        const again = await sendCall2(CALL2_RETRY_NOTE);
         if (again.ok) { call2Response = await again.json(); call2Ms = Date.now() - call2T0; }
       }
     } catch (err) {
@@ -1528,10 +1530,10 @@ export const handler = async (event) => {
       };
       if (call2IsReasoning) call2Payload.reasoning = { effort: process.env.OPENAI_REASONING_EFFORT ?? 'low' };
 
-      const sendCall2 = () => fetch(`${baseUrl}/responses`, {
+      const sendCall2 = (note) => fetch(`${baseUrl}/responses`, {
         method:  'POST',
         headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${apiKey}` },
-        body:    JSON.stringify(call2Payload),
+        body:    JSON.stringify(note ? { ...call2Payload, input: `${body.question}\n\n${note}` } : call2Payload),
         signal:  AbortSignal.timeout(120000),
       });
       const call2Res = await sendCall2();
@@ -1541,7 +1543,7 @@ export const handler = async (event) => {
         // Parts B and C missing (the model mislabelled them): ask once more if there is time
         if (!hasResearchParts(parseOpenAIResponse(call2Response).sections) && Date.now() - t0 < CALL2_RETRY_BUDGET_MS) {
           log('call2_missing_parts', { branch: 'prompt_branch_2', attempt: 1, headings: (parseOpenAIResponse(call2Response).sections ?? []).map(s => String(s?.heading ?? '').slice(0, 40)) });
-          const again = await sendCall2();
+          const again = await sendCall2(CALL2_RETRY_NOTE);
           if (again.ok) { call2Response = await again.json(); call2Ms = Date.now() - call2T0; }
         }
         if (!hasResearchParts(parseOpenAIResponse(call2Response).sections)) {

@@ -15,7 +15,9 @@ import { renderPartBArea } from '../../govuk.js';
 import { startStaticServer, launch, openSite, ask } from '../support/site.js';
 
 const SLOW = 120_000;
-const Q = { b1: 'Is Redriff Primary School actually good?', b2: 'Caterham School vs University College School' };
+// what is typed into each branch's fields, and the one question text the page then sends
+const F = { b3: { 'f-area': 'SE16 5LQ' }, b1: { 'f-a': 'Redriff Primary School' }, b2: { 'f-a': 'Caterham School', 'f-b': 'University College School' } };
+const Q = { b1: 'Tell me about Redriff Primary School.', b2: 'Compare Caterham School and University College School.' };
 
 let server, browser;
 const real = {};   // name -> the backend's real JSON response
@@ -39,7 +41,7 @@ afterAll(async () => { await browser?.close(); await server?.close(); });
 /** Opens the site, asks, and waits for the answer card. */
 async function answered({ branch, name, status = 200, viewport }) {
   const site = await openSite({ browser, port: server.port, viewport, respond: () => ({ status, body: real[name] }) });
-  await ask(site.page, { branch, question: branch === 'prompt_branch_2' ? Q.b2 : Q.b1 });
+  await ask(site.page, { branch, fields: { prompt_branch_1: F.b1, prompt_branch_2: F.b2, prompt_branch_3: F.b3 }[branch] });
   await site.page.waitForSelector('#result-card:not([hidden])');
   return site;
 }
@@ -303,7 +305,7 @@ describe('when the backend degrades, the page says so and keeps what it has', ()
   test('a gateway timeout (HTTP 504) tells the user to narrow the question', async () => {
     const site = await openSite({ browser, port: server.port, respond: () => ({ status: 504, body: { status: 'timeout', title: 'Timed out', summary: 'Too slow.' } }) });
     try {
-      await ask(site.page, { branch: 'prompt_branch_1', question: Q.b1 });
+      await ask(site.page, { branch: 'prompt_branch_1', fields: F.b1 });
       await site.page.waitForSelector('#result-card:not([hidden])');
       expect(await site.page.textContent('#form-status')).toMatch(/timed out.*narrower question/i);
     } finally { await site.close(); }
@@ -312,7 +314,7 @@ describe('when the backend degrades, the page says so and keeps what it has', ()
   test('an unreachable backend shows "Connection problem" and re-enables the button', async () => {
     const site = await openSite({ browser, port: server.port, respond: () => ({ abort: true }) });
     try {
-      await ask(site.page, { branch: 'prompt_branch_1', question: Q.b1 });
+      await ask(site.page, { branch: 'prompt_branch_1', fields: F.b1 });
       await site.page.waitForSelector('#result-card:not([hidden])');
       expect(await site.page.textContent('#result-title')).toBe('Connection problem');
       expect(await site.page.textContent('#form-status')).toMatch(/unavailable/i);
@@ -323,9 +325,105 @@ describe('when the backend degrades, the page says so and keeps what it has', ()
   test('a reply that is not JSON at all does not leave the page stuck', async () => {
     const site = await openSite({ browser, port: server.port, respond: () => ({ status: 502, body: '<html>Bad gateway</html>' }) });
     try {
-      await ask(site.page, { branch: 'prompt_branch_1', question: Q.b1 });
+      await ask(site.page, { branch: 'prompt_branch_1', fields: F.b1 });
       await site.page.waitForSelector('#result-card:not([hidden])');
       expect(await site.page.isDisabled('#submit-button')).toBe(false);
+    } finally { await site.close(); }
+  }, SLOW);
+});
+
+describe('the question widget (TD-036): question first, the branch choice inside it, inputs that fit the branch', () => {
+  const open = (o = {}) => openSite({ browser, port: server.port, respond: () => ({ body: real['b1-redriff-primary'] }), ...o });
+  const labels = (page) => page.$$eval('#branch-fields label', ls => ls.map(l => l.textContent.replace(/\s+/g, ' ').trim()));
+  const placeholders = (page) => page.$$eval('#branch-fields input, #branch-fields textarea', fs => fs.map(f => f.placeholder));
+
+  test('the first screen is one heading and the widget: no hero, no "three-step flow", no numbered steps', async () => {
+    const site = await open({ viewport: { width: 390, height: 844 } });
+    try {
+      expect(await site.page.$$eval('h1', hs => hs.map(h => h.textContent))).toEqual(['Find the right school with confidence']);
+      const text = await site.page.$eval('main', m => m.textContent);
+      for (const gone of ['Trust-first', 'Ask the four school-choice questions', 'Three-step flow', 'Pick a question path', 'Describe the parent problem', 'Answer experience']) expect(text).not.toContain(gone);
+      expect(await site.page.$$eval('.stepper, .hero', els => els.length)).toBe(0);
+      // on a phone the first field and the button are both on the first screen, without scrolling
+      const first = await site.page.$eval('#f-a', e => e.getBoundingClientRect().bottom);
+      const button = await site.page.$eval('#submit-button', e => e.getBoundingClientRect().bottom);
+      expect(first).toBeLessThan(844);
+      expect(button).toBeLessThan(844);
+    } finally { await site.close(); }
+  }, SLOW);
+
+  test('before the first question there is no empty "Answer" shell on the page', async () => {
+    const site = await open();
+    try {
+      expect(await site.page.isVisible('#result-card')).toBe(false);
+      expect(await site.page.$eval('#result-card', e => e.getBoundingClientRect().height)).toBe(0);
+    } finally { await site.close(); }
+  }, SLOW);
+
+  test('the branch tabs sit inside the question widget, directly above its fields', async () => {
+    const site = await open();
+    try {
+      expect(await site.page.$eval('#branch-grid', g => g.closest('.ask-card') !== null && g.compareDocumentPosition(document.getElementById('question-form')) & Node.DOCUMENT_POSITION_FOLLOWING)).toBeTruthy();
+      expect(await site.page.$$eval('#branch-grid [data-branch]', bs => bs.map(b => b.textContent))).toEqual(['Evaluate a school', 'Compare schools', 'Check an area']);   // Branch 4 is off by default
+    } finally { await site.close(); }
+  }, SLOW);
+
+  test('each branch asks for what it needs: its own labels and its own placeholders (they do not repeat)', async () => {
+    const site = await open({ features: 'branch.4:on' });
+    try {
+      const seen = {};
+      for (const b of ['prompt_branch_1', 'prompt_branch_2', 'prompt_branch_3', 'prompt_branch_4']) {
+        await site.page.click(`[data-branch="${b}"]`);
+        seen[b] = { labels: await labels(site.page), placeholders: await placeholders(site.page) };
+      }
+      expect(seen.prompt_branch_1.labels).toEqual(['School', 'What matters to you? (optional)']);
+      expect(seen.prompt_branch_2.labels).toEqual(['First school', 'Second school', 'What matters to you? (optional)']);
+      expect(seen.prompt_branch_3.labels).toEqual(['Postcode or area', 'What matters to you? (optional)']);
+      expect(seen.prompt_branch_4.labels).toEqual(['Your situation']);
+      const firsts = Object.values(seen).map(v => v.placeholders[0]);
+      expect(new Set(firsts).size).toBe(4);                                         // the placeholder changes with the branch
+      expect(await site.page.textContent('#branch-hint')).toMatch(/reserve lists/i);
+    } finally { await site.close(); }
+  }, SLOW);
+
+  test('the fields become the one question text the backend takes, with the optional note only when given', async () => {
+    const cases = [
+      ['prompt_branch_1', { 'f-a': ' Reigate Grammar School. ' }, 'Tell me about Reigate Grammar School.'],
+      ['prompt_branch_1', { 'f-a': 'Reigate Grammar School', 'f-matters': 'my daughter is creative' }, 'Tell me about Reigate Grammar School. What matters to me: my daughter is creative.'],
+      ['prompt_branch_2', { 'f-a': 'Caterham School', 'f-b': 'University College School', 'f-matters': 'Music!' }, 'Compare Caterham School and University College School. What matters to me: Music!'],
+      ['prompt_branch_3', { 'f-area': 'SE16 2TU' }, 'What are the schools like near SE16 2TU?'],
+    ];
+    for (const [branch, fields, expected] of cases) {
+      const site = await open();
+      try {
+        await ask(site.page, { branch, fields });
+        await site.page.waitForSelector('#result-card:not([hidden])');
+        expect(site.requests).toEqual([{ branch, question: expected }]);
+      } finally { await site.close(); }
+    }
+  }, SLOW * 3);
+
+  test('what was typed survives switching tabs (the first school carries from Evaluate to Compare)', async () => {
+    const site = await open();
+    try {
+      await site.page.fill('#f-a', 'Reigate Grammar School');
+      await site.page.fill('#f-matters', 'creative and sporty');
+      await site.page.click('[data-branch="prompt_branch_2"]');
+      expect(await site.page.inputValue('#f-a')).toBe('Reigate Grammar School');
+      expect(await site.page.inputValue('#f-matters')).toBe('creative and sporty');
+      expect(await site.page.inputValue('#f-b')).toBe('');
+    } finally { await site.close(); }
+  }, SLOW);
+
+  test('a missing field is named, focus goes to it, and nothing is sent', async () => {
+    const site = await open();
+    try {
+      await site.page.click('[data-branch="prompt_branch_2"]');
+      await site.page.fill('#f-a', 'Caterham School');
+      await site.page.click('#submit-button');
+      expect(await site.page.textContent('#form-status')).toMatch(/second school/i);
+      expect(await site.page.evaluate(() => document.activeElement.id)).toBe('f-b');
+      expect(site.requests).toEqual([]);
     } finally { await site.close(); }
   }, SLOW);
 });
@@ -335,8 +433,8 @@ describe('the form', () => {
     const site = await openSite({ browser, port: server.port, respond: () => ({ body: real['b1-redriff-primary'] }) });
     try {
       await site.page.click('#submit-button');
-      expect(await site.page.textContent('#form-status')).toMatch(/add a question/i);
-      expect(await site.page.evaluate(() => document.activeElement.id)).toBe('question');
+      expect(await site.page.textContent('#form-status')).toMatch(/name of the school/i);
+      expect(await site.page.evaluate(() => document.activeElement.id)).toBe('f-a');
       expect(site.requests).toEqual([]);
     } finally { await site.close(); }
   }, SLOW);
@@ -358,7 +456,7 @@ describe('the form', () => {
   test('while waiting: the button is disabled and the status says it is researching; then it recovers', async () => {
     const site = await openSite({ browser, port: server.port, respond: () => ({ body: real['b1-redriff-primary'], delayMs: 800 }) });
     try {
-      await ask(site.page, { branch: 'prompt_branch_1', question: Q.b1 });
+      await ask(site.page, { branch: 'prompt_branch_1', fields: F.b1 });
       expect(await site.page.isDisabled('#submit-button')).toBe(true);
       expect(await site.page.textContent('#form-status')).toMatch(/researching/i);
       await site.page.waitForSelector('#result-card:not([hidden])');
@@ -369,9 +467,9 @@ describe('the form', () => {
   test('asking a second question REPLACES the first answer (no duplicated sections or dividers)', async () => {
     const site = await openSite({ browser, port: server.port, respond: (p) => ({ body: real[p.branch === 'prompt_branch_2' ? 'b2-caterham-vs-ucs' : 'b1-redriff-primary'] }) });
     try {
-      await ask(site.page, { branch: 'prompt_branch_1', question: Q.b1 });
+      await ask(site.page, { branch: 'prompt_branch_1', fields: F.b1 });
       await site.page.waitForSelector('#result-card:not([hidden])');
-      await ask(site.page, { branch: 'prompt_branch_2', question: Q.b2 });
+      await ask(site.page, { branch: 'prompt_branch_2', fields: F.b2 });
       await site.page.waitForFunction(() => document.querySelectorAll('#answer-sections .phase-divider').length === 2);
       expect(await headings(site.page)).toEqual(real['b2-caterham-vs-ucs'].sections.map(s => s.heading));
       expect(await site.page.$$eval('#answer-sections .part-divider', d => d.length)).toBe(3);
@@ -436,7 +534,7 @@ describe('hostile or malformed model text cannot run code or break the page', ()
     const site = await openSite({ browser, port: server.port, respond: () => ({ body: evil }) });
     try {
       let dialogs = 0; site.page.on('dialog', d => { dialogs++; d.dismiss(); });
-      await ask(site.page, { branch: 'prompt_branch_1', question: Q.b1 });
+      await ask(site.page, { branch: 'prompt_branch_1', fields: F.b1 });
       await site.page.waitForSelector('#result-card:not([hidden])');
       expect(await site.page.evaluate(() => window.__pwned)).toBeUndefined();
       expect(dialogs).toBe(0);
@@ -457,7 +555,7 @@ describe('hostile or malformed model text cannot run code or break the page', ()
     const body = { title: 'T', sections: [{ heading: 'S', flag: 'none', body: '_Not retrieved_\n\nsome_snake_case_word stays' }] };
     const site = await openSite({ browser, port: server.port, respond: () => ({ body }) });
     try {
-      await ask(site.page, { branch: 'prompt_branch_1', question: Q.b1 });
+      await ask(site.page, { branch: 'prompt_branch_1', fields: F.b1 });
       await site.page.waitForSelector('#result-card:not([hidden])');
       expect(await site.page.$$eval('#answer-sections .answer-section-body p', ps => ps.map(p => [p.textContent, !!p.querySelector('em')])))
         .toEqual([['Not retrieved', true], ['some_snake_case_word stays', false]]);
@@ -467,7 +565,7 @@ describe('hostile or malformed model text cannot run code or break the page', ()
   test('a response with no sections, no scorecard and no summary draws without error', async () => {
     const site = await openSite({ browser, port: server.port, respond: () => ({ body: { title: 'Bare' } }) });
     try {
-      await ask(site.page, { branch: 'prompt_branch_1', question: Q.b1 });
+      await ask(site.page, { branch: 'prompt_branch_1', fields: F.b1 });
       await site.page.waitForSelector('#result-card:not([hidden])');
       expect(await site.page.textContent('#result-title')).toBe('Bare');
       expect(await site.page.isVisible('#scorecard')).toBe(false);

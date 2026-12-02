@@ -256,6 +256,11 @@ describe('the research call comes back WITHOUT its Part B and Part C sections (s
     expect(r.body.sections.some(s => /^C1\./.test(s.heading))).toBe(true);
     expect(r.modelCalls.filter(c => c === 'call2')).toHaveLength(2);
     expect(r.logs.filter(l => l.event === 'call2_missing_parts')).toEqual([expect.objectContaining({ attempt: 1, headings: ['A2. Observations', 'A2. Observations', 'A4. Observations'] })]);
+    // the retry is not the same request again: only the second attempt carries the reminder, the instructions always carry the rule
+    const withNote = r.modelPayloads.filter(x => /previous reply left out the Part B and Part C sections/.test(String(x.input)));
+    expect(withNote).toHaveLength(1);
+    expect(r.modelPayloads.indexOf(withNote[0])).toBe(r.modelPayloads.length - 1);
+    expect(r.modelPayloads.some(x => /Always write every section listed below, whatever the question asks for/.test(String(x.instructions)))).toBe(true);
   }, SLOW);
 
   test('Branch 1: a good first reply is NOT asked twice (the guard costs nothing when nothing is wrong)', async () => {
@@ -276,6 +281,9 @@ describe('the research call comes back WITHOUT its Part B and Part C sections (s
     expect(r.body.status).toBe('completed');
     expect(r.body.sections.some(s => /^B1\./.test(s.heading))).toBe(true);
     expect(r.modelCalls.filter(c => c === 'call2')).toHaveLength(2);
+    const withNote = r.modelPayloads.filter(x => /previous reply left out the Part B and Part C sections/.test(String(x.input)));
+    expect(withNote).toHaveLength(1);                                                         // only the retry carries the reminder
+    expect(r.modelPayloads.some(x => /Always write every section listed below, whatever the question asks for/.test(String(x.instructions)))).toBe(true);
   }, SLOW);
 
   test('Branch 2: bad twice → degraded, with the reason in plain words (never "completed")', async () => {

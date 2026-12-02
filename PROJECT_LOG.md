@@ -670,3 +670,16 @@ docs and stray `tests/async_test.txt`.
 ## 2026-12-02 — Branch cards share the full width
 - `.branch-grid` was a fixed four-column grid, so with Branch 4 off the three cards filled only three quarters of the frame. Now one column per card (`grid-auto-flow: column`), so 2, 3 or 4 cards fill the row; on a tablet-width page (two columns) an odd last card spans the whole row. Browser tests for 3, 2 and 4 cards and the tablet case (they fail on the old CSS).
 
+## 2026-12-02 — Ticket TD-036: front-page UX feedback
+- A reviewer's annotated screenshot and four comments (remove the hero, put the branch choice inside the question widget with per-branch inputs, simplify the headings, make the verdict stand out in the answer) are logged as one ticket, TD-036 in `TECH_DEBT.md`, with the code facts checked and a four-PR order. Nothing built yet; three questions for the user are listed there.
+- Deployed: branch cards share the full width (PR #82, `5e37c45`).
+
+## 2026-12-02 — Smoke test `partial`: the retry now says what was missing
+- The smoke test (Branch 1, "Tell me about Eton College in one sentence.") failed twice (#80, #82 deploys) with `status: partial` and "Part B and Part C came back incomplete". Reproduced live: 1 run in 6 (the other 5 `completed`, 23 sections). Cause: that is the #79 guard firing. The question asks for one sentence and the model sometimes obeys it for the whole answer and leaves out Parts B and C; the retry re-sent the identical request, which tends to give the same reply.
+- Fix: the second attempt (Branch 1 and Branch 2) appends a note to the question saying the previous reply left out Parts B and C and that every section must be written even for a short question; both prompts (`prompt_branch_1_bc_v1.md`, `prompt_branch_2_compare_schools_v2.md`) now say, under Response Structure, that a length instruction in the question applies to the summary only. Tests: failure-modes (only the retry carries the note; the rule is in the instructions). Not yet deployed; after deploy, repeat the question about 10 times live and count `partial`.
+
+## 2026-12-02 — Front page rebuilt question-first (TD-036 steps 1-3)
+- Removed the hero, "three-step flow" and numbered steps. One heading, "Find the right school with confidence", and one widget: the branch choice is tabs (segmented control, shares the full width, driven by the feature flags as before), a one-line hint, then fields that fit the branch (Evaluate: school + optional "what matters"; Compare: two schools + optional; Area: postcode or area + optional; Backup options, when switched on: one situation box). Typed values survive switching tabs; a missing field is named and focused. The page still sends `{branch, question}`: the fields are joined into one sentence (checked against the live backend for Branches 1-3).
+- Compare is two fields, not three: the backend treats "A, B and C" as two schools. Bug fixed on the way: the empty "Answer" card showed before the first question.
+- Tests: new browser tests for the first screen (no hero text, field and button on a 390x844 phone), tabs inside the widget, per-branch labels and placeholders, composed questions, values kept across tabs, missing-field messages, no empty answer shell; the width tests now cover desktop, tablet and phone. 1006 offline, 78 browser.
+

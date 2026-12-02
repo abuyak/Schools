@@ -92,8 +92,9 @@ export async function openSite({ browser, port, respond, viewport = { width: 128
 }
 
 /** Types a question into the open page and submits it. */
-export async function ask(page, { branch, question }) {
+/** Chooses the branch tab, fills the branch's fields ({ 'f-a': 'Reigate Grammar School' } etc.; Branch 4 uses 'question') and submits. */
+export async function ask(page, { branch, fields }) {
   await page.click(`[data-branch="${branch}"]`);
-  await page.fill('#question', question);
+  for (const [id, value] of Object.entries(fields)) await page.fill(`#${id}`, value);
   await page.click('#submit-button');
 }

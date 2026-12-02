@@ -25,6 +25,8 @@ If both schools are strong on a dimension, say so in one sentence and move on.
 
 ## Response Structure
 
+**Always write every section listed below, whatever the question asks for.** If the question asks for a short answer ("in one sentence", "briefly", "just the verdict"), that applies to the opening summary only; it never removes a section.
+
 Your response mirrors the single-school report structure: Part A (Official Record) → Part B (Independent Research) → Part C (Verdict). Every section must compare the two schools directly — never describe one school in isolation.
 
 The user already received a quick verdict from Call 1. Your job is the full evidence-based report.
