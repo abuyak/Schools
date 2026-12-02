@@ -135,7 +135,7 @@ const pct = (x, of) => (of ? `${Math.round((x / of) * 100)}%` : '—');
 export function nearbyLines(crime, where = 'here') {
   const nb = crime?.nearby;
   if (!nb?.areas?.length) return [];
-  const here = { here: true, name: `**Here (${where})**`, total: crime.total };
+  const here = { here: true, name: `**Here (${String(where).split(' (')[0]})**`, total: crime.total };      // the bare postcode, even when the intro says "(approximate centre of SE16)"
   const all = [...nb.areas.map(a => ({ ...a, name: `${a.name} (${a.direction})` })), here].sort((a, b) => b.total - a.total || (a.here ? -1 : 1));
   const busier = nb.areas.filter(a => a.total > crime.total).length, quieter = nb.areas.filter(a => a.total < crime.total).length;
   const keep = new Set([...all.slice(0, 2), here, ...all.slice(-2)]);

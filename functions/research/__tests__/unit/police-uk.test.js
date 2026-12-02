@@ -4,7 +4,8 @@
  */
 import { fetchCrimeSummary, renderCrimeSection, crimeModelBlock, monthsBefore, monthLabel, CATEGORY_LABELS, neighbourPoints, fetchNearbyCrime, nearbyLines, NEIGHBOUR_MILES } from '../../police-uk.js';
 import { haversineMiles } from '../../local-data.js';
-import { originNote } from '../../area-origin.js';
+import { renderStationsSection } from '../../stations.js';
+import { originNote, placeLabel } from '../../area-origin.js';
 
 const crimes = (spec) => Object.entries(spec).flatMap(([category, n]) => Array.from({ length: n }, () => ({ category, month: '2026-09' })));
 /** A fake API: last-updated 2026-09, and a crime list per month (or null to fail that month). */
@@ -210,4 +211,26 @@ describe('where the distances are measured from', () => {
     expect(t).toMatch(/ask with a full postcode/);
   });
   test('nothing resolved → no note', () => { expect(originNote({ asked: 'SE16', used: '' })).toBe(''); expect(originNote()).toBe(''); });
+});
+
+describe('how section intros name the starting point', () => {
+  test('a postcode the reader gave is shown plain', () => {
+    expect(placeLabel({ asked: 'SE16 5LQ', used: 'SE16 5LQ' })).toBe('SE16 5LQ');
+    expect(placeLabel({ asked: 'se165lq', used: 'SE16 5LQ' })).toBe('SE16 5LQ');
+  });
+  test('a postcode WE picked for an area says so', () => {
+    expect(placeLabel({ asked: 'SE16', used: 'SE16 2TU' })).toBe('SE16 2TU (approximate centre of SE16)');
+    expect(placeLabel({ asked: 'se16', used: 'se16 2tu' })).toBe('SE16 2TU (approximate centre of SE16)');
+  });
+  test('nothing resolved → empty', () => { expect(placeLabel({ asked: 'SE16', used: '' })).toBe(''); expect(placeLabel()).toBe(''); });
+  test('B4 and B2 intros carry the label; the comparison table still says "Here (SE16 2TU)" with the bare postcode', async () => {
+    const label = placeLabel({ asked: 'SE16', used: 'SE16 2TU' });
+    const b4 = renderStationsSection({ rows: [{ id: 'a', name: 'Canada Water', mode: 'rail', straightMi: 0.2, walk: { miles: 0.2, minutes: 5 }, detour: false }], walkingAvailable: true }, label);
+    expect(b4).toContain('The nearest rail, Tube, DLR and tram stations to SE16 2TU (approximate centre of SE16), by walking time');
+    const c = { status: 'ok', latest: '2026-09', months: [{ month: '2026-09', total: 50 }], categories: { burglary: 50 }, total: 50, monthsShown: ['2026-07', '2026-09'], nearby: { areas: [{ name: 'A', direction: 'north', total: 80 }, { name: 'B', direction: 'east', total: 40 }, { name: 'C', direction: 'south', total: 30 }] } };
+    const b2 = renderCrimeSection(c, label);
+    expect(b2).toContain('within about a mile of SE16 2TU (approximate centre of SE16), ');
+    expect(b2).toContain('**Here (SE16 2TU)**');
+    expect(b2).not.toContain('Here (SE16 2TU (approximate');
+  });
 });
