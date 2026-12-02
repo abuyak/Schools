@@ -84,6 +84,7 @@ const VALID_BC_RESPONSE = {
   output_text: JSON.stringify({
     sections: [
       { heading: '1. Direct Answer', body: 'This is the answer.' },
+      { heading: 'B1. What It\'s Like to Be a Pupil', body: '- Pupils seem happy.' },      // a real research reply has at least one Part B or C section (the guard asks again if none)
       { heading: 'Sources', body: '[Gov](https://gov.uk)' },
     ],
   }),
@@ -303,7 +304,7 @@ describe('Response parsing', () => {
     // Web search sources come from Call 2 (the B+C call with tool_choice: auto)
     const call2WithSources = {
       output_text: JSON.stringify({
-        sections: [{ heading: '1. Answer', body: 'Body text.' }],
+        sections: [{ heading: '1. Answer', body: 'Body text.' }, { heading: 'B1. What It\'s Like to Be a Pupil', body: '- Happy pupils.' }],
       }),
       output: [{
         type: 'web_search_call',

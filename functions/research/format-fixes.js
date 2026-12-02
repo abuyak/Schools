@@ -63,3 +63,12 @@ export function tidySections(sections) {
   }
   return sections;
 }
+
+/**
+ * Did the research call return ANY Part B or Part C section? A live run once returned that content under repeated "A2. Observations" /
+ * "A4. Observations" headings, so Parts B and C vanished while the status said "completed". Only "none at all" counts as missing: a run
+ * that legitimately has just some of them is left alone.
+ */
+export function hasResearchParts(sections) {
+  return (sections ?? []).some(s => /^[BC]\d/.test(String(s?.heading ?? '')));
+}

@@ -149,10 +149,34 @@ inferred from behaviour. **Add a row for every deploy.**
 | 2026-12-02 (PR #75) | CI | `master` `756044a` — ONE walking-route request per search (schools and stations together), 14 s timeout, timeouts not retried. Run 46871745073 | see the entry below |
 | 2026-12-02 (PR #76) | CI | `master` `a66e5d7` — layout repairs: A3 Child fit, A4 Weaknesses, Branch 1 C1/C2, Branch 3 B1 header. Run 46880111939 green incl. smoke; live check OK |  success |
 | 2026-12-02 (PR #77) | CI | `master` `83cbfb9` — `branch.3.web_admissions` feature flag (off by default). Run 46885776808 green incl. smoke; live check OK: flag false, Branch 3 call 21.9 s, C4 says web research switched off |  success |
+| 2026-12-02 (PR #78) | CI | `master` `09dcab7` — Branch 1 fixes from the Reigate Grammar cross-check (KS5 overlay, ISI text, A1, A7, boarding). Run 46913680183 green incl. smoke; live check on Reigate Grammar: all six points verified in two of three runs, one run had a model heading glitch (guard added below) | success |
 
 ---
 
 ## Change Log
+
+### 2026-12-02 (later 8) — coverage ledger, version 1 (DfE school data sets)
+
+Owner's question: "how can we avoid having data and not rendering it? We need a scalable unified solution, not plug the gaps." Approved ("yes for all").
+- **The ledger** (`docs/coverage/ees-ledger.json`): for KS2, KS4 and KS5, every figure the DfE publishes for the nine reference schools (current period, suppressed values excluded) that the map cannot reach, as families (indicator column plus filter combination). Each is `excluded` with a reason, or `undecided`. `eesCoverage()` in `ees-school.js` is the one place that computes it (used by the test, the generator and the production log). Reachable today: KS2 79%, KS4 23%, KS5 43%.
+- **Enforced:** `unit/ees-coverage.test.js` fails on a NEW gap, on a stale entry (now shown: remove it, so the backlog only shrinks), on an excluded entry without a reason, and on any "undecided" in the headline KS5 A-level cohort of a column the page already shows. A test also pins that A-level progress, both grades, best-3 points and retention are reachable.
+- **Production:** every Branch 1 and 2 request logs `ees_unshown` per data set (published, reachable, unreached, top families: counts only). **Daily:** the contract job fails if the DfE adds an indicator the map does not know (checked: none today).
+- **It found real gaps on its first run**, in columns the page already shows: disadvantaged A-level value added and grade (the "A-level value-added — disadvantaged" table could not fill) and A-level retention (the "% retained to end of course" row). All three connected in `KS5_OVERLAY` and verified against the old official CSV by the existing parity tests (one decimal-place difference caught and removed). Nine more A-level families triaged as decisions with reasons (counts behind figures we show; a count that is a different measure; a disadvantaged retention row the page has no place for).
+- **Not built, recorded as TD-035:** variables that are mapped but never rendered (needs the renderer instrumented; text search gives false positives); the same ledger for the school register (the `Boarders` miss), ISI text, Nomis, IMD and Police UK; older years. The backlog: KS2 15, KS4 448, KS5 75 undecided families to triage.
+- Tests: 1002 offline (31 suites) + 67 browser. Commits: this change, after the Branch 2 / guard commit on PR #79.
+
+### 2026-12-02 (later 7) — Branch 2 fixes, a guard for missing Parts B and C
+
+Owner's Branch 2 points (from a Caterham vs UCS paste) and "yes for all" on three proposals.
+- **Empty A3 tables: one line, not three entries.** A3.12, A3.13 and A3.15 drew as empty entries between real tables. The real tables keep their numbers; every missing one is named in a single line after the last, `A3. Not published for these schools` (one italic line; says Progress 8 and post-16 destinations are not published for independent schools only when that is the reason). The phase divider moves to the first table that exists. The wiremock spec (`docs/mocks/output-wiremock-branch-2-v2.md`) lists the new line, and the spec tests enforce it. A3.12 was the same KS5 gap fixed in #78, so it now has data for both schools.
+- **A3.14 national column:** Branch 2 read `nat5.ADV_MATHS`, a key that does not exist (the real one is `advMaths`), so England's 30% never showed while Branch 1 showed it. Fixed, and the retention row Branch 1 has is added (dropped when no school has a value). The England figure for AAB in two facilitating subjects, for higher education and for sustained destinations is not published inline by the DfE, so those stay "—": nothing is invented.
+- **A4 free school meals:** "(indep — near 0%)" was an unsourced claim, and a generated sentence under the table said "FSM rates are equal (0.0%)" for two independent schools (the DfE's recorded 0.0 for an independent is not a measurement). The row is now absent when no state school is compared, "n/a (independent)" for the independent one in a mixed comparison, and the sentence only compares two state schools. "Pupils on roll" is added so the table survives, as Branch 1's does.
+- **Why Caterham and UCS show limited GCSE and EBacc results while Reigate Grammar shows full ones:** Caterham and UCS sit IGCSEs, which the DfE figures do not count (their own data: 2.0-2.2 qualifications per pupil against Reigate's 5.1). The page already says so for independents; nothing to fix.
+- **Not done, needs the owner's call:** the KS4/KS5 dividers differ between branches. Branch 1 draws them as bold lines inside the one A3 section ("Key Stage 4 (2024/25)"); Branch 2 draws full-width bars between separate A3 sections ("Secondary — Key Stage 4 (GCSE)"). Recommendation: draw Branch 1's the same bar style, with the same wording.
+- **Guard for missing Parts B and C** (a live run returned that content as repeated "A2. Observations" and said "completed"): `hasResearchParts`; if the research reply has no B or C section at all it is asked once more (only while under 70 s of the Lambda's time), logged `call2_missing_parts`, and if still missing Branch 1 answers `partial` and Branch 2 `degraded` with a plain warning. This also fixes TD-029 item 2 (an unparseable reply was reported "completed").
+- Tests: 984 offline (30 suites) + 67 browser. The scripted model can now give a different reply per attempt.
+- Not yet started: the coverage ledger (task 3 of the owner's three).
+- Commits: this change, after `09dcab7`.
 
 ### 2026-12-02 (later 6) — Branch 1, cross-checked against the sources (Reigate Grammar School): six findings
 

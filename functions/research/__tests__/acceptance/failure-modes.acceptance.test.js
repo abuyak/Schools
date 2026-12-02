@@ -55,11 +55,16 @@ describe('model call 2 (the section assessments) fails', () => {
     expect(partA(r.body).length).toBeGreaterThanOrEqual(3);
   }, SLOW);
 
-  // KNOWN DEFECT (TD-029): Branch 1 reports a response whose call-2 text is not JSON as "completed" with only the
-  // sections it already had; a call-2 HTTP error correctly gives "partial". The user is not told Parts B and C are missing.
-  test.failing('Branch 1, unparseable analysis → reported as partial, not completed', async () => {
+  // Fixed 2026-12-02 (was TD-029: reported "completed" with Parts B and C silently missing). The research call is asked once more, then the
+  // answer says plainly that Parts B and C are missing.
+  test('Branch 1, unparseable analysis → partial (with a warning), not completed, after one retry', async () => {
     const r = await runScenario('b1-redriff-primary', { model: { analysis: 'malformed' } });
     expect(r.body.status).toBe('partial');
+    expect(r.body._warning).toMatch(/Part B and Part C came back incomplete/);
+    expect(r.modelCalls.filter(c => c === 'call2')).toHaveLength(2);                    // asked, then asked once more
+    expect(r.logs.filter(l => l.event === 'call2_missing_parts').map(l => l.attempt)).toEqual([1, 2]);
+    expect(r.body.sections.some(s => /^A1\./.test(s.heading))).toBe(true);               // Part A (the official record) is still returned
+    expect(r.body.sections.some(s => /^[BC]\d/.test(s.heading))).toBe(false);
   }, SLOW);
 });
 
@@ -236,5 +241,56 @@ describe('Branch 3: the nearby-areas crime lookup is only an extra', () => {
     expect(b2).toMatch(/month by month/);
     expect(b2).not.toContain('Compared with nearby areas');
     expect(r.modelPayloads[0].instructions).not.toMatch(/Nearby areas, measured the same way/);
+  }, SLOW);
+});
+
+
+describe('the research call comes back WITHOUT its Part B and Part C sections (seen live: they arrived as repeated "A2. Observations")', () => {
+  const mislabelled = { sections: [{ heading: 'A2. Observations', body: '- Entry points: ...' }, { heading: 'A2. Observations', body: '- Reasons to choose: ...' }, { heading: 'A4. Observations', body: '- Sources: ...' }] };
+  const good = { sections: [{ heading: 'B1. What It\'s Like to Be a Pupil', body: '- Happy.', flag: 'none' }, { heading: 'C1. School Character', body: 'x', flag: 'none' }] };
+
+  test('Branch 1: the first reply is mislabelled, the retry is good → completed, with Parts B and C, and the retry is logged', async () => {
+    const r = await runScenario('b1-redriff-primary', { model: { analysis: [mislabelled, good] } });
+    expect(r.body.status).toBe('completed');
+    expect(r.body.sections.some(s => /^B1\./.test(s.heading))).toBe(true);
+    expect(r.body.sections.some(s => /^C1\./.test(s.heading))).toBe(true);
+    expect(r.modelCalls.filter(c => c === 'call2')).toHaveLength(2);
+    expect(r.logs.filter(l => l.event === 'call2_missing_parts')).toEqual([expect.objectContaining({ attempt: 1, headings: ['A2. Observations', 'A2. Observations', 'A4. Observations'] })]);
+  }, SLOW);
+
+  test('Branch 1: a good first reply is NOT asked twice (the guard costs nothing when nothing is wrong)', async () => {
+    const r = await runScenario('b1-redriff-primary', { model: { analysis: good } });
+    expect(r.modelCalls.filter(c => c === 'call2')).toHaveLength(1);
+    expect(r.logs.some(l => l.event === 'call2_missing_parts')).toBe(false);
+  }, SLOW);
+
+  test('Branch 1: bad twice → partial with a plain warning (Part A and the quick take are kept)', async () => {
+    const r = await runScenario('b1-redriff-primary', { model: { analysis: [mislabelled, mislabelled] } });
+    expect(r.body.status).toBe('partial');
+    expect(r.body._warning).toMatch(/Part B and Part C came back incomplete/);
+    expect(r.body.title).toBeTruthy();
+  }, SLOW);
+
+  test('Branch 2: the first reply is mislabelled, the retry is good → a normal comparison', async () => {
+    const r = await runScenario('b2-caterham-vs-ucs', { model: { analysis: [mislabelled, good] } });
+    expect(r.body.status).toBe('completed');
+    expect(r.body.sections.some(s => /^B1\./.test(s.heading))).toBe(true);
+    expect(r.modelCalls.filter(c => c === 'call2')).toHaveLength(2);
+  }, SLOW);
+
+  test('Branch 2: bad twice → degraded, with the reason in plain words (never "completed")', async () => {
+    const r = await runScenario('b2-caterham-vs-ucs', { model: { analysis: [mislabelled, mislabelled] } });
+    expect(r.body.status).toBe('degraded');
+    expect(r.body.summary).toMatch(/came back incomplete/);
+  }, SLOW);
+
+  test('no retry when there is not enough of the Lambda\'s time left (it must never run past its own timeout)', async () => {
+    const realNow = Date.now; let t = realNow();
+    Date.now = () => (t += 40_000);                                           // each look at the clock jumps 40 s ahead
+    try {
+      const r = await runScenario('b1-redriff-primary', { model: { analysis: [mislabelled, good] } });
+      expect(r.modelCalls.filter(c => c === 'call2')).toHaveLength(1);
+      expect(r.body.status).toBe('partial');
+    } finally { Date.now = realNow; }
   }, SLOW);
 });

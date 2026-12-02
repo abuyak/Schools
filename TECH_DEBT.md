@@ -719,8 +719,7 @@ Also: `getAreaData` issues ~300 Land Registry requests per call (one per nearby 
 
 1. **Branch 2: a model-call-2 failure drops every server-rendered table** (1 section, status `degraded`); Branch 1 returns a
    `partial` report with Part A. The tables need no model, and a paywall needs them independent of call 2.
-2. **Branch 1: unparseable call-2 output is reported `completed`** with only the sections it had; an HTTP error correctly gives
-   `partial`. The user is not told Parts B and C are missing.
+2. ~~**Branch 1: unparseable call-2 output is reported `completed`** with only the sections it had~~ **FIXED 2026-12-02.** A research reply with no Part B or Part C section at all (unparseable, or mislabelled as repeated "A2. Observations", as seen live) is asked for once more while enough Lambda time is left (`CALL2_RETRY_BUDGET_MS`, 70 s), logged as `call2_missing_parts`, and if still missing the answer is `partial` (Branch 1) or `degraded` (Branch 2) with a plain warning. Test: `failure-modes.acceptance`.
 3. **An unresolvable school returns a full-looking report of dashes** ("This is —, the subject of this report.", every table
    "—"). Product decision needed: a "we couldn't find that school" response? Ask the user to check the name?
 4. **Branch 3 draws the "Part A — Official Record" divider twice** (the AI's A1 and the server's A2 both carry it).
@@ -900,6 +899,15 @@ Facts worth keeping:
 **2026-12-01 update:** B2 now compares the count with eight nearby areas (same method, two miles out; busiest two, here, quietest two). It is still counts: a town centre always looks busier, and an area's rank says nothing about safety. A true per-resident rate needs a population denominator: options are (a) Home Office Community Safety Partnership tables (a 75 MB ODS, no spreadsheet parser in the project, local-authority level), or (b) the Police UK bulk archive (1.7 GB cumulative zip, has LSOA codes) joined to census LSOA population in a build script. Crystal Roof is not an option (blocked, undocumented, TD-001). Cost of the comparison: 32 extra requests per search.
 **Done when:** the section shows crimes per 1,000 residents with a comparison to the local authority and England.
 
+
+## TD-035 · Coverage ledger: version 1 covers what the DfE publishes and the map cannot reach (2026-12-02)
+**Severity:** Medium: it stops NEW silent gaps; the existing backlog is still there
+**Files:** `docs/coverage/ees-ledger.json`, `scripts/build-coverage-ledger.mjs`, `functions/research/ees-school.js` (`eesCoverage`, `KS5_OVERLAY`), `__tests__/unit/ees-coverage.test.js`
+- **Backlog (undecided families, current year, nine reference schools):** KS2 15, KS4 448, KS5 75. They need triage, grouped into a few families (KS4 is mostly subject-by-subject and group splits). Use `node scripts/build-coverage-ledger.mjs` for the numbers.
+- **Found by building it:** KS5 disadvantaged A-level value added and grade, and A-level retention, were published and unmapped (now in `KS5_OVERLAY`, checked against the old CSV).
+- **Not covered:** (1) a variable that IS mapped but no renderer shows: needs the accessor instrumented (searching the source text gives false positives because names are built at run time); (2) the same ledger for the school register fields (the `Boarders` miss was this class), ISI report text, Nomis tables, IMD domains and Police UK categories; (3) older years (only the current period counts; "results over time" is a separate decision); (4) the live daily check catches a new indicator COLUMN, not a new filter option or a changed meaning.
+- **Reference schools only:** a gap that appears only for a school type we have no recording for (e.g. a special school) is not seen by the test; `ees_unshown` in production shows it.
+**Done when:** the backlog is triaged to zero undecided, the mapped-but-unrendered check exists, and the register, ISI and Nomis have ledgers.
 
 ## TD-034 · Feature flags: phase 1 done; what is still open (2026-12-02)
 **Severity:** Medium: only the branches and the platform features are switchable; the sections and lookups inside a branch are not yet

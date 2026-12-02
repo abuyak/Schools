@@ -314,6 +314,21 @@ td.n { white-space: nowrap; font-weight: 600; }
   <p class="note" style="margin-top:8px"><strong>Tested both ways.</strong> Every feature must have a test tagged <span class="mono">[flag id on]</span> and one tagged <span class="mono">[flag id off]</span> (<span class="mono">unit/feature-coverage.test.js</span> fails otherwise). "Off" means the section or element is gone, <em>and</em> the work behind it was not done: no request to the source, no model call. A typo in <span class="mono">FEATURES</span> is ignored and logged, never guessed. After a deploy the smoke test checks the live flags equal the defaults.</p>
 </section>
 
+<section aria-labelledby="h-coverage">
+  <h2 id="h-coverage">Nothing published goes unaccounted for: the coverage ledger</h2>
+  <p>The map that connects the DfE's school data sets to our pages is a whitelist, and anything it did not carry used to vanish without a trace. <span class="mono">docs/coverage/ees-ledger.json</span> records, for KS2, KS4 and KS5, every figure the DfE publishes for the reference schools that we cannot reach, grouped as an indicator plus its filter (for example "value_added | Exam cohort=Academic"). Each family is <em>excluded</em> with a reason, or <em>undecided</em> (a known gap).</p>
+  <table>
+    <thead><tr><th>Check</th><th>What it does</th></tr></thead>
+    <tbody>
+      <tr><td>No new gap</td><td><span class="mono">unit/ees-coverage.test.js</span> fails if a published figure is unreachable and not in the ledger. The ledger only shrinks: an entry that is now shown must be removed.</td></tr>
+      <tr><td>Headline cannot hide</td><td>In a column the page already shows, the KS5 A-level cohort may never be "undecided": this is the class of gap that hid A-level progress on Reigate Grammar School.</td></tr>
+      <tr><td>Production</td><td>Every Branch 1 or 2 request logs <span class="mono">ees_unshown</span> per data set: how many published figures we could not reach, and the top families (counts only, never values).</td></tr>
+      <tr><td>Daily</td><td>The contract job fails when the DfE adds an indicator the map does not know about.</td></tr>
+    </tbody>
+  </table>
+  <p class="note" style="margin-top:8px"><strong>Not covered yet</strong> (TD-035): a figure that IS mapped but no renderer ever shows; and the same ledger for the school register fields, ISI report text, Nomis tables and Police UK. Both need the renderer or the source instrumented, so they are the next steps.</p>
+</section>
+
 <section aria-labelledby="h-tests">
   <h2 id="h-tests">What to mock, what to run for real, what to eval</h2>
   <p class="lede" style="font-size:15px">The line between them follows ownership. You can't repeat or control the model and the government sites; you own everything between them.</p>

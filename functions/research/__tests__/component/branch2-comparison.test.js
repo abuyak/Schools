@@ -12,7 +12,7 @@
 import { readFileSync } from 'fs';
 import { fileURLToPath } from 'url';
 import { dirname, join } from 'path';
-import { renderPartAComparison, COMPARISON_A3_HEADINGS, INDEPENDENT_GCSE_READER_NOTE } from '../../govuk.js';
+import { renderPartAComparison, COMPARISON_A3_HEADINGS, INDEPENDENT_GCSE_READER_NOTE, A3_MISSING_HEADING } from '../../govuk.js';
 import { normaliseComparisonTable, tagPartLabels } from '../../index.js';
 
 const __dir = dirname(fileURLToPath(import.meta.url));
@@ -74,7 +74,7 @@ describe('KS5 sections required by the wiremock', () => {
   });
 
   test('KS5 sections come in spec order', () => {
-    const order = a3(secs).map(s => s.heading.match(/^A3\.(\d+)/)[1]).map(Number);
+    const order = a3(secs).filter(s => /^A3\.\d+\./.test(s.heading)).map(s => s.heading.match(/^A3\.(\d+)/)[1]).map(Number);
     const ks5 = order.filter(n => n >= 11);
     expect(ks5).toEqual([...ks5].sort((a, b) => a - b));
   });
@@ -103,39 +103,54 @@ describe('missing data is shown as "—", never as zero', () => {
   });
 });
 
-describe('a sub-section with no data is MARKED, not dropped — the A3 numbering never has a hole', () => {
+describe('sub-sections with no data are NAMED in one line, not drawn as empty entries', () => {
   const ids = (secs) => a3(secs).map(s => s.heading);
+  const real = (secs) => ids(secs).filter(h => h !== A3_MISSING_HEADING);
+  const marker = (secs) => secs.find(s => s.heading === A3_MISSING_HEADING);
 
-  test('Caterham vs UCS (KS4 + KS5): every spec sub-section is present once, in spec order', () => {
+  test('Caterham vs UCS (KS4 + KS5): the real tables are in spec order, and EVERY other spec table is named in the one line (nothing vanishes)', () => {
     const secs = renderPartAComparison([fx('125427'), fx('100065')]);
-    expect(ids(secs)).toEqual([...COMPARISON_A3_HEADINGS.KS4, ...COMPARISON_A3_HEADINGS.KS5]);
+    const spec = [...COMPARISON_A3_HEADINGS.KS4, ...COMPARISON_A3_HEADINGS.KS5];
+    const shown = real(secs);
+    expect(shown).toEqual(spec.filter(h => shown.includes(h)));                          // spec order
+    const named = marker(secs).body;
+    for (const h of spec.filter(x => !shown.includes(x))) expect(named).toContain(h.replace(/^(A3\.\d+)\.\s*/, '$1 '));
+    expect(shown.length + spec.filter(x => !shown.includes(x)).length).toBe(spec.length);
   });
 
-  test('Redriff vs Reigate (KS2 + KS4, no sixth form): KS2 then KS4, and no KS5 markers', () => {
+  test('Redriff vs Reigate (KS2 + KS4, no sixth form): KS2 then KS4, and KS5 is not mentioned at all', () => {
     const secs = renderPartAComparison([fx('137648'), fx('145217')]);
-    expect(ids(secs)).toEqual([...COMPARISON_A3_HEADINGS.KS2, ...COMPARISON_A3_HEADINGS.KS4]);
+    const shown = real(secs);
+    const spec = [...COMPARISON_A3_HEADINGS.KS2, ...COMPARISON_A3_HEADINGS.KS4];
+    expect(shown).toEqual(spec.filter(h => shown.includes(h)));
+    expect(marker(secs)?.body ?? '').not.toMatch(/A3\.1[1-7]/);
   });
 
-  test('a marker is one italic line, flagged _empty, with no table; a real section is never flagged', () => {
-    const secs = a3(renderPartAComparison([fx('125427'), fx('100065')]));
+  test('the single line is one italic line, flagged _empty, with no table, placed after the last real A3 table; real sections are never flagged', () => {
+    const secs = renderPartAComparison([fx('125427'), fx('100065')]);
     const markers = secs.filter(s => s._empty);
-    expect(markers.length).toBeGreaterThan(0);
-    for (const m of markers) expect(m.body).toMatch(/^_[^|\n]+\._$/);
-    for (const r of secs.filter(s => !s._empty)) expect(r.body).toContain('|');
+    expect(markers).toHaveLength(1);
+    expect(markers[0].body).toMatch(/^_[^|\n]+\._$/);
+    const all = a3(secs).map(s => s.heading); expect(all.at(-1)).toBe(A3_MISSING_HEADING);
+    for (const r of a3(secs).filter(s => !s._empty)) expect(r.body).toContain('|');
   });
 
-  test('why it is missing is stated: independents have no Progress 8; the spec sections with no source say "no data"', () => {
-    const secs = a3(renderPartAComparison([fx('125427'), fx('100065')]));
-    const by = (h) => secs.find(s => s.heading === h);
-    expect(by('A3.2. Progress 8').body).toBe('_Not published for independent schools._');
-    expect(by('A3.13. A-level Value-Added — Disadvantaged')).toMatchObject({ _empty: true, body: '_No data available for these schools._' });
-    expect(by('A3.15. Tech Levels & Applied General')._empty).toBe(true);
+  test('why it is missing is stated: independents have no Progress 8 or post-16 destinations; the others say "no figures"', () => {
+    const body = marker(renderPartAComparison([fx('125427'), fx('100065')])).body;
+    expect(body).toMatch(/^_No figures for these schools in: /);
+    expect(body).toContain('A3.2 Progress 8'); expect(body).toContain('A3.13 A-level Value-Added — Disadvantaged'); expect(body).toContain('A3.15 Tech Levels & Applied General');
+    expect(body).toMatch(/Progress 8 and post-16 destinations are not published for independent schools\.\_$/);
   });
 
-  test('nothing the builder emits is lost: every A3 heading rendered for these pairs is in the spec list', () => {
+  test('a state/independent mix does NOT claim "not published for independent schools" (Progress 8 exists for the state school)', () => {
+    const secs = renderPartAComparison([fx('145217'), fx('125427')]);
+    expect(marker(secs)?.body ?? '').not.toMatch(/not published for independent schools/);
+  });
+
+  test('nothing the builder emits is lost: every real A3 heading for these pairs is in the spec list', () => {
     const known = new Set(Object.values(COMPARISON_A3_HEADINGS).flat());
     for (const pair of [['125427', '100065'], ['137648', '145217'], ['125068', '137648'], ['145217', '102055']]) {
-      for (const h of ids(renderPartAComparison(pair.map(fx)))) expect(known.has(h)).toBe(true);
+      for (const h of real(renderPartAComparison(pair.map(fx)))) expect(known.has(h)).toBe(true);
     }
   });
 
@@ -144,7 +159,7 @@ describe('a sub-section with no data is MARKED, not dropped — the A3 numbering
     expect(l.map(s => s.heading)).toEqual(['A3.1. Attainment 8', 'A3.11. A-level Attainment']);
   });
 
-  test('the deterministic A3 analysis is attached to a real table, never to a marker', () => {
+  test('the deterministic A3 analysis is attached to a real table, never to the one-line marker', () => {
     const secs = a3(renderPartAComparison([fx('125427'), fx('100065')]));
     for (const m of secs.filter(s => s._empty)) expect(m.body.split('\n')).toHaveLength(1);
   });
@@ -183,5 +198,38 @@ describe('independent schools in a comparison: the IGCSE caveat leads the GCSE t
   });
   test('two state schools: no note', () => {
     expect(renderPartAComparison([fx('145217'), fx('102055')]).some(s => s.body.includes('IGCSE'))).toBe(false);
+  });
+});
+
+
+describe('A4 free-school-meals row: only where it means something (it said "(indep — near 0%)", which nothing supports)', () => {
+  const a4 = (urns) => renderPartAComparison(urns.map(fx)).find(s => /^A4\./.test(s.heading));
+  test('two independent schools: no FSM row at all, and nothing claims a figure; the pupils-on-roll row keeps the table', () => {
+    const b = a4(['125427', '100065']).body;
+    expect(b).not.toMatch(/FSM|near 0%|indep/i);        // no row, and no generated sentence either (it used to say "FSM rates are equal (0.0%)")
+    expect(b).toMatch(/\| Pupils on roll \|/);
+  });
+  test('a state school and an independent one: the state figure, and "n/a (independent)" for the other (never an invented number)', () => {
+    const row = a4(['145217', '125427']).body.split('\n').find(l => l.startsWith('| FSM eligible %'));
+    expect(row).toBeDefined();
+    expect(row).toContain('n/a (independent)');
+    expect(row).toMatch(/\| \d+(\.\d+)?% \|/);
+    expect(row).not.toMatch(/near 0%/);
+  });
+  test('two state schools: both figures', () => {
+    const row = a4(['137648', '145217']).body.split('\n').find(l => l.startsWith('| FSM eligible %'));
+    expect(row).not.toContain('n/a');
+  });
+});
+
+describe('A3.14: the national column', () => {
+  test('advanced maths shows the England figure (it read a key that does not exist), as in Branch 1', () => {
+    const b = renderPartAComparison(['125427', '100065'].map(fx)).find(s => /^A3\.14\./.test(s.heading)).body;
+    expect(b).toMatch(/% achieving advanced maths \|[^\n]*\| 30% \|/);
+  });
+  test('the figures the DfE does not publish nationally stay "—" (no invented England number for AAB, higher education or sustained destinations)', () => {
+    const b = renderPartAComparison(['125427', '100065'].map(fx)).find(s => /^A3\.14\./.test(s.heading)).body;
+    const row = b.split('\n').find(l => l.startsWith('| % AAB in ≥2 facilitating subjects'));
+    expect(row.trim().endsWith('| — |')).toBe(true);
   });
 });

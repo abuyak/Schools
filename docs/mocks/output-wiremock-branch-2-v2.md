@@ -14,6 +14,7 @@ A2. Inspection Outcomes           ← server table
 A2. Observations                  ← AI bullets
 What the School Needs to Improve  ← server verbatim, no Observations
 A3.1 through A3.17                ← server tables (varies by phase)
+A3. Not published for these schools ← server, ONE italic line naming every A3 table with no figures (omitted when none is missing)
 A3. Observations                  ← AI bullets (one combined section after all A3 subs)
 A4. Intake & Cohort               ← server table
 A4. Observations                  ← AI bullets
@@ -37,6 +38,8 @@ C5. Sources                       ← AI source list
 ```
 
 Observations are AI-written. Data tables are server-rendered (deterministic). Part A is interleaved: data table, then its observation section.
+
+**Empty A3 tables (changed 2026-12-02):** a table with no figures for any school used to get its own heading and an italic line (A3.12, A3.13 and A3.15 drew as three empty entries between real tables). The real tables keep their numbers; every missing one is named in a single line after the last A3 table, `_No figures for these schools in: A3.2 Progress 8; A3.4 ...; A3.13 ... ._`, with a note that Progress 8 and post-16 destinations are not published for independent schools when that is why. A phase divider (Primary / Secondary / Sixth form) sits on the first table that exists.
 
 ---
 

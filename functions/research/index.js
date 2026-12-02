@@ -5,7 +5,10 @@ import { fetchGovDataForPrompt, renderPartA, renderPartAComparison, computeFlags
 import { fetchCrimeSummary, crimeModelBlock } from './police-uk.js';
 import { buildStationRows, stationDestinations, stationsModelBlock } from './stations.js';
 import { originNote, placeLabel } from './area-origin.js';
-import { tidySections } from './format-fixes.js';
+import { tidySections, hasResearchParts } from './format-fixes.js';
+
+// A research call that came back without its Part B / Part C sections is asked once more, but only while enough of the Lambda's time is left.
+const CALL2_RETRY_BUDGET_MS = 70000;
 import { resolveFeatures, isOn, applyPromptFeatures, publicFeatures, BRANCH_FEATURES, featureForEvent } from './features.js';
 import { buildAreaSchoolRows, fetchWalkingBatch, renderAreaSchools, areaSchoolsModelBlock, assessArea, areaScorecard, summaryWithRealityCheck, liftChildFitOut, splitStrengthsWeaknesses, alignC1Ratings, branch3Sources, RADIUS_MILES } from './area-schools.js';
 
@@ -1234,12 +1237,13 @@ export const handler = async (event) => {
       };
       if (call2IsReasoning) call2Payload.reasoning = { effort: process.env.OPENAI_REASONING_EFFORT ?? 'low' };
 
-      const call2Res = await fetch(`${baseUrl}/responses`, {
+      const sendCall2 = () => fetch(`${baseUrl}/responses`, {
         method:  'POST',
         headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${apiKey}` },
         body:    JSON.stringify(call2Payload),
         signal:  AbortSignal.timeout(110000),
       });
+      const call2Res = await sendCall2();
 
       if (!call2Res.ok) {
         const txt = await call2Res.text().catch(() => '');
@@ -1264,6 +1268,12 @@ export const handler = async (event) => {
 
       call2Response = await call2Res.json();
       call2Ms = Date.now() - call2T0;
+      // Parts B and C missing (the model mislabelled them): ask once more if there is time
+      if (!hasResearchParts(parseOpenAIResponse(call2Response).sections) && Date.now() - t0 < CALL2_RETRY_BUDGET_MS) {
+        log('call2_missing_parts', { branch: body.branch, attempt: 1, headings: (parseOpenAIResponse(call2Response).sections ?? []).map(s => String(s?.heading ?? '').slice(0, 40)) });
+        const again = await sendCall2();
+        if (again.ok) { call2Response = await again.json(); call2Ms = Date.now() - call2T0; }
+      }
     } catch (err) {
       const timedOut = err.name === 'TimeoutError' || err.message?.includes('timed out');
       log('research_request', { status: timedOut ? 'timeout' : 'upstream_error', branch: body.branch, model, ms: Date.now() - t0 });
@@ -1282,6 +1292,17 @@ export const handler = async (event) => {
     // Parse Call 2 — sections only
     const call2Parsed = parseOpenAIResponse(call2Response);
     const bcSections  = call2Parsed.sections ?? [];
+    if (!hasResearchParts(bcSections)) {
+      // Still no Part B / Part C after the retry: say so, never present Part A alone as a complete report
+      log('call2_missing_parts', { branch: body.branch, attempt: 2, headings: bcSections.map(s => String(s?.heading ?? '').slice(0, 40)) });
+      log('research_request', { status: 'partial', httpStatus: 200, branch: body.branch, model, ms: Date.now() - t0 });
+      return okResponse({
+        status: 'partial', httpStatus: 200,
+        title: qt1Title, summary: qt1Summary, scorecard: qt1Scorecard,
+        sections: tagPartLabels(visiblePartA),
+        _warning: 'Part B and Part C came back incomplete. Try the question again.',
+      });
+    }
 
     // Collect web search sources from Call 2
     const call2Searches = (call2Response?.output ?? [])
@@ -1507,15 +1528,26 @@ export const handler = async (event) => {
       };
       if (call2IsReasoning) call2Payload.reasoning = { effort: process.env.OPENAI_REASONING_EFFORT ?? 'low' };
 
-      const call2Res = await fetch(`${baseUrl}/responses`, {
+      const sendCall2 = () => fetch(`${baseUrl}/responses`, {
         method:  'POST',
         headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${apiKey}` },
         body:    JSON.stringify(call2Payload),
         signal:  AbortSignal.timeout(120000),
       });
+      const call2Res = await sendCall2();
       call2Ms = Date.now() - call2T0;
       if (call2Res.ok) {
         call2Response = await call2Res.json();
+        // Parts B and C missing (the model mislabelled them): ask once more if there is time
+        if (!hasResearchParts(parseOpenAIResponse(call2Response).sections) && Date.now() - t0 < CALL2_RETRY_BUDGET_MS) {
+          log('call2_missing_parts', { branch: 'prompt_branch_2', attempt: 1, headings: (parseOpenAIResponse(call2Response).sections ?? []).map(s => String(s?.heading ?? '').slice(0, 40)) });
+          const again = await sendCall2();
+          if (again.ok) { call2Response = await again.json(); call2Ms = Date.now() - call2T0; }
+        }
+        if (!hasResearchParts(parseOpenAIResponse(call2Response).sections)) {
+          log('call2_missing_parts', { branch: 'prompt_branch_2', attempt: 2, headings: (parseOpenAIResponse(call2Response).sections ?? []).map(s => String(s?.heading ?? '').slice(0, 40)) });
+          call2Err = { status: 200, summary: 'The comparison came back incomplete (the research sections were missing). Try the question again.' };
+        }
       } else {
         const txt = await call2Res.text().catch(() => '');
         call2Err = {
