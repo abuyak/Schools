@@ -641,3 +641,59 @@ describe('Branch 1: C1 and C2 in the exact shapes the live model produced', () =
     expect(lines.at(-2)).toBe('');
   }, SLOW);
 });
+
+describe('Branch 1, independent school (recorded Caterham): fixes found by cross-checking a live Reigate Grammar report against its sources', () => {
+  const sec = async (re) => (await run('b1-caterham-independent')).body.sections.find(x => re.test(x.heading));
+
+  test('A-level progress shows the DfE\'s score with its range and the band IN WORDS (it said "no data", and the old data stored the band as a bare code)', async () => {
+    const a3 = (await sec(/^A3\. Academic/)).body;
+    expect(a3).toMatch(/\| Progress score \(VA\) \| 0\.26 \(CI: 0\.17 to 0\.36\) \| 0 \|/);
+    expect(a3).toMatch(/\| Progress band \| Above average \| — \|/);
+    expect(a3).not.toMatch(/\| Progress band \| \d \|/);
+  });
+  test('average A-level grade and best-3 grade are filled in (they were dashes)', async () => {
+    const a3 = (await sec(/^A3\. Academic/)).body;
+    expect(a3).toMatch(/\| Average A-level grade \| A- \| B- \|/);
+    expect(a3).toMatch(/\| Best 3 A-levels — grade \| A \| — \|/);
+    expect(a3).toMatch(/\| Total 16–18 students \| 176 \| — \|/);
+  });
+  test('results over time: average points for all four years, not just the last two', async () => {
+    const a3 = (await sec(/^A3\. Academic/)).body;
+    expect(a3).toMatch(/\| Average points \| 49\.3 \| 45\.85 \| 48\.8 \| 48\.16 \|/);
+    expect(a3).toMatch(/\| Average grade \| [^|]*\| [^|]*\| [^|]*\| A- \|/);
+  });
+
+  test('A1: phase worked out from the ages (the register says "Not applicable"), the admissions policy as the register gives it, and boarding from the register', async () => {
+    const a1 = (await sec(/^A1\./)).body;
+    expect(a1).toContain('| Phase and age range | Secondary with sixth form (ages 10–19) |');
+    expect(a1).toContain('| Admissions policy | Selective |');
+    expect(a1).toContain('| Boarding | Boarding school |');
+    expect(a1).not.toMatch(/Not applicable/);
+  });
+  test('the model is told the register\'s boarding fact (so it cannot call a day school "day and boarding")', async () => {
+    const { modelPayloads } = await run('b1-caterham-independent');
+    expect(modelPayloads.map(p => p.instructions).join('\n')).toMatch(/Boarders \(official register\): Boarding school/);
+  });
+
+  test('"What the School Needs to Improve" is green for an independent school (it was red whatever the ISI said)', async () => {
+    expect((await sec(/Needs to Improve/)).flag).toBe('green');
+  });
+
+  test('A7: income now shown (the ONS figure, the Crystal Roof source is blocked), and every row says which area it covers', async () => {
+    const a7 = (await sec(/^A7\. Area/)).body;
+    expect(a7).toMatch(/\| Household income, mean gross per year \(the surrounding MSOA, about 7,000 residents\) \| £45,400 \|/);
+    expect(a7).toMatch(/\| Median property price \(sales within 800 m, last 5 years\) \|/);
+    expect(a7).toMatch(/\| Deprivation: Index of Multiple Deprivation decile for the school's neighbourhood \(LSOA; 1 = most deprived in England, 10 = least\) \| 10\/10 \|/);
+    expect(a7).toMatch(/\| Ethnicity of residents \(Census 2021, the school's neighbourhood\) \|/);
+    expect(a7).toMatch(/\| Adults with degree-level qualifications or above \(Census 2021, the school's neighbourhood\) \| 47\.6% \|/);
+    expect(a7).toMatch(/_Each row covers a different area, and none is the school's catchment or its pupils\./);
+  });
+
+  test('the prompts carry the boarding rule and the area wording', async () => {
+    const { modelPayloads } = await run('b1-caterham-independent');
+    const all = modelPayloads.map(p => p.instructions).join('\n');
+    expect(all).toMatch(/never say "the school sits in IMD decile 7"|never "the school sits in IMD decile 7"/);
+    expect(all).toMatch(/Boarding: if the block gives the register's "Boarders" line, it is authoritative/);
+    expect(all).toMatch(/\*\*Boarding:\*\* the pre-fetched block's "Boarders" line/);
+  });
+});

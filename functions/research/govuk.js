@@ -1147,6 +1147,7 @@ export async function getGIASDetails(urn) {
     'gender':                           'gender',
     'religious character':              'religiousCharacter',
     'admissions policy':                'admissionsPolicy',
+    'boarders':                         'boarders',
     'ofsted rating':                    'ofstedRating',
     'last changed / inspected':         'ofstedDate',
     'type of establishment':            'establishmentType',
@@ -2747,6 +2748,7 @@ function fmtGIASDetails(details) {
   if (details.gender)             lines.push(`- Gender: ${details.gender}`);
   if (details.religiousCharacter) lines.push(`- Religious character: ${details.religiousCharacter}`);
   if (details.admissionsPolicy)   lines.push(`- Admissions policy: ${details.admissionsPolicy}`);
+  if (details.boarders)           lines.push(`- Boarders (official register): ${details.boarders}${/^no boarders$/i.test(details.boarders) ? ' — this is a DAY school: never describe it as boarding or "day and boarding"' : ''}`);
   return lines.length ? lines.join('\n') : null;
 }
 
@@ -3299,7 +3301,7 @@ const KS5_TOPICS = [
       const cells = [row.label];
 
       if (showAll) {
-        let cell = c(val);
+        let cell = c(row.var === 'PROGRESS_BAND_ALEV' ? ks5BandWords(val) : val);
         if (row.ciLo && row.ciHi) {
           const lo = v(row.ciLo), hi = v(row.ciHi);
           if (lo != null && hi != null) cell += ` (CI: ${lo} to ${hi})`;
@@ -3970,8 +3972,11 @@ export function buildSlimBlock(school) {
     ? ` · capacity: ${capacity}${fillRate != null ? ` (${nor} on roll — ${fillRate}% full)` : ''}`
     : '';
 
+  const boardNote = giasDetails?.boarders
+    ? ` · Boarders (official register): ${giasDetails.boarders}${/^no boarders$/i.test(giasDetails.boarders) ? ' (a DAY school: never call it a boarding or "day and boarding" school)' : ''}`
+    : '';
   const idLine = identity
-    ? `${identity.officialName} · URN ${urn} · ${identity.type ?? '?'} · ${identity.phase ?? '?'}${ageLow && ageHigh ? ` (ages ${ageLow}–${ageHigh})` : ''} · LA: ${identity.la ?? '?'}${postcode ? ` · ${postcode}` : ''}${gender ? ` · ${gender}` : ''}${relChar && relChar !== 'Does not apply' ? ` · ${relChar}` : ''}${admPol && admPol !== 'Not applicable' ? ` · admissions: ${admPol}` : ''}${capacityNote}`
+    ? `${identity.officialName} · URN ${urn} · ${identity.type ?? '?'} · ${phaseLabel(identity.phase, ageLow, ageHigh) || identity.phase || '?'}${ageLow && ageHigh ? ` (ages ${ageLow}–${ageHigh})` : ''} · LA: ${identity.la ?? '?'}${postcode ? ` · ${postcode}` : ''}${gender ? ` · ${gender}` : ''}${relChar && relChar !== 'Does not apply' ? ` · ${relChar}` : ''}${admPol && admPol !== 'Not applicable' ? ` · admissions: ${admPol}` : ''}${boardNote}${capacityNote}`
     : `"${input}" — URN not found`;
 
   const links = govLinks(urn).join(' · ');
@@ -4533,7 +4538,7 @@ export function computeFlags(school) {
   // Improvement requirements (unnumbered)
   // ISI recommendations in independent schools are suggestions, not mandates → never red
   // State schools: red for formal Ofsted action points OR any sub-grade requiring improvement
-  const isISI = /ISI/.test(overall);
+  const isISI = /ISI/i.test(overall);       // `overall` is lower-cased above: the case-sensitive /ISI/ never matched, so every ISI recommendation was flagged red
   const ofstedNextSteps = ofsted?.nextSteps;
   const hasRIGrade = ofsted && Object.entries(ofsted).some(
     ([k, v]) => k !== 'overall' && typeof v === 'string' && /requires improvement|inadequate/i.test(v)
@@ -5041,7 +5046,7 @@ export function renderPartAComparison(schools) {
       heading: 'A3.12. A-level Progress',
       body: buildTable4('National', [
         ['Progress score (VA)', s => val(() => fmtKeep0(nsField(s, 'VA_INS_ALEV'))), '0'],
-        ['Progress band', s => val(() => nsField(s, 'PROGRESS_BAND_ALEV')), '—'],
+        ['Progress band', s => val(() => ks5BandWords(nsField(s, 'PROGRESS_BAND_ALEV'))), '—'],
       ]),
       flag: 'none',
     });
@@ -5355,6 +5360,38 @@ export function renderPartAComparison(schools) {
 }
 
 
+/** The old CSV's A-level progress band is a code 1-5; readers get words. Anything that is not a code is returned as it came. */
+const KS5_BAND_WORDS = ['Well above average', 'Above average', 'Average', 'Below average', 'Well below average'];
+export function ks5BandWords(x) {
+  const t = String(x ?? '').trim();
+  return /^[1-5]$/.test(t) ? KS5_BAND_WORDS[Number(t) - 1] : x;
+}
+
+/**
+ * How A1 words the three register fields that are "Not applicable" for independent schools. The register (GIAS) really does say
+ * "Not applicable" for an independent school's phase and admissions policy: it has no state phase and no council admissions scheme. The page
+ * used to print that raw ("Not applicable (ages 2-18)"), which read like a missing value.
+ */
+export function phaseLabel(phase, low, high) {
+  const p = String(phase ?? '').trim();
+  if (p && !/^not applicable$/i.test(p) && !/^unknown$/i.test(p)) return p;
+  const lo = Number(low), hi = Number(high);
+  if (!Number.isFinite(lo) || !Number.isFinite(hi)) return '';
+  if (hi <= 11) return 'Primary';
+  if (lo <= 7 && hi >= 16) return 'All-through';
+  if (lo >= 10) return hi >= 17 ? 'Secondary with sixth form' : 'Secondary';
+  return '';
+}
+export function admissionsLabel(value, isIndependent) {
+  const v = value == null ? '' : String(value).trim();
+  if (v && !/^not applicable$/i.test(v)) return v;
+  return isIndependent ? 'Set by the school itself (an independent school has no council admissions scheme)' : (v || '—');
+}
+export function boardingLabel(boarders) {
+  const b = String(boarders ?? '').trim();
+  return /^no boarders$/i.test(b) ? 'Day school (no boarders)' : b;
+}
+
 export function renderPartA(school, flags = {}) {
   const { identity, ofsted, performance, financial, area, schoolEthnicity, laPerf, giasDetails, subjectEntries, ks5SubjectEntries } = school;
   const isIndependent = identity?.isIndependent ?? false;
@@ -5388,7 +5425,7 @@ export function renderPartA(school, flags = {}) {
 
     const genderDisplay  = gender === 'Boys' ? 'Boys only' : gender === 'Girls' ? 'Girls only' : (gender ?? '—');
     const relDisplay     = (!relChar || relChar === 'Does not apply' || relChar === 'None') ? '—' : relChar;
-    const phaseDisplay   = [identity?.phase, ageLow && ageHigh ? `(ages ${ageLow}–${ageHigh})` : null].filter(Boolean).join(' ');
+    const phaseDisplay   = [phaseLabel(identity?.phase, ageLow, ageHigh), ageLow && ageHigh ? `(ages ${ageLow}–${ageHigh})` : null].filter(Boolean).join(' ');
 
     const lines = [
       '| Field | Value |',
@@ -5400,8 +5437,9 @@ export function renderPartA(school, flags = {}) {
       `| Local authority | ${d(identity?.la)} |`,
       `| Co-ed / single-sex | ${genderDisplay} |`,
       `| Religious character | ${relDisplay} |`,
-      `| Admissions policy | ${d(lv('ADMPOL'))} |`,
+      `| Admissions policy | ${admissionsLabel(lv('ADMPOL'), identity?.isIndependent)} |`,
     ];
+    if (giasDetails?.boarders) lines.push(`| Boarding | ${boardingLabel(giasDetails.boarders)} |`);
     if (headteacher) lines.push(`| Headteacher | ${headteacher} |`);
     if (address)     lines.push(`| Address | ${address} |`);
     if (capacity) lines.push(`| Capacity | ${capacity}${nor ? ` (${nor} on roll)` : ''} |`);
@@ -5628,6 +5666,7 @@ export function renderPartA(school, flags = {}) {
       body = '_Not retrieved — postcode lookup unavailable._';
     } else {
       const crInc = area.crystalRoof?.income;
+      const ons   = area.income;          // ONS small-area income (MSOA, FYE 2018): works; Crystal Roof is blocked (TD-001), so this used to show "—"
       const pp    = area.pricePaid;
       const imd   = area.imd;
       const q     = areaQualifications(area);
@@ -5650,16 +5689,19 @@ export function renderPartA(school, flags = {}) {
           .map(([k, pct]) => `${k} ${Math.round(pct)}%`).join(' · ');
       }
 
+      // Every row names the area it covers: they are NOT the same area, and none is the school's catchment or its pupils.
+      const income = crInc?.meanAnnualHouseholdIncome ?? ons?.totalAnnualHouseholdIncome ?? '—';
       const lines = [
         '| Metric | Value |',
         '|---|---|',
-        `| Household income (mean gross, MSOA) | ${crInc?.meanAnnualHouseholdIncome ?? '—'} |`,
-        `| Median property price (~800m radius) | ${pp?.medianAllTypes ?? '—'} |`,
-        `| Deprivation — Index of Multiple Deprivation (IMD) decile (1=most deprived, 10=least) | ${imd?.imdDecile != null ? `${imd.imdDecile}/10` : '—'} |`,
-        `| Ethnicity breakdown | ${ethSummary} |`,
+        `| Household income, mean gross per year (the surrounding MSOA, about 7,000 residents) | ${income} |`,
+        `| Median property price (sales within 800 m, last 5 years) | ${pp?.medianAllTypes ?? '—'} |`,
+        `| Deprivation: Index of Multiple Deprivation decile for the school's neighbourhood (LSOA; 1 = most deprived in England, 10 = least) | ${imd?.imdDecile != null ? `${imd.imdDecile}/10` : '—'} |`,
+        `| Ethnicity of residents (Census 2021, the school's neighbourhood) | ${ethSummary} |`,
       ];
-      if (q) lines.push(`| Qualifications (% degree-level or above) | ${q.level4AndAbove ?? '—'}% |`);
-      if (o) lines.push(`| Occupation (% professional/managerial) | ${o.managerialProfessional ?? '—'}% |`);
+      if (q) lines.push(`| Adults with degree-level qualifications or above (Census 2021, the school's neighbourhood) | ${q.level4AndAbove ?? '—'}% |`);
+      if (o) lines.push(`| Occupation: % professional or managerial (the school's neighbourhood) | ${o.managerialProfessional ?? '—'}% |`);
+      lines.push('', `_Each row covers a different area, and none is the school's catchment or its pupils. House prices are sales within 800 m (about half a mile) of the school. Income is for the surrounding MSOA (about 7,000 residents; ONS estimate for the year to March 2018). Deprivation, ethnicity and qualifications are for the school's own neighbourhood: the LSOA containing its postcode (about 1,500 residents)._`);
 
       body = lines.join('\n');
     }
