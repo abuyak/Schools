@@ -143,10 +143,21 @@ inferred from behaviour. **Add a row for every deploy.**
 | 2026-12-01 22:17 (PR #69) | CI | `master` `899d46c` — B4 stations, header layout, C1 chips, B3 counts, server-written C4. Run 46758063371; live curl OK | success |
 | 2026-12-01 22:5x (PR #70) | CI | `master` `fd8fb55` — origin note, crime vs nearby areas, shorter bands text. Run 46770243371; live curl OK (32 s) | success |
 | 2026-12-02 (PR #71) | CI | `master` `64fb586` — walking router calls take turns and retry after a pause. Run 46832370836. Live check did NOT confirm the fix (see log) | success |
+| 2026-12-02 (PR #72) | CI | `master` `865dc9f` — the walking-failure reason in the fallback note, and "approximate centre of <area>" labels. Run 46853977653 green incl. smoke. Rollback point for the feature-flag refactor | success |
 
 ---
 
 ## Change Log
+
+### 2026-12-02 (later) — feature flags, phase 1: a registry, branches and platform features switchable without a deploy
+
+- **Owner's ask:** a way to turn features on and off, for every branch and for what sits inside them (sections, paywall, analytics, feedback form), with an orchestration layer; decisions: Lambda environment variable is fine for now, the page falls back to built-in defaults if it cannot ask, paywall and analytics are real features.
+- **Rollback point:** `865dc9f` (PR #72, deployed green with smoke). A tag `release-2026-12-02-pre-feature-flags` was created in the session but GitHub refused to take it (the tag push was cut off and the tag-creation API is blocked for this session), so it is NOT on GitHub: create it from the Releases page or with `git tag -a release-2026-12-02-pre-feature-flags 865dc9f && git push origin release-2026-12-02-pre-feature-flags`.
+- **Built:** `features.js` (registry with parents and defaults; `FEATURES=id:off,id:on` parsed strictly, a typo is ignored and logged; an admin-only `_features` per-request override; a feature is on only if its ancestors are), `GET /api/features`, branch gating in the handler (404 before any lookup or model call), analytics / feedback form / section thumbs / paywall as three separate server-side event gates, `web/feature-defaults.js` plus `app.js` changes (a switched-off feature is REMOVED from the page, and its events are not sent; 3 s timeout then the built-in defaults), `template.yaml` carries an empty `FEATURES`.
+- **Tests (880 offline in 27 suites, 67 browser):** every feature needs `[flag id on]` and `[flag id off]` tests or `unit/feature-coverage.test.js` fails (checked by adding an untested feature: it failed, then reverted); that test also fails if the page's defaults differ from the registry's or the branch cards differ from the registry. Off tests assert not just "absent" but "not fetched" (the harness now records every URL requested). The browser tests found one real bug in my own change: hiding the question form with `hidden` does nothing because the stylesheet overrides it, so it is removed. The smoke test now checks the live flags equal the defaults after a deploy.
+- **Lasting changes via a GitHub repository variable (owner's ask):** CI passes the variable `FEATURES` to `sam deploy --parameter-overrides "Features=..."`; `template.yaml` has a `Features` parameter feeding the Lambda's `FEATURES`; the manual "Run workflow" button on master now deploys too (it used to deploy only on a push); the smoke job gets the same variable and checks the live flags equal defaults-plus-variable. I installed the real SAM CLI (1.174) to check the format and found two traps: SAM rejects an empty parameter value (CI sends `defaults` for an empty variable) and a space silently ends the value (CI strips all whitespace); odd characters are refused before they reach the shell. The step's script was run against 8 variable values with a stub `sam`, and `sam validate --lint` passes on the template. A console edit of `FEATURES` is still instant and still reset by the next deploy.
+- **Known limits:** the first real deploy is the end-to-end test of the variable path; phases 2 (sections and lookups under their branch) and 3 (split `index.js` per branch) are not started. TD-034.
+- Commits: on branch `claude/intelligent-shannon-jo1b0c`, to be merged as the next PR.
 
 ### 2026-12-02 — the router fix (#71) did not hold live; the page now says why the walking lookup failed
 

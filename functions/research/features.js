@@ -1,0 +1,95 @@
+/**
+ * features.js — the one place that says what can be switched on and off.
+ *
+ * Everything the product does is a FEATURE with an id, a parent and a default:
+ *   branch.N     the four question paths (a branch is a feature)
+ *   platform.*   analytics, the feedback form, per-section thumbs, the paywall
+ * (Phase 2 adds the sections and lookups inside each branch, with the branch as their parent.)
+ *
+ * RULE: a feature is ON only if it AND every ancestor are on. Turn off branch.3 and everything under it goes with it.
+ *
+ * HOW TO CHANGE ONE (no code change):  the format is  id:on|off, comma separated  ("=" works as well as ":"), e.g.
+ *     FEATURES=branch.4:off,platform.paywall:on
+ *   LASTING: set the GitHub repository variable FEATURES (Settings > Secrets and variables > Actions > Variables), then
+ *            Actions > "Test and Deploy" > Run workflow on master. Every later deploy keeps it. Empty = every feature at its default.
+ *   AT ONCE: edit the Lambda's FEATURES environment variable in the AWS console. The NEXT deploy puts the repository variable back.
+ * TO TRY ONE ON A SINGLE REQUEST: send `_features` (same format) together with `_adminKey`.
+ *
+ * Resolution order, later wins:  defaults below  <  FEATURES  <  _features (admin only).
+ *
+ * ADDING A FEATURE: add it here, use isOn(flags, id) where it acts (and skip the work, not just the output, when it is off),
+ * and add `[flag <id> on]` and `[flag <id> off]` tests: __tests__/unit/feature-coverage.test.js fails if either is missing.
+ * The front end keeps a copy of the defaults in web/feature-defaults.js; a test fails if the two differ.
+ */
+
+/** @typedef {{label:string, parent:string|null, default:boolean, kind:'branch'|'platform'|'section'|'lookup', note?:string}} Feature */
+
+/** @type {Record<string, Feature>} */
+export const FEATURES = {
+  'branch.1': { label: 'Branch 1: evaluate a school', parent: null, default: true, kind: 'branch' },
+  'branch.2': { label: 'Branch 2: compare schools', parent: null, default: true, kind: 'branch' },
+  'branch.3': { label: 'Branch 3: check an area', parent: null, default: true, kind: 'branch' },
+  'branch.4': { label: 'Branch 4: plan backup options', parent: null, default: true, kind: 'branch' },
+
+  'platform.analytics': { label: 'Usage analytics (branch chosen, question sent, result shown)', parent: null, default: true, kind: 'platform' },
+  'platform.feedback_form': { label: 'The feedback form at the bottom of an answer', parent: null, default: true, kind: 'platform' },
+  'platform.section_feedback': { label: 'Thumbs up and down on each section', parent: null, default: true, kind: 'platform' },
+  'platform.paywall': { label: 'The "what unlocks behind the paywall" panel', parent: null, default: false, kind: 'platform', note: 'switched off until the paywall is built' },
+};
+
+/** The research branches, in the order the page shows them. */
+export const BRANCH_FEATURES = { prompt_branch_1: 'branch.1', prompt_branch_2: 'branch.2', prompt_branch_3: 'branch.3', prompt_branch_4: 'branch.4' };
+
+/** Which feature each analytics/feedback event name belongs to (anything not listed is plain analytics). */
+export const EVENT_FEATURES = { feedback_submit: 'platform.feedback_form', section_feedback: 'platform.section_feedback' };
+export const featureForEvent = (name) => EVENT_FEATURES[String(name ?? '')] ?? 'platform.analytics';
+
+const TRUE = new Set(['on', 'true', '1', 'yes', 'enabled']);
+const FALSE = new Set(['off', 'false', '0', 'no', 'disabled']);
+
+/**
+ * Parses "id:off,other:on" (or "id=off"). Anything it cannot understand is IGNORED and reported, never guessed at:
+ * a typo must not switch a feature off by accident, or on.
+ * @returns {{overrides: Record<string,boolean>, warnings: string[]}}
+ */
+export function parseFeatureSetting(text, registry = FEATURES) {
+  const overrides = {}; const warnings = [];
+  for (const raw of String(text ?? '').split(/[,\n;]/)) {
+    const token = raw.trim();
+    if (!token || /^(defaults?|none)$/i.test(token)) continue;      // "defaults" is what CI sends for an empty variable (SAM rejects an empty parameter)
+    const m = /^([a-z0-9_.]+)\s*[:=]\s*([a-z0-9]+)$/i.exec(token);
+    if (!m) { warnings.push(`cannot read "${token.slice(0, 60)}" (expected id:on or id:off)`); continue; }
+    const id = m[1].toLowerCase(), word = m[2].toLowerCase();
+    if (!registry[id]) { warnings.push(`unknown feature "${id}"`); continue; }
+    if (TRUE.has(word)) overrides[id] = true;
+    else if (FALSE.has(word)) overrides[id] = false;
+    else warnings.push(`"${id}": "${m[2]}" is not on or off`);
+  }
+  return { overrides, warnings };
+}
+
+/**
+ * @param {{ setting?: string, requestSetting?: string|null, registry?: object }} [o]  setting = the FEATURES environment variable (registry: tests only);
+ *        requestSetting = a per-request override the caller has ALREADY checked is allowed (admin key)
+ * @returns {{ flags: Record<string,boolean>, own: Record<string,boolean>, source: Record<string,'default'|'env'|'request'>, warnings: string[] }}
+ *   flags = the answer (own state AND every ancestor); own = each feature's own state before the parent rule
+ */
+export function resolveFeatures({ setting = process.env.FEATURES, requestSetting = null, registry = FEATURES } = {}) {
+  const env = parseFeatureSetting(setting, registry), req = parseFeatureSetting(requestSetting, registry);
+  const own = {}, source = {};
+  for (const [id, f] of Object.entries(registry)) {
+    own[id] = f.default; source[id] = 'default';
+    if (id in env.overrides) { own[id] = env.overrides[id]; source[id] = 'env'; }
+    if (id in req.overrides) { own[id] = req.overrides[id]; source[id] = 'request'; }
+  }
+  const flags = {};
+  const effective = (id) => (id in flags ? flags[id] : (flags[id] = own[id] && (registry[id].parent ? effective(registry[id].parent) : true)));
+  for (const id of Object.keys(registry)) effective(id);
+  return { flags, own, source, warnings: [...env.warnings.map(w => `FEATURES: ${w}`), ...req.warnings.map(w => `_features: ${w}`)] };
+}
+
+/** Is this feature on? An id that is not in the registry is OFF (a typo in code must not ship a feature that cannot be turned off). */
+export const isOn = (flags, id) => flags?.[id] === true;
+
+/** What the front end is told: just the resolved on/off map. */
+export const publicFeatures = (flags) => ({ ...flags });

@@ -5,6 +5,7 @@ import { fetchGovDataForPrompt, renderPartA, renderPartAComparison, computeFlags
 import { fetchCrimeSummary, crimeModelBlock } from './police-uk.js';
 import { buildStationRows, stationsModelBlock } from './stations.js';
 import { originNote, placeLabel } from './area-origin.js';
+import { resolveFeatures, isOn, publicFeatures, BRANCH_FEATURES, featureForEvent } from './features.js';
 import { buildAreaSchoolRows, renderAreaSchools, areaSchoolsModelBlock, assessArea, areaScorecard, summaryWithRealityCheck, liftChildFitOut, alignC1Ratings, branch3Sources, RADIUS_MILES } from './area-schools.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -960,6 +961,12 @@ export const handler = async (event) => {
 
   // ── GET: job status polling ────────────────────────────────────────────────
   const method = event.requestContext?.http?.method ?? 'POST';
+  // ── GET /api/features: what is switched on, for the page (features.js) ──────────────────────────────────────
+  if (method === 'GET' && (event.requestContext?.http?.path ?? '') === '/api/features') {
+    const { flags, warnings } = resolveFeatures();
+    if (warnings.length) log('features_warning', { warnings });
+    return { statusCode: 200, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }, body: JSON.stringify({ httpStatus: 200, features: publicFeatures(flags) }) };
+  }
   if (method === 'GET') {
     const params = event.queryStringParameters ?? {};
     const jobId = params.jobId;
@@ -984,6 +991,9 @@ export const handler = async (event) => {
   if (method === 'POST' && (path === '/api/feedback' || path === '/api/analytics/click')) {
     let fbBody;
     try { fbBody = JSON.parse(event.body ?? '{}'); } catch { fbBody = {}; }
+    // Analytics, the feedback form and the section thumbs are separate features: an event whose feature is off is dropped, not logged
+    const eventFeature = featureForEvent(fbBody.event);
+    if (!isOn(resolveFeatures().flags, eventFeature)) return okResponse({ status: 'ignored', httpStatus: 200 });
     log('feedback', {
       name: (fbBody.event || 'feedback').slice(0, 64),
       branch: (fbBody.branch || '').slice(0, 32),
@@ -1033,6 +1043,16 @@ export const handler = async (event) => {
   const isAdmin  = adminKey && body._adminKey === adminKey;
   const model     = (isAdmin && body._model)      ? body._model      : (process.env.OPENAI_MODEL ?? 'gpt-5.4-mini');
   const promptFile= (isAdmin && body._promptFile) ? body._promptFile : null;
+
+  // ── Feature flags (features.js): a switched-off branch is refused before any lookup or model call ───────────────────
+  const featureState = resolveFeatures({ requestSetting: isAdmin ? body._features : null });
+  if (featureState.warnings.length) log('features_warning', { warnings: featureState.warnings });
+  const features = featureState.flags;
+  const branchFeature = BRANCH_FEATURES[body.branch];
+  if (branchFeature && !isOn(features, branchFeature)) {
+    log('research_request', { status: 'feature_off', httpStatus: 404, branch: body.branch, feature: branchFeature });
+    return errorResponse(404, { error: 'This question path is not available right now.', feature: branchFeature });
+  }
 
   const baseUrl = (process.env.OPENAI_BASE_URL ?? 'https://api.openai.com/v1').replace(/\/$/, '');
 

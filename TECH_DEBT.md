@@ -901,6 +901,16 @@ Facts worth keeping:
 **Done when:** the section shows crimes per 1,000 residents with a comparison to the local authority and England.
 
 
+## TD-034 · Feature flags: phase 1 done; what is still open (2026-12-02)
+**Severity:** Medium: only the branches and the platform features are switchable; the sections and lookups inside a branch are not yet
+**Files:** `functions/research/features.js`, `index.js`, `web/app.js`, `web/feature-defaults.js`, `template.yaml`
+- **Done (phase 1):** registry + resolver, `GET /api/features`, branch gating (refused before any lookup or model call), analytics / feedback form / section thumbs / paywall as features, page defaults, coverage guard, smoke check.
+- **Phase 2:** register the sections and lookups of every branch (B1-B4, A2, nearby crime, stations, walking routes, required web search) under their branch, and gate the work behind them, with an off test each.
+- **Phase 3:** split `index.js` (1,800+ lines, a hard-coded `if (branch === ...)` block per branch) into one module per branch behind a common interface, one branch per PR.
+- **Lasting changes:** the GitHub repository variable `FEATURES` is passed to `sam deploy` as the `Features` parameter (format checked against SAM CLI 1.174: an empty value is rejected so CI sends `defaults`, and a space silently ends the value so all whitespace is removed). A change is applied by Actions > Test and Deploy > Run workflow on master (~7 min: it runs the tests first). A console edit of the Lambda's `FEATURES` is instant but the next deploy puts the variable back. Not tested end to end until the first real deploy.
+- Flags are read from the environment on every request. GitHub keeps no history of variable changes you can rely on, and there is no fast path (an `aws lambda update-function-configuration` workflow would be seconds instead of ~7 min, but needs IAM permissions I could not check). A settings file in S3 or a small admin page would give history and speed.
+**Done when:** every section and lookup is a registered feature with on and off tests, and a flag change survives a deploy.
+
 ## TD-033 · Branch 3: housing and sources limits (2026-12-01)
 **Severity:** Low-Medium
 **Files:** `functions/research/govuk.js` (`summarisePricePaid`), `index.js`

@@ -1,0 +1,163 @@
+/**
+ * ACCEPTANCE — feature flags through the real handler (features.js).
+ *
+ * Test titles carry a tag, [flag <id> on] or [flag <id> off]. __tests__/unit/feature-coverage.test.js scans for them and
+ * FAILS if any feature in the registry has no "on" test or no "off" test, so a flag cannot be added without proving both:
+ *   on  = the feature works and is there;   off = it is gone, AND the work behind it was not done (no lookups, no model call).
+ */
+import { runScenario } from '../support/run-scenario.js';
+import { flagTest } from '../support/flag-test.js';
+import { FEATURES, resolveFeatures } from '../../features.js';
+
+const SLOW = 120_000;
+const ADMIN = { ADMIN_KEY: 'test-admin-key' };
+const SCENARIO_FOR = { 'branch.1': 'b1-redriff-primary', 'branch.2': 'b2-caterham-vs-ucs', 'branch.3': 'b3-se16-area', 'branch.4': 'b4-southwark-backup' };
+const branches = Object.keys(SCENARIO_FOR);
+
+/** Calls the handler directly (GET /api/features, analytics POSTs) with a temporary environment; returns the response and the log lines. */
+async function call(event, env = {}) {
+  const saved = {};
+  for (const [k, v] of Object.entries({ OPENAI_API_KEY: 'test-key', ...env })) { saved[k] = process.env[k]; if (v === undefined) delete process.env[k]; else process.env[k] = v; }
+  const { handler } = await import('../../index.js');
+  const logs = []; const realLog = console.log;
+  console.log = (line) => { try { logs.push(JSON.parse(line)); } catch { /* not a log line */ } };
+  let res;
+  try { res = await handler(event); } finally {
+    console.log = realLog;
+    for (const [k, v] of Object.entries(saved)) { if (v === undefined) delete process.env[k]; else process.env[k] = v; }
+  }
+  return { res, body: JSON.parse(res.body), logs };
+}
+const GET_FEATURES = { requestContext: { http: { method: 'GET', path: '/api/features' } } };
+const analytics = (payload) => ({ requestContext: { http: { method: 'POST', path: '/api/analytics/click' } }, body: JSON.stringify(payload) });
+
+describe('GET /api/features: what the page is told', () => {
+  test('by default: every feature at its default, never cached', async () => {
+    const { res, body } = await call(GET_FEATURES, { FEATURES: undefined });
+    expect(res.statusCode).toBe(200);
+    expect(res.headers['Cache-Control']).toBe('no-store');
+    expect(body.features).toEqual(Object.fromEntries(Object.entries(FEATURES).map(([id, f]) => [id, f.default])));
+  });
+  test('the FEATURES environment variable changes the answer, with no deploy', async () => {
+    const { body } = await call(GET_FEATURES, { FEATURES: 'branch.4:off,platform.paywall:on' });
+    expect(body.features['branch.4']).toBe(false);
+    expect(body.features['platform.paywall']).toBe(true);
+    expect(body.features['branch.1']).toBe(true);
+  });
+  test('a typo in FEATURES is ignored and logged, and does not take the endpoint down', async () => {
+    const { res, body, logs } = await call(GET_FEATURES, { FEATURES: 'branch.9:off,branch.2:of' });
+    expect(res.statusCode).toBe(200);
+    expect(body.features['branch.2']).toBe(true);
+    expect(logs.find(l => l.event === 'features_warning').warnings.join('|')).toMatch(/unknown feature "branch\.9".*"branch\.2": "of" is not on or off/);
+  });
+  test('it does not leak the setting itself or any warning text to the browser', async () => {
+    const { res } = await call(GET_FEATURES, { FEATURES: 'branch.9:off' });
+    expect(res.body).not.toMatch(/branch\.9|warning/i);
+  });
+});
+
+/** What "on" and "off" mean for a branch (the same for all four). */
+const branchOn = (id) => async () => {
+  const r = await runScenario(SCENARIO_FOR[id], { env: { FEATURES: undefined } });
+  expect(r.statusCode).toBe(200);
+  expect(r.body.sections.length).toBeGreaterThan(0);
+  expect(r.requested.length).toBeGreaterThan(0);
+};
+const branchOff = (id) => async () => {
+  const others = branches.filter(b => b !== id);
+  const r = await runScenario(SCENARIO_FOR[id], { env: { FEATURES: `${id}:off` } });
+  expect(r.statusCode).toBe(404);
+  expect(r.body.error).toBe('This question path is not available right now.');
+  expect(r.body.feature).toBe(id);
+  expect(r.requested).toEqual([]);                                       // not one request: no government source, no model
+  expect(r.modelCalls).toEqual([]);
+  expect(r.logs.find(l => l.event === 'research_request')).toMatchObject({ status: 'feature_off', branch: r.scenario.branch, feature: id });
+  const other = await runScenario(SCENARIO_FOR[others[0]], { env: { FEATURES: `${id}:off` } });
+  expect(other.statusCode).toBe(200);                                    // switching one branch off leaves the rest alone
+};
+describe('a branch is a feature: on works, off is refused BEFORE any lookup or model call', () => {
+  flagTest('branch.1', 'on', 'the branch runs and returns its report', branchOn('branch.1'), SLOW);
+  flagTest('branch.1', 'off', 'refused with a plain message, nothing fetched, the others still work', branchOff('branch.1'), SLOW);
+  flagTest('branch.2', 'on', 'the branch runs and returns its report', branchOn('branch.2'), SLOW);
+  flagTest('branch.2', 'off', 'refused with a plain message, nothing fetched, the others still work', branchOff('branch.2'), SLOW);
+  flagTest('branch.3', 'on', 'the branch runs and returns its report', branchOn('branch.3'), SLOW);
+  flagTest('branch.3', 'off', 'refused with a plain message, nothing fetched, the others still work', branchOff('branch.3'), SLOW);
+  flagTest('branch.4', 'on', 'the branch runs and returns its report', branchOn('branch.4'), SLOW);
+  flagTest('branch.4', 'off', 'refused with a plain message, nothing fetched, the others still work', branchOff('branch.4'), SLOW);
+});
+
+describe('the analytics and feedback endpoint: three separate features', () => {
+  const E = { branch_selected: 'platform.analytics', question_submitted: 'platform.analytics', result_rendered: 'platform.analytics', feedback_submit: 'platform.feedback_form', section_feedback: 'platform.section_feedback' };
+  const logged = (r) => r.logs.some(l => l.event === 'feedback');
+
+  test('[flag platform.analytics on] usage events are logged', async () => {
+    const r = await call(analytics({ event: 'branch_selected', branch: 'prompt_branch_3' }), { FEATURES: undefined });
+    expect(r.body.status).toBe('logged'); expect(logged(r)).toBe(true);
+  });
+  test('[flag platform.analytics off] usage events are acknowledged but NOT logged; feedback is unaffected', async () => {
+    const env = { FEATURES: 'platform.analytics:off' };
+    for (const e of ['branch_selected', 'question_submitted', 'result_rendered']) {
+      const r = await call(analytics({ event: e }), env);
+      expect(r.res.statusCode).toBe(200); expect(r.body.status).toBe('ignored'); expect(logged(r)).toBe(false);
+    }
+    expect(logged(await call(analytics({ event: 'feedback_submit', text: 'hello' }), env))).toBe(true);
+    expect(logged(await call(analytics({ event: 'section_feedback', rating: 'up' }), env))).toBe(true);
+  });
+
+  test('[flag platform.feedback_form on] a submitted form is logged with its text', async () => {
+    const r = await call(analytics({ event: 'feedback_submit', branch: 'prompt_branch_3', text: 'B4 was useful' }), { FEATURES: undefined });
+    expect(r.logs.find(l => l.event === 'feedback')).toMatchObject({ name: 'feedback_submit', text: 'B4 was useful' });
+  });
+  test('[flag platform.feedback_form off] a submitted form is dropped (and nothing else stops)', async () => {
+    const env = { FEATURES: 'platform.feedback_form:off' };
+    const r = await call(analytics({ event: 'feedback_submit', text: 'x' }), env);
+    expect(r.body.status).toBe('ignored'); expect(logged(r)).toBe(false);
+    expect(logged(await call(analytics({ event: 'branch_selected' }), env))).toBe(true);
+    expect(logged(await call(analytics({ event: 'section_feedback' }), env))).toBe(true);
+  });
+
+  test('[flag platform.section_feedback on] section thumbs are logged with the section and rating', async () => {
+    const r = await call(analytics({ event: 'section_feedback', branch: 'prompt_branch_3', section: 'B4. Connectivity', rating: 'up' }), { FEATURES: undefined });
+    expect(r.logs.find(l => l.event === 'feedback')).toMatchObject({ name: 'section_feedback', section: 'B4. Connectivity', rating: 'up' });
+  });
+  test('[flag platform.section_feedback off] section thumbs are dropped (and nothing else stops)', async () => {
+    const env = { FEATURES: 'platform.section_feedback:off' };
+    const r = await call(analytics({ event: 'section_feedback', rating: 'up' }), env);
+    expect(r.body.status).toBe('ignored'); expect(logged(r)).toBe(false);
+    expect(logged(await call(analytics({ event: 'feedback_submit', text: 'x' }), env))).toBe(true);
+  });
+
+  test('every event the page can send belongs to exactly one feature', () => {
+    for (const [e, id] of Object.entries(E)) expect(FEATURES[id]).toBeDefined();
+  });
+});
+
+describe('the paywall flag, server side', () => {
+  test('[flag platform.paywall on] the server reports it on when asked to (the page shows the panel: see the browser tests)', async () => {
+    expect((await call(GET_FEATURES, { FEATURES: 'platform.paywall:on' })).body.features['platform.paywall']).toBe(true);
+  });
+  test('[flag platform.paywall off] it is off by default, and the server says so', async () => {
+    expect((await call(GET_FEATURES, { FEATURES: undefined })).body.features['platform.paywall']).toBe(false);
+    expect(resolveFeatures({ setting: '' }).flags['platform.paywall']).toBe(false);
+  });
+});
+
+describe('a per-request override (_features) is for the admin only', () => {
+  test('with the right _adminKey it switches a branch off for that request alone', async () => {
+    const r = await runScenario('b3-se16-area', { env: { ...ADMIN, FEATURES: undefined }, bodyExtras: { _adminKey: 'test-admin-key', _features: 'branch.3:off' } });
+    expect(r.statusCode).toBe(404);
+    expect(r.requested).toEqual([]);
+    const normal = await runScenario('b3-se16-area', { env: { ...ADMIN, FEATURES: undefined } });
+    expect(normal.statusCode).toBe(200);                                   // the next ordinary request is untouched
+  }, SLOW);
+  test('with a wrong or missing key it is ignored', async () => {
+    for (const extras of [{ _features: 'branch.3:off' }, { _adminKey: 'wrong', _features: 'branch.3:off' }]) {
+      const r = await runScenario('b3-se16-area', { env: { ...ADMIN, FEATURES: undefined }, bodyExtras: extras });
+      expect(r.statusCode).toBe(200);
+    }
+  }, SLOW);
+  test('with the key it can also switch a branch ON that the environment turned off (to try it before releasing it)', async () => {
+    const r = await runScenario('b3-se16-area', { env: { ...ADMIN, FEATURES: 'branch.3:off' }, bodyExtras: { _adminKey: 'test-admin-key', _features: 'branch.3:on' } });
+    expect(r.statusCode).toBe(200);
+  }, SLOW);
+});

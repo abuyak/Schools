@@ -12,6 +12,12 @@ Parameters:
   AdminKey:
     Type: AWS::SSM::Parameter::Value<String>
     Default: /schoolscanner/admin_key
+  Features:
+    Type: String
+    Default: defaults
+    Description: >-
+      Feature flags (functions/research/features.js): "id:off,id:on", e.g. "branch.4:off,platform.paywall:on".
+      "defaults" (or empty) means every feature at its default. CI passes the GitHub repository variable FEATURES here.
 
 Globals:
   Function:
@@ -31,6 +37,9 @@ Globals:
         # intermediate fetch steps). Leave '0' in production — only start/done,
         # the per-school manifest, and hard failures are logged by default.
         GOVUK_VERBOSE_LOGS: '0'
+        # Feature flags (functions/research/features.js). Set by the deploy from the GitHub repository variable FEATURES.
+        # Editing it in the Lambda console switches a feature at once, but the NEXT deploy puts the variable's value back.
+        FEATURES: !Ref Features
 
 Resources:
 

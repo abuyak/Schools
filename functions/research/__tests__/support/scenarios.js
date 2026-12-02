@@ -18,5 +18,5 @@ export const SCENARIOS = [
   { name: 'b4-southwark-backup',    branch: 'prompt_branch_4', question: 'Plan backup options for secondary school admissions in Southwark' },
 ];
 
-export const eventFor = (s) => ({ body: JSON.stringify({ branch: s.branch, question: s.question }) });
+export const eventFor = (s, extras = {}) => ({ body: JSON.stringify({ branch: s.branch, question: s.question, ...extras }) });
 export const ENV = { OPENAI_API_KEY: 'test-key', OPENAI_BASE_URL: 'https://api.openai.test/v1', GOVUK_VERBOSE_LOGS: '0' };

@@ -111,7 +111,8 @@ jobs:
     name: Deploy to AWS
     runs-on: ubuntu-latest
     needs: [test-jest, test-browser]
-    if: github.ref == 'refs/heads/master' && github.event_name == 'push'
+    # push to master, or the manual "Run workflow" button on master (how a changed FEATURES variable is applied without a code change)
+    if: github.ref == 'refs/heads/master' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
 
     steps:
       - uses: actions/checkout@v4
@@ -138,8 +139,21 @@ jobs:
       - name: Build Lambda (installs npm dependencies into bundle)
         run: sam build
 
+      # Feature flags (functions/research/features.js). The source of truth is the repository VARIABLE `FEATURES`
+      # (Settings > Secrets and variables > Actions > Variables), e.g.  branch.4:off,platform.paywall:on  (empty = every feature at its default).
+      # Two things SAM's parameter parser does that matter here (checked against SAM CLI 1.174): an EMPTY value is rejected, so an empty
+      # variable is sent as the word "defaults"; and a SPACE ends the value silently, so all whitespace is removed first.
       - name: Deploy Lambda
-        run: sam deploy --no-confirm-changeset --no-fail-on-empty-changeset
+        env:
+          FEATURES_VAR: ${{ vars.FEATURES }}
+        run: |
+          F="$(printf '%s' "$FEATURES_VAR" | tr -d '[:space:]')"
+          ALLOWED='^[A-Za-z0-9_.:=,;]*$'
+          if ! [[ "$F" =~ $ALLOWED ]]; then
+            echo "::error::The FEATURES variable may only contain letters, digits and _ . : = , ; (got: $F)"; exit 1
+          fi
+          echo "Feature flags for this deploy: ${F:-defaults}"
+          sam deploy --no-confirm-changeset --no-fail-on-empty-changeset --parameter-overrides "Features=${F:-defaults}"
 
       - name: Attach security-headers policy to CloudFront
         run: |
@@ -197,3 +211,4 @@ jobs:
         working-directory: functions/research
         env:
           LAMBDA_URL: https://ep6az35owvnis2c6n6wcl7axyy0elrlh.lambda-url.eu-west-2.on.aws/
+          FEATURES: ${{ vars.FEATURES }}      # what the deploy was told: the smoke test checks the live flags match it
