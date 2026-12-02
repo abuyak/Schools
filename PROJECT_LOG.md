@@ -151,6 +151,7 @@ inferred from behaviour. **Add a row for every deploy.**
 | 2026-12-02 (PR #77) | CI | `master` `83cbfb9` — `branch.3.web_admissions` feature flag (off by default). Run 46885776808 green incl. smoke; live check OK: flag false, Branch 3 call 21.9 s, C4 says web research switched off |  success |
 | 2026-12-02 (PR #78) | CI | `master` `09dcab7` — Branch 1 fixes from the Reigate Grammar cross-check (KS5 overlay, ISI text, A1, A7, boarding). Run 46913680183 green incl. smoke; live check on Reigate Grammar: all six points verified in two of three runs, one run had a model heading glitch (guard added below) | success |
 | 2026-12-02 (PR #79) | CI | `master` `581408f` — Branch 2 fixes, Parts B/C guard, coverage ledger v1. Run 46931273823 green incl. deploy and smoke; live Caterham vs UCS: one `A3. Not published` line, A3.12 filled for both, 30% in A3.14, no FSM claim, A4 shows pupils on roll | success |
+| 2026-12-02 (PR #80) | CI | `master` `fe27cca` — Branch 1 phase dividers match Branch 2. Run 46964098887: tests and deploy green; smoke failed once (`status: partial` for the Eton one-sentence question; three live repeats were `completed`; cause not confirmed, no Lambda log access from the session), passed on the one allowed re-run. Live Caterham Branch 1: both phase bars present, no bold Key Stage lines | success (smoke re-run) |
 
 ---
 
