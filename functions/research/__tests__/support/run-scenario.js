@@ -19,7 +19,7 @@ export async function runScenario(name, { model: modelOpts = {}, override, stubs
   if (!s) throw new Error(`unknown scenario ${name}`);
   Object.assign(process.env, ENV);
   const saved = {};
-  for (const [k, v] of Object.entries(env)) { saved[k] = process.env[k]; if (v === undefined) delete process.env[k]; else process.env[k] = v; }
+  for (const [k, v] of Object.entries({ ...(s.env ?? {}), ...env })) { saved[k] = process.env[k]; if (v === undefined) delete process.env[k]; else process.env[k] = v; }
   resetEesLookupCache();                                   // each cassette is self-contained
   const { handler } = await import('../../index.js');
   const model = fakeModel({ branch: s.branch, ...modelOpts });

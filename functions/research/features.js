@@ -29,7 +29,7 @@ export const FEATURES = {
   'branch.1': { label: 'Branch 1: evaluate a school', parent: null, default: true, kind: 'branch' },
   'branch.2': { label: 'Branch 2: compare schools', parent: null, default: true, kind: 'branch' },
   'branch.3': { label: 'Branch 3: check an area', parent: null, default: true, kind: 'branch' },
-  'branch.4': { label: 'Branch 4: plan backup options', parent: null, default: true, kind: 'branch' },
+  'branch.4': { label: 'Branch 4: plan backup options', parent: null, default: false, kind: 'branch', note: 'off by default: not enough official data behind it yet (it is one web-research call); turn on with FEATURES=branch.4:on' },
 
   'branch.3.web_admissions': { label: 'Branch 3: web research into the admissions rules of each shortlisted school', parent: 'branch.3', default: false, kind: 'lookup', note: 'off: no web-search tool in the request and no instruction to search, so no search tokens; Access comes from the register only' },
 

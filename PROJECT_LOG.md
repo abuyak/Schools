@@ -660,3 +660,7 @@ docs and stray `tests/async_test.txt`.
 ## 2026-12-02 — Branch 1 uses the Branch 2 phase dividers
 - Branch 1's A3 drew "**Key Stage 4 (2024/25)**" as a bold line; Branch 2 draws a bar ("Secondary — Key Stage 4 (GCSE)", "Sixth form — Key Stage 5 (A-level)"). Now one wording (`PHASE_LABELS` in `govuk.js`, shared by both) and one bar (`.phase-divider`). Branch 1's A3 body carries a `::phase::` line that `web/app.js` `renderBodyText` draws as the bar; the model block keeps its plain headings. Tests: `branch1-missing-sections` (component) and a Caterham Branch 1 browser test.
 
+## 2026-12-02 — Branch 4 off by default
+- Decision (user): not enough official data behind Branch 4 (admissions backup routes is a single web-research call, no pre-fetched government data), so `branch.4` now defaults to **off**: the page shows three cards, a `POST` with `prompt_branch_4` is refused with the usual 404 before any lookup or model call, and `GET /api/features` says so. Defaults changed in `features.js` and `web/feature-defaults.js` (a test keeps them identical).
+- To switch it back on: set the GitHub repository variable `FEATURES` to `branch.4:on`, then Actions > Test and Deploy > Run workflow on master (or, at once, edit the Lambda env var `FEATURES`). Tests that exercise Branch 4 now state `branch.4:on` explicitly (scenario `b4-southwark-backup` carries it); new test: Branch 4 is refused by default with nothing fetched or sent to the model.
+

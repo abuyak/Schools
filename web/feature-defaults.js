@@ -7,7 +7,7 @@ window.SS_FEATURE_DEFAULTS = {
   "branch.1": true,
   "branch.2": true,
   "branch.3": true,
-  "branch.4": true,
+  "branch.4": false,
   "platform.analytics": true,
   "platform.feedback_form": true,
   "platform.section_feedback": true,
