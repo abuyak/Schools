@@ -256,3 +256,19 @@ describe('EES API: census and destinations data sets (TD-030)', () => {
     expect(Object.keys(perf)).toEqual(expect.arrayContaining(['L', 'KS4_25', 'CENSUS_25', 'KS4_PUPDEST_25']));
   }, 120_000);
 });
+
+
+describe('coverage: the DfE has not added or renamed anything we do not know about', () => {
+  // The coverage ledger (docs/coverage/ees-ledger.json) only knows the indicators in sources/ees-school-map.json. If the DfE adds one, nothing on
+  // our page would ever show it and nothing would say so. This fails daily until the map (and the ledger) are regenerated and the new column is decided.
+  const map = loadEesMap();
+  test.each(['KS2', 'KS4', 'KS5'])('%s: every indicator the data set publishes today is one the map knows', async (key) => {
+    const spec = map[key];
+    const res = await fetch(`${EES_BASE}/data-sets/${spec.dataSetId}/meta`);
+    expect(res.status).toBe(200);
+    const meta = await res.json();
+    const known = new Set(Object.keys(spec.indicatorIds));
+    const fresh = (meta.indicators ?? []).map(i => i.column).filter(c => !known.has(c));
+    expect({ dataset: key, newIndicators: fresh }).toEqual({ dataset: key, newIndicators: [] });
+  }, 60000);
+});

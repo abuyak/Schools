@@ -24,6 +24,11 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 - Adding one needs an `on` and an `off` test, tagged `[flag <id> on]` / `[flag <id> off]` (or `flagTest('<id>', 'on'|'off', ...)`); `unit/feature-coverage.test.js` fails without both, and fails if `web/feature-defaults.js` differs from the registry.
 - Flip one (format `branch.4:off,platform.paywall:on`): LASTING = set the GitHub repository variable `FEATURES`, then Actions > Test and Deploy > Run workflow on master (CI passes it to `sam deploy` as the `Features` parameter); AT ONCE = edit the Lambda env var `FEATURES` in the console, which the next deploy overwrites with the variable.
 
+**Coverage ledger (`docs/coverage/ees-ledger.json`):**
+- Every figure the DfE publishes for a reference school must be shown, recorded as `excluded` (with a reason) or recorded as `undecided` (a known gap). `unit/ees-coverage.test.js` fails on a NEW gap (unmapped data nobody has looked at) and on a stale entry (now shown: remove it), so the backlog only shrinks. A column the page already shows, in the KS5 A-level cohort, may never be `undecided`.
+- To connect a missing figure add it to `KS5_OVERLAY` in `ees-school.js` (the generated `sources/ees-school-map.json` is a whitelist that drops anything it cannot prove); the old-CSV parity tests check it. Then `node scripts/build-coverage-ledger.mjs` and decide any gaps left.
+- Production logs `ees_unshown` per data set (counts and top families, never values); the daily contract job fails when the DfE adds an indicator the map does not know.
+
 **Keep it simple:**
 - govuk.js is large. Make surgical edits; don't rewrite functions unless necessary.
 - Prompt files are short — edit directly.

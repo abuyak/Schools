@@ -62,6 +62,10 @@ export const KS5_OVERLAY = {
   // The old CSV stored the band as a code 1-5 (1 = well above average ... 5 = well below), and the flag logic reads it that way; the page turns it into words.
   PROGRESS_BAND_ALEV:    { c: 'progress_banding',          f: { 'Exam cohort': 'A level' }, codes: BAND_CODES, d: 'A level progress banding' },
   PROGRESS_BAND_ALEV_24: { c: 'progress_banding',          f: { 'Exam cohort': 'A level' }, p: -1, codes: BAND_CODES, d: 'A level progress banding, previous year' },
+  // Found by the coverage ledger (docs/coverage/ees-ledger.json): published for these cohorts, in columns the page already shows, but unmapped.
+  VA_INS_ALEV_DIS:       { c: 'value_added',               f: { 'Disadvantaged status': 'Disadvantaged', 'Exam cohort': 'A level' }, d: 'A level value added, disadvantaged students' },
+  TALLPPEGRD_ALEV_DIS:   { c: 'aps_per_entry_grade',       f: { 'Disadvantaged status': 'Disadvantaged', 'Exam cohort': 'A level' }, d: 'Average grade per A level entry, disadvantaged students' },
+  PT_RETAINED_ALEV_RET:  { c: 'retained_percent',          f: { 'Exam cohort': 'A level' }, u: '%', dp: 1, d: 'Percentage of A level students retained to the end of the course' },
   TALLPPEGRD_ALEV_1618_24: { c: 'aps_per_entry_grade',     f: { 'Exam cohort': 'A level' }, p: -1, d: 'Average grade per A level entry, previous year' },
   TALLPPEGRD_ALEV_1618_23: { c: 'aps_per_entry_grade',     f: { 'Exam cohort': 'A level' }, p: -2, d: 'Average grade per A level entry, two years ago' },
   TALLPPEGRD_ALEV_1618_22: { c: 'aps_per_entry_grade',     f: { 'Exam cohort': 'A level' }, p: -3, d: 'Average grade per A level entry, three years ago' },
@@ -141,6 +145,41 @@ export function formatValue(raw, v) {
   return v.u ? `${body}${v.u}` : body;
 }
 
+/**
+ * What does the DfE publish for this school, and how much of it can our map reach? Used three ways: the coverage ledger test (no new gap goes
+ * unnoticed), the build script for that ledger, and a request log (`ees_unshown`) so production shows gaps on real schools.
+ *
+ * A "family" is an indicator column plus its filter combination (e.g. "value_added | Exam cohort=Academic"). Only the CURRENT period counts: older
+ * years are shown only in the few "results over time" rows, which are a separate decision. Suppressed values never count (the DfE chose not to publish).
+ * @returns {{ published:number, reachable:number, unreached: Map<string,{count:number, example:string}> }}   key = "column|combo"
+ */
+const readableCombo = (obj) => Object.entries(obj).sort(([a], [b]) => (a < b ? -1 : 1)).map(e => e.join('=')).join('&');
+
+export function eesCoverage(spec, apiRows) {
+  const colOf = Object.fromEntries(Object.entries(spec.indicatorIds).map(([c, id]) => [id, c]));
+  const reach = new Set();
+  for (const v of Object.values(spec.vars)) {
+    if ((v.p ?? 0) !== 0) continue;                                         // current period only
+    reach.add(`${v.c}|${readableCombo(v.f ?? {})}`);
+  }
+  const unreached = new Map();
+  let published = 0, reachable = 0;
+  for (const r of apiRows ?? []) {
+    if (r.timePeriod?.period !== spec.period) continue;
+    const combo = readableCombo(Object.fromEntries(Object.values(r.filters ?? {}).map(o => spec.filterOptions[o]).filter(x => x && x[1] !== 'Total')));
+    for (const [id, raw] of Object.entries(r.values ?? {})) {
+      const col = colOf[id];
+      if (!col || SUPPRESSED.has(String(raw).trim().toLowerCase())) continue;
+      published++;
+      if (reach.has(`${col}|${combo}`)) { reachable++; continue; }
+      const k = `${col}|${combo}`;
+      const e = unreached.get(k) ?? { count: 0, example: String(raw).trim() };
+      e.count++; unreached.set(k, e);
+    }
+  }
+  return { published, reachable, unreached };
+}
+
 export function buildNamespace(spec, apiRows) {
   // Index rows by "period|filter-combination" (only non-"Total" filters count).
   const idx = new Map();
@@ -199,7 +238,7 @@ export function datasetsFor(gias) {
  * @param {string|null} [deps.religiousCharacter]  from the GIAS detail page, if known
  * @returns {Promise<{ namespaces: object, status: Record<string,'ok'|'no_rows'|'fail'> }>}
  */
-export async function getEesSchoolPerformance(urn, { fetchJson, religiousCharacter = null }) {
+export async function getEesSchoolPerformance(urn, { fetchJson, religiousCharacter = null, log = () => {} }) {
   const map = loadEesMap();
   const gias = getGiasSchool(urn);
   const keys = datasetsFor(gias);
@@ -209,6 +248,9 @@ export async function getEesSchoolPerformance(urn, { fetchJson, religiousCharact
     const data = await fetchJson(eesQueryUrl(spec.dataSetId, urn));
     if (!data || !Array.isArray(data.results)) return [key, 'fail', []];
     if (!data.results.length) return [key, 'no_rows', []];
+    // Tell production what the DfE published for this school that we cannot reach (a count, never per field): gaps show up on real schools
+    const cov = eesCoverage(spec, data.results);
+    log('ees_unshown', { dataset: key, urn, published: cov.published, reachable: cov.reachable, unreached: cov.published - cov.reachable, families: cov.unreached.size, top: [...cov.unreached.entries()].sort((a, b) => b[1].count - a[1].count).slice(0, 5).map(([k]) => k) });
     return [key, 'ok', buildNamespace(spec, data.results)];
   }));
 

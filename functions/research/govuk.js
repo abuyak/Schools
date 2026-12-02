@@ -54,6 +54,7 @@ const GLOG_ALWAYS = new Set([
   'govuk_start',       // which schools are being fetched
   'govuk_manifest',    // per-school data-coverage map (see fetchGovDataForPrompt)
   'govuk_done',        // total ms + school counts
+  'ees_unshown',       // per data set: how many DfE figures for this school our map cannot reach (a count and the top families, see ees-school.js eesCoverage)
 
   // Hard failures — explain "_Not retrieved_" entries in the AI prompt block.
   // These fire at most once per school per data source, so noise is low.
@@ -2197,6 +2198,7 @@ export async function getPerformanceData(urn, religiousCharacter = null) {
   const { namespaces, status } = await getEesSchoolPerformance(urn, {
     fetchJson: (url) => safeFetchJson(url),
     religiousCharacter,
+    log: glog,
   });
 
   for (const [dataset, st] of Object.entries(status)) {

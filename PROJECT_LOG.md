@@ -155,6 +155,16 @@ inferred from behaviour. **Add a row for every deploy.**
 
 ## Change Log
 
+### 2026-12-02 (later 8) — coverage ledger, version 1 (DfE school data sets)
+
+Owner's question: "how can we avoid having data and not rendering it? We need a scalable unified solution, not plug the gaps." Approved ("yes for all").
+- **The ledger** (`docs/coverage/ees-ledger.json`): for KS2, KS4 and KS5, every figure the DfE publishes for the nine reference schools (current period, suppressed values excluded) that the map cannot reach, as families (indicator column plus filter combination). Each is `excluded` with a reason, or `undecided`. `eesCoverage()` in `ees-school.js` is the one place that computes it (used by the test, the generator and the production log). Reachable today: KS2 79%, KS4 23%, KS5 43%.
+- **Enforced:** `unit/ees-coverage.test.js` fails on a NEW gap, on a stale entry (now shown: remove it, so the backlog only shrinks), on an excluded entry without a reason, and on any "undecided" in the headline KS5 A-level cohort of a column the page already shows. A test also pins that A-level progress, both grades, best-3 points and retention are reachable.
+- **Production:** every Branch 1 and 2 request logs `ees_unshown` per data set (published, reachable, unreached, top families: counts only). **Daily:** the contract job fails if the DfE adds an indicator the map does not know (checked: none today).
+- **It found real gaps on its first run**, in columns the page already shows: disadvantaged A-level value added and grade (the "A-level value-added — disadvantaged" table could not fill) and A-level retention (the "% retained to end of course" row). All three connected in `KS5_OVERLAY` and verified against the old official CSV by the existing parity tests (one decimal-place difference caught and removed). Nine more A-level families triaged as decisions with reasons (counts behind figures we show; a count that is a different measure; a disadvantaged retention row the page has no place for).
+- **Not built, recorded as TD-035:** variables that are mapped but never rendered (needs the renderer instrumented; text search gives false positives); the same ledger for the school register (the `Boarders` miss), ISI text, Nomis, IMD and Police UK; older years. The backlog: KS2 15, KS4 448, KS5 75 undecided families to triage.
+- Tests: 1002 offline (31 suites) + 67 browser. Commits: this change, after the Branch 2 / guard commit on PR #79.
+
 ### 2026-12-02 (later 7) — Branch 2 fixes, a guard for missing Parts B and C
 
 Owner's Branch 2 points (from a Caterham vs UCS paste) and "yes for all" on three proposals.
