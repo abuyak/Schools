@@ -3786,7 +3786,8 @@ export function renderPartBArea(area, { crime = null, where, stations } = {}) {
 
   const b1Rows = [];
 
-  // Location
+  // Location. A table needs a header and a separator row: without them the page showed the raw pipes (`| Postcode | SE16 2TU |`)
+  b1Rows.push('| Location | Value |', '|---|---|');
   b1Rows.push(`| Postcode | ${area.postcode ?? na} |`);
   b1Rows.push(`| Area | ${area.district ?? na}${area.region ? ', ' + area.region : ''} |`);
   b1Rows.push(`| MSOA | ${area.msoa ?? na} |`);

@@ -1,0 +1,87 @@
+/**
+ * The small layout repairs for text the model writes (format-fixes.js), each in the shape seen live.
+ */
+import { splitRunOnLabels, splitClosingSentence, unpipeProse, tidySections } from '../../format-fixes.js';
+
+describe('splitRunOnLabels: a label run onto the end of the previous line starts its own paragraph', () => {
+  const C2 = '**Reasons to choose this school:**\n- Outstanding inspection.\n- Diverse intake and a curriculum that connects to the local community. **Reasons to think twice:**\n- The school\'s finances are in deficit.';
+  test('Branch 1 C2 as it was live: "**Reasons to think twice:**" glued to the last bullet (the page drew it indented inside that bullet)', () => {
+    expect(splitRunOnLabels(C2, ['Reasons to choose this school', 'Reasons to think twice'])).toBe(
+      '**Reasons to choose this school:**\n- Outstanding inspection.\n- Diverse intake and a curriculum that connects to the local community.\n\n**Reasons to think twice:**\n- The school\'s finances are in deficit.');
+  });
+  test('a label already on its own line (with or without a blank line before) is left exactly as it was', () => {
+    const ok = '**Reasons to choose this school:**\n- a\n\n**Reasons to think twice:**\n- b';
+    expect(splitRunOnLabels(ok, ['Reasons to think twice'])).toBe(ok);
+    const tight = '- a\n**Reasons to think twice:**\n- b';
+    expect(splitRunOnLabels(tight, ['Reasons to think twice'])).toBe(tight);
+  });
+  test('plain and bold labels, any case, with or without the colon', () => {
+    expect(splitRunOnLabels('- a. Weaknesses:\n- b', ['Weaknesses'])).toBe('- a.\n\nWeaknesses:\n- b');
+    expect(splitRunOnLabels('- a. **weaknesses**\n- b', ['Weaknesses'])).toBe('- a.\n\n**weaknesses**\n- b');
+  });
+  test('the same words inside a sentence are not touched (only a label that ends its line moves)', () => {
+    const s = '- There are few reasons to think twice: mostly cost.';
+    expect(splitRunOnLabels(s, ['Reasons to think twice'])).toBe(s);
+  });
+  test('a label with regex characters in it is matched literally', () => {
+    expect(splitRunOnLabels('- a. Pros (and cons)\n- b', ['Pros (and cons)'])).toBe('- a.\n\nPros (and cons)\n- b');
+  });
+});
+
+describe('splitClosingSentence: C2\'s closing "For your child, ..." is a paragraph, not the end of the last bullet', () => {
+  test('as it was live', () => {
+    const body = '**Reasons to think twice:**\n- The school\'s finances are in deficit.\n- If your child needs intensive specialist support, this is not clearly the right setting. For your child, this school is a strong fit because it combines high standards with a positive community culture.';
+    expect(splitClosingSentence(body)).toBe('**Reasons to think twice:**\n- The school\'s finances are in deficit.\n- If your child needs intensive specialist support, this is not clearly the right setting.\n\nFor your child, this school is a strong fit because it combines high standards with a positive community culture.');
+  });
+  test('already its own paragraph, or no such sentence: unchanged', () => {
+    const ok = '- a.\n\nFor your child, this school is a poor fit because x.';
+    expect(splitClosingSentence(ok)).toBe(ok);
+    expect(splitClosingSentence('- a.\n- b.')).toBe('- a.\n- b.');
+  });
+  test('only the LAST line is looked at: the phrase in an earlier bullet is left alone', () => {
+    const s = '- Note. For your child, ask about SEN.\n- Another point.';
+    expect(splitClosingSentence(s)).toBe(s);
+  });
+});
+
+describe('unpipeProse: a paragraph that starts with a table pipe', () => {
+  const TABLE = '| Dimension | Evidence level | Notes |\n|---|---|---|\n| Faith / values-driven | Not evident | No faith character is indicated in the evidence. |';
+  const PROSE = '| A child who likes challenge, clear routines and being pushed to do well will do well here.  A child who needs a very low-pressure environment should look elsewhere.';
+  test('as it was live (the page drew a vertical line): the pipe goes, double spaces collapse, and it is a paragraph after a blank line', () => {
+    const out = unpipeProse(`${TABLE}\n\n${PROSE}`);
+    expect(out).toBe(`${TABLE}\n\nA child who likes challenge, clear routines and being pushed to do well will do well here. A child who needs a very low-pressure environment should look elsewhere.`);
+  });
+  test('stuck directly under the table (no blank line) it gets one, or markdown would read it as another row', () => {
+    const out = unpipeProse(`${TABLE}\n${PROSE}`);
+    expect(out.split('\n').slice(-2)[0]).toBe('');
+  });
+  test('with an EMPTY first cell, as the C1 normaliser makes it ("| | A child ..."), the same', () => {
+    expect(unpipeProse('| | A child who likes challenge and clear routines will do well in this school.')).toBe('A child who likes challenge and clear routines will do well in this school.');
+    expect(unpipeProse('|  |  | A child who likes challenge and clear routines will do well in this school. |')).toBe('A child who likes challenge and clear routines will do well in this school.');
+  });
+  test('a trailing pipe is removed too', () => {
+    expect(unpipeProse('| A child who likes challenge and clear routines will do well in this school. |')).toBe('A child who likes challenge and clear routines will do well in this school.');
+  });
+  test('real table rows (several cells), the separator and short one-cell rows are untouched', () => {
+    expect(unpipeProse(TABLE)).toBe(TABLE);
+    expect(unpipeProse('| Postcode |\n|---|\n| SE16 2TU |')).toBe('| Postcode |\n|---|\n| SE16 2TU |');
+  });
+});
+
+describe('tidySections', () => {
+  test('C1 and C2 get their repairs; other sections are left alone', () => {
+    const secs = [
+      { heading: 'C1. School Character', body: '| a | b |\n|---|---|\n| x | y |\n\n| A child who likes challenge and clear routines will do well in this school. |' },
+      { heading: 'C2. Pros and Cons', body: '- a. **Reasons to think twice:**\n- b' },
+      { heading: 'A4. Intake', body: '| a | b |\n- c. **Reasons to think twice:**' },
+    ];
+    const out = tidySections(secs);
+    expect(out[0].body.split('\n').at(-1)).toBe('A child who likes challenge and clear routines will do well in this school.');
+    expect(out[1].body).toBe('- a.\n\n**Reasons to think twice:**\n- b');
+    expect(out[2].body).toBe('| a | b |\n- c. **Reasons to think twice:**');
+  });
+  test('sections with no body, no sections at all: no crash', () => {
+    expect(tidySections([{ heading: 'C1. X' }, null, undefined])).toHaveLength(3);
+    expect(tidySections(undefined)).toBeUndefined();
+  });
+});

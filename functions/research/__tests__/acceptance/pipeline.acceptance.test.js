@@ -382,6 +382,13 @@ describe('Branch 3: B2 Crime & Safety from Police UK (real recorded responses)',
 describe('B1 Area Profile: census facts from Nomis (real recorded responses) and no dash cells', () => {
   const b1 = async () => (await run('b3-se16-area')).body.sections.find(x => /^B1\./.test(x.heading)).body;
 
+  test('the first table (postcode, area, MSOA, LSOA) HAS a header and a separator row: without them the page showed raw pipes', async () => {
+    const lines = (await b1()).split('\n');
+    expect(lines.slice(0, 2)).toEqual(['| Location | Value |', '|---|---|']);
+    expect(lines[2]).toMatch(/^\| Postcode \| SE16 5LQ \|$/);
+    expect(lines.slice(2, 6).map(l => l.split('|')[1].trim())).toEqual(['Postcode', 'Area', 'MSOA', 'LSOA']);
+  });
+
   test('the deprivation table has one decile column and NO "—" cells (they made the domain rows look like missing data)', async () => {
     const t = await b1();
     expect(t).toContain('| Deprivation | England decile (1 = most deprived, 10 = least) |');
@@ -578,4 +585,53 @@ describe('Branch 3: ONE walking-route request per search (the free router holds 
     const w = logs.find(l => l.event === 'area_schools_walking');
     expect(w.ok).toBeLessThanOrEqual(w.requested);
   });
+});
+
+
+describe('Branch 3: A3 Child fit and A4 Weaknesses, in the exact shapes the live model produced', () => {
+  const run3 = (sections) => runScenario('b3-se16-area', { model: { analysis: { title: 'T', summary: 's', scorecard: [], sections } } });
+  const A3_LIVE = "| School | Academic | Access | Fit | Watch-out | Flag |\n|---|---|---|---|---|---|\n| Redriff Primary, City of London Academy | Strong — KS2 RWM expected 89% | Admissions not checked | Parent prioritising a very strong results school | None found in the data | 🟢 |\n| Bacon's College | Good — Attainment 8 49.4 | Admissions not checked | General secondary option | Results are decent but not standout | 🟡 | **Child fit:** For a typical child needing an open-access state place, the primary landscape is the best part of this area; secondary choices are much more conditional.";
+
+  test('A3: Child fit run onto the last row comes out as its own paragraph UNDER the table, and every table line is a complete row', async () => {
+    const r = await run3([{ heading: 'A3. Quick Comparison Grid', body: A3_LIVE, flag: 'none' }]);
+    const body = r.body.sections.find(x => /^A3\./.test(x.heading)).body;
+    const lines = body.split('\n');
+    const table = lines.filter(l => l.startsWith('|'));
+    expect(table).toHaveLength(4);                                                       // header, separator, two schools
+    expect(table.every(l => l.trim().endsWith('|'))).toBe(true);
+    expect(lines.at(-1)).toMatch(/^\*\*Child fit:\*\* For a typical child/);
+    expect(lines.at(-2)).toBe('');                                                       // a blank line, so it is a paragraph and not another row
+    expect(body).not.toMatch(/\| \*\*Child fit/);
+  }, SLOW);
+
+  test('A4: "Weaknesses:" run onto the last strength starts its own line', async () => {
+    const r = await run3([{ heading: 'A4. Strengths & Weaknesses', body: 'Strengths:\n- Real depth at primary level.\n- Transport is practical enough. Weaknesses:\n- Secondary depth is the main weakness.', flag: 'none' }]);
+    expect(r.body.sections.find(x => /^A4\./.test(x.heading)).body).toBe('Strengths:\n- Real depth at primary level.\n- Transport is practical enough.\n\nWeaknesses:\n- Secondary depth is the main weakness.');
+  }, SLOW);
+});
+
+describe('Branch 1: C1 and C2 in the exact shapes the live model produced', () => {
+  const C1 = '| Dimension | Evidence level | Notes |\n|---|---|---|\n| **Academic / high-attainment focus** | Strong | Key Stage 2 outcomes are far above national and the school keeps that level year to year. |\n| Faith / values-driven | Not evident | No faith character is indicated in the evidence. |\n\n| A child who likes challenge, clear routines and being pushed to do well will do well here.  A child who needs a very low-pressure environment, or whose family is looking for specialist support around complex Special Educational Needs, should look elsewhere.';
+  const C2 = '**Reasons to choose this school:**\n- Outstanding inspection outcome.\n- Diverse intake and a curriculum that connects to the local community. **Reasons to think twice:**\n- The school’s finances are in deficit and reserves are negative.\n- If your child needs intensive specialist support, this is not clearly the right setting. For your child, this school is a strong fit because it combines high standards with a positive community culture.';
+  const run1 = () => runScenario('b1-redriff-primary', { model: { analysis: { sections: [{ heading: 'C1. School Character — Who Thrives Here (and Who Should Look Elsewhere)', body: C1, flag: 'none' }, { heading: 'C2. Pros and Cons', body: C2, flag: 'none' }] } } });
+
+  test('C1: the "who thrives here" paragraph has no leading table pipe (the page drew a vertical line), and the table is intact', async () => {
+    const body = (await run1()).body.sections.find(x => /^C1\./.test(x.heading)).body;
+    const lines = body.split('\n');
+    const last = lines.at(-1);
+    expect(last).toMatch(/^A child who likes challenge, clear routines and being pushed to do well will do well here\. A child who needs/);
+    expect(lines.at(-2)).toBe('');
+    expect(lines.filter(l => l.startsWith('|')).every(l => l.trim().endsWith('|'))).toBe(true);
+  }, SLOW);
+
+  test('C2: "Reasons to think twice" is its own heading (not indented inside the last bullet) and the closing fit sentence is its own paragraph', async () => {
+    const body = (await run1()).body.sections.find(x => /^C2\./.test(x.heading)).body;
+    const lines = body.split('\n');
+    expect(lines).toContain('**Reasons to think twice:**');
+    expect(lines.indexOf('**Reasons to think twice:**')).toBeGreaterThan(0);
+    expect(lines[lines.indexOf('**Reasons to think twice:**') - 1]).toBe('');
+    expect(lines.filter(l => l.startsWith('- ')).every(l => !/\*\*Reasons to/.test(l))).toBe(true);
+    expect(lines.at(-1)).toMatch(/^For your child, this school is a strong fit because/);
+    expect(lines.at(-2)).toBe('');
+  }, SLOW);
 });

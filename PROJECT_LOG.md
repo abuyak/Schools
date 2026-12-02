@@ -146,10 +146,22 @@ inferred from behaviour. **Add a row for every deploy.**
 | 2026-12-02 (PR #72) | CI | `master` `865dc9f` — the walking-failure reason in the fallback note, and "approximate centre of <area>" labels. Run 46853977653 green incl. smoke. Rollback point for the feature-flag refactor | success |
 | 2026-12-02 (PR #73) | CI | `master` `8f1bdea` — feature flags phase 1 + the `FEATURES` repository variable passed to `sam deploy`. Run 46862285260 green incl. smoke (live flags checked against defaults + variable). First deploy to use the new parameter step | success |
 | 2026-12-02 (PR #74) | CI | `master` `dc8f8e0` — router calls keep a 1.2 s gap and retry 429 after Retry-After. Run 46867817326 green incl. smoke. Live check did NOT fix the fallback (see log) | success |
+| 2026-12-02 (PR #75) | CI | `master` `756044a` — ONE walking-route request per search (schools and stations together), 14 s timeout, timeouts not retried. Run 46871745073 | see the entry below |
 
 ---
 
 ## Change Log
+
+### 2026-12-02 (later 4) — A3 "Child fit" inside the table again, "Weaknesses:" run on in A4, Branch 1 C1/C2 layout, B1's first table
+
+- Owner pasted a live response: in A3 the model wrote the child-fit text on the SAME LINE as the last table row, after its final pipe (`| ... | 🟡 | **Child fit:** For a typical child ...`), so the page drew it as an extra cell. `liftChildFitOut` only knew one shape (a row that STARTS with "Child fit"). It now handles three: (1) the last row is a Child fit row, (2) the text is run onto the end of the last row, (3) a Child fit line sits directly under the table with no blank line (markdown reads that as one more table row). The result is always the table, a blank line, then `**Child fit:** text`.
+- The same paste showed A4's "Weaknesses:" run onto the end of the last strengths bullet ("... rather than theoretical only. Weaknesses:"). `splitStrengthsWeaknesses` gives it its own line. The word inside a sentence is left alone.
+- Tests: 928 offline (29 suites): each Child fit shape, an already-correct body left byte for byte, a school whose name contains "Child Fit" not cut apart, the A4 split, and an acceptance test through the real handler with the exact live text.
+- **Branch 1, from a second live paste:** (a) C1's "who thrives here" paragraph started with a table pipe, so the page drew a vertical line; the existing C1 normaliser had even turned it into `| | text` (an empty first cell), so the fix strips any number of empty leading cells. (b) C2's `**Reasons to think twice:**` was glued onto the end of the previous bullet, so it drew indented inside that bullet, and the closing "For your child, this school is a strong fit..." sentence was glued onto the last bullet. New `format-fixes.js` (`splitRunOnLabels`, `splitClosingSentence`, `unpipeProse`, `tidySections`) holds these repairs in one place, used by Branches 1 and 2; the A4 helper from this same change now calls the shared function instead of keeping its own copy of the logic.
+- **Branch 3 B1:** the first table (postcode, area, MSOA, LSOA) had no header and no separator row, so the page showed raw pipes. It now has `| Location | Value |` and a separator.
+- **Owner's question, not yet decided:** whether Branch 3 needs admissions research at all. The model was required to search the web for admissions of each shortlisted school; the last live run retrieved no pages, so C4 said admissions were NOT checked. Options and a recommendation are in the reply to the owner; nothing changed in code.
+- Also in that paste: the schools table still on straight lines with "TimeoutError" (that was #74's deploy; #75 above is the fix, being checked live).
+- Commits: this change, after `756044a`.
 
 ### 2026-12-02 (later 3) — the walking router HOLDS a second request for ~10 s: one request per search
 

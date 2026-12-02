@@ -17,6 +17,7 @@
  */
 
 import { eesQueryUrl, buildNamespace, loadEesMap } from './ees-school.js';
+import { splitRunOnLabels } from './format-fixes.js';
 
 export const RADIUS_MILES = 1;
 export const WALK_URL = 'https://routing.openstreetmap.de/routed-foot/table/v1/driving';
@@ -447,13 +448,21 @@ export function areaSchoolsModelBlock(rows, where, national) {
 }
 
 /**
- * The model sometimes puts "Child fit" as the last ROW of the shortlist table. It is a comment about the child, not a
- * school, so it belongs under the table as its own line. Done in code, because a prompt rule alone is not reliable.
+ * "Child fit" is a comment about the child, not a school, so it belongs UNDER the shortlist table as its own paragraph. The model puts it
+ * in the table in three ways, all handled here (a prompt rule alone is not reliable):
+ *   1. as the last ROW:                       | Child fit | — | — | text | — |
+ *   2. run onto the end of the last row:      | Bacon's College | ... | 🟡 | **Child fit:** text
+ *   3. as a line directly under the table, no blank line (markdown reads that as one more table row):  **Child fit:** text
  */
 export function liftChildFitOut(body) {
-  const lines = String(body ?? '').split('\n');
-  const idx = lines.findIndex(l => /^\|\s*child fit\s*\|/i.test(l.trim()));
-  if (idx < 0) return body;
+  let lines = String(body ?? '').split('\n').flatMap((l) => {
+    const m = /^(\s*\|.*\|)\s*(\*\*child fit:?\*\*:?|child fit:)\s*(\S.*)$/i.exec(l);              // shape 2
+    return m ? [m[1], '', `**Child fit:** ${m[3].trim()}`] : [l];
+  });
+  const before = lines;
+  lines = before.flatMap((l, i) => (i > 0 && /^\s*(?:\*\*)?child fit:?(?:\*\*)?:?\s+\S/i.test(l) && /^\s*\|/.test(before[i - 1]) ? ['', l] : [l]));   // shape 3
+  const idx = lines.findIndex(l => /^\|\s*child fit\s*\|/i.test(l.trim()));                                                                 // shape 1
+  if (idx < 0) return lines.join('\n');
   const text = lines[idx].split('|').slice(1, -1).map(c => c.trim())
     .filter(c => c && c !== '—' && c !== '-' && !/^child fit$/i.test(c) && !/^(?:🟢|🟡|🔴|\s)+$/u.test(c))
     .sort((a, b) => b.length - a.length)[0] ?? '';
@@ -461,6 +470,9 @@ export function liftChildFitOut(body) {
   const kept = lines.join('\n').replace(/\s+$/, '');
   return text ? `${kept}\n\n**Child fit:** ${text}` : kept;
 }
+
+/** The model sometimes runs "Weaknesses:" onto the end of the last strengths bullet; it is a heading and starts its own line. */
+export function splitStrengthsWeaknesses(body) { return splitRunOnLabels(body, ['Weaknesses']); }
 
 /**
  * C1 "Area Scorecard" is written by the model and could contradict the computed scorecard in the header. Rows that match a computed

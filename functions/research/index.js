@@ -5,8 +5,9 @@ import { fetchGovDataForPrompt, renderPartA, renderPartAComparison, computeFlags
 import { fetchCrimeSummary, crimeModelBlock } from './police-uk.js';
 import { buildStationRows, stationDestinations, stationsModelBlock } from './stations.js';
 import { originNote, placeLabel } from './area-origin.js';
+import { tidySections } from './format-fixes.js';
 import { resolveFeatures, isOn, publicFeatures, BRANCH_FEATURES, featureForEvent } from './features.js';
-import { buildAreaSchoolRows, fetchWalkingBatch, renderAreaSchools, areaSchoolsModelBlock, assessArea, areaScorecard, summaryWithRealityCheck, liftChildFitOut, alignC1Ratings, branch3Sources, RADIUS_MILES } from './area-schools.js';
+import { buildAreaSchoolRows, fetchWalkingBatch, renderAreaSchools, areaSchoolsModelBlock, assessArea, areaScorecard, summaryWithRealityCheck, liftChildFitOut, splitStrengthsWeaknesses, alignC1Ratings, branch3Sources, RADIUS_MILES } from './area-schools.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 
@@ -857,12 +858,12 @@ async function processCall2(job, event, body, t0) {
     const call2Searches = (call2Response.output ?? []).filter(i => i.type === 'web_search_call').map(i => i.action?.query ?? null).filter(Boolean);
     const deferredPartA = partASections.filter(s => s._deferred);
     const visiblePartA = partASections.filter(s => !s._deferred);
-    let finalSections = normaliseC1Table(tagPartLabels(
+    let finalSections = tidySections(normaliseC1Table(tagPartLabels(
       enforceObservations(
         interleaveVerdicts([...visiblePartA, ...deferredPartA], bcSections),
         partASections
       )
-    ));
+    )));
 
     if (Object.keys(partAFlags).length) {
       for (const s of finalSections) {
@@ -1311,12 +1312,12 @@ export const handler = async (event) => {
 
     // ── Step 5: Assemble and return ───────────────────────────────────────────
     // Part A sections already have _partLabel on A1; tag B1 and C1 from Call 2.
-    let finalSections = normaliseC1Table(tagPartLabels(
+    let finalSections = tidySections(normaliseC1Table(tagPartLabels(
       enforceObservations(
         interleaveVerdicts(partASections, bcSections),
         partASections
       )
-    ));
+    )));
 
     // Apply deterministic flag overrides to AI-generated verdict sections.
     // partAFlags keys are like 'A5. Academic Performance'; verdict headings
@@ -1798,6 +1799,7 @@ export const handler = async (event) => {
     result.summary = summaryWithRealityCheck(result.summary, areaAssessment);
     for (const sec of result.sections ?? []) {
       if (/^A3\./i.test(sec.heading ?? '')) sec.body = liftChildFitOut(sec.body);
+      if (/^A4\./i.test(sec.heading ?? '')) sec.body = splitStrengthsWeaknesses(sec.body);
       if (/^C1\./i.test(sec.heading ?? '')) sec.body = alignC1Ratings(sec.body, result.scorecard);   // same ratings as the header
     }
     // C4 is written by code from what was actually fetched; the model's own list contained URLs it never retrieved
