@@ -22,7 +22,7 @@ const real = {};   // name -> the backend's real JSON response
 
 beforeAll(async () => {
   // Sequential on purpose: each scenario swaps the global fetch while it runs.
-  for (const name of ['b1-redriff-primary', 'b2-caterham-vs-ucs', 'b3-se16-area']) real[name] = (await runScenario(name)).body;
+  for (const name of ['b1-redriff-primary', 'b1-caterham-independent', 'b2-caterham-vs-ucs', 'b3-se16-area']) real[name] = (await runScenario(name)).body;
   const C1 = '| Dimension | Rating | Note |\n|---|---:|---|\n| State primary depth | Good | x |\n| Fallback strength | Good | model only |\n| Commute practicality | Mixed | y |';
   real['b3-c1'] = (await runScenario('b3-se16-area', { model: { analysis: { title: 'T', summary: 'Verdict paragraph.', scorecard: [], sections: [{ heading: 'C1. Area Assessment', body: C1, flag: 'none' }] } } })).body;
   // Land Registry is blocked from the recording machine, so B3 is the REAL renderer fed synthetic sales, swapped into the real response
@@ -119,6 +119,20 @@ describe('Branch 1 — the backend\'s real response, drawn', () => {
   });
 
   test('no uncaught JavaScript errors', () => { expect(site.pageErrors).toEqual([]); });
+});
+
+describe('Branch 1 — the same phase dividers as Branch 2, inside the A3 section', () => {
+  let site;
+  beforeAll(async () => { site = await answered({ branch: 'prompt_branch_1', name: 'b1-caterham-independent' }); }, SLOW);
+  afterAll(() => site?.close());
+
+  test('draws the Secondary and Sixth form bars (same wording and class as Branch 2) and no raw marker or bold Key Stage line', async () => {
+    const labels = await site.page.$$eval('#answer-sections .phase-divider', ds => ds.map(d => d.textContent));
+    expect(labels).toEqual(['Secondary — Key Stage 4 (GCSE)', 'Sixth form — Key Stage 5 (A-level)']);
+    const text = await site.page.$eval('#answer-sections', e => e.textContent);
+    expect(text).not.toContain('::phase::');
+    expect(text).not.toMatch(/Key Stage 4 \(2024\/25\)/);
+  });
 });
 
 describe('Branch 2 — comparison: the KS2/KS4/KS5 dividers the wiremock asked for', () => {

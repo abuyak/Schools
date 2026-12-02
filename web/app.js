@@ -392,6 +392,18 @@
         return;
       }
 
+      // Phase divider line inside one section (Branch 1 A3): the same bar Branch 2 draws between its A3 tables
+      var phaseMatch = line.match(/^::phase::\s*(.+)$/);
+      if (phaseMatch) {
+        if (inTable) flushTable();
+        currentList = null; currentListType = null; lastOlLi = null; nestedUl = null; groupList = null;
+        var pbar = document.createElement("div");
+        pbar.className = "phase-divider";
+        pbar.textContent = phaseMatch[1];
+        container.appendChild(pbar);
+        return;
+      }
+
       // Table row detection. Accepts both strict markdown (|...|) and
       // loose AI output where pipes appear inline without outer framing.
       // Requires ≥2 pipes to avoid matching single-pipe prose.

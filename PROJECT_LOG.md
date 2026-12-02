@@ -655,3 +655,7 @@ docs and stray `tests/async_test.txt`.
 ### 2025-06-14 — initial uploads
 
 - Data files only (`main`): `202405 468 data.xlsx` (+ CSV/PDF exports) and `Oxford 20-23.xlsx`.
+
+## 2026-12-02 — Branch 1 uses the Branch 2 phase dividers
+- Branch 1's A3 drew "**Key Stage 4 (2024/25)**" as a bold line; Branch 2 draws a bar ("Secondary — Key Stage 4 (GCSE)", "Sixth form — Key Stage 5 (A-level)"). Now one wording (`PHASE_LABELS` in `govuk.js`, shared by both) and one bar (`.phase-divider`). Branch 1's A3 body carries a `::phase::` line that `web/app.js` `renderBodyText` draws as the bar; the model block keeps its plain headings. Tests: `branch1-missing-sections` (component) and a Caterham Branch 1 browser test.
+
