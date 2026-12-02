@@ -10,7 +10,7 @@
 
 import { readFileSync } from 'fs';
 import { haversineMiles } from './local-data.js';
-import { fetchWalking, isDetour } from './area-schools.js';
+import { fetchWalkingBatch, isDetour } from './area-schools.js';
 
 export const STATION_RADIUS_MILES = 2;
 const CANDIDATES = 14;        // nearest by straight line sent to the router
@@ -34,22 +34,28 @@ export function findStationsNear(lat, lon, { radiusMiles = STATION_RADIUS_MILES,
     .slice(0, limit);
 }
 
+/** The stations to route to, shaped like the schools (id as urn): the caller adds these to the search's ONE router request. */
+export function stationDestinations(origin, { stations = loadStations() } = {}) {
+  return findStationsNear(origin.lat, origin.lon, { stations }).map(s => ({ urn: s.id, lat: s.lat, lon: s.lon }));
+}
+
 /**
+ * @param {{map:Map|null, reason?:string}} [walking]  the result of the search's one router request (area-schools.js fetchWalkingBatch);
+ *        fetched here, as a request of its own, only if not given
  * @returns {Promise<{rows:object[], walkingAvailable:boolean}>} rows sorted by walking time (straight line if the router is down)
  */
-export async function buildStationRows({ origin, fetchFn, log = () => {}, stations = loadStations() }) {
+export async function buildStationRows({ origin, fetchFn, log = () => {}, stations = loadStations(), walking: given }) {
   const near = findStationsNear(origin.lat, origin.lon, { stations });
   if (!near.length) return { rows: [], walkingAvailable: true };
-  const outcome = {};
-  const walking = await fetchWalking(origin, near.map(s => ({ urn: s.id, lat: s.lat, lon: s.lon })), { fetchFn, outcome });
-  log('stations_walking', { requested: near.length, ok: walking ? walking.size : 0, available: !!walking, ...(walking ? {} : { reason: outcome.reason }) });
+  const { map: walking, reason } = given ?? await fetchWalkingBatch(origin, stationDestinations(origin, { stations }), { fetchFn });
+  log('stations_walking', { requested: near.length, ok: walking ? near.filter(s => walking.has(s.id)).length : 0, available: !!walking, ...(walking ? {} : { reason }) });
   const rows = near.map(s => {
     const walk = walking?.get(s.id) ?? null;
     return { ...s, walk, detour: isDetour(s.straightMi, walk?.miles) };
   });
   const mins = (r) => r.walk?.minutes ?? r.straightMi * 20;     // 3 mph for a row the router did not return
   rows.sort((a, b) => mins(a) - mins(b) || a.name.localeCompare(b.name));
-  return { rows: rows.slice(0, SHOWN), walkingAvailable: !!walking, walkingReason: walking ? undefined : outcome.reason };
+  return { rows: rows.slice(0, SHOWN), walkingAvailable: !!walking, walkingReason: walking ? undefined : reason };
 }
 
 const walkCell = (r, walkingAvailable) => {

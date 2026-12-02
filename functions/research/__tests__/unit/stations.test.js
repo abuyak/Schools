@@ -3,7 +3,7 @@
  * No network: the walking router is replaced by a function.
  */
 import { splitCsvLine, cleanName, metroKind, groupEntrances } from '../../scripts/build-stations-index.mjs';
-import { loadStations, findStationsNear, buildStationRows, renderStationsSection, stationsModelBlock, MODE_LABEL, STATION_RADIUS_MILES } from '../../stations.js';
+import { loadStations, findStationsNear, stationDestinations, buildStationRows, renderStationsSection, stationsModelBlock, MODE_LABEL, STATION_RADIUS_MILES } from '../../stations.js';
 
 // No real waiting for the walking router in unit tests (production spaces its calls over a second apart); the spacing tests pass their own values.
 process.env.ROUTER_MIN_GAP_MS = '0';
@@ -144,5 +144,31 @@ describe('the section', () => {
     expect(t).toContain('Heron Quays (Underground/DLR/metro stop): 1.1 mi, 25 min walk (LONG DETOUR)');
     expect(t).toMatch(/NO timetables, service frequency, line information or journey times/);
     expect(stationsModelBlock(null)).toMatch(/Make no claim about rail, Tube or tram access/);
+  });
+});
+
+describe('one router request for the whole search', () => {
+  const origin = { lat: 51.5019, lon: -0.0366 };
+  const stations = [{ n: 'Canada Water', m: 'rail', la: 51.4980, lo: -0.0495 }, { n: 'Heron Quays', m: 'metro', la: 51.5033, lo: -0.0215 }];
+
+  test('stationDestinations: the nearest stations shaped like schools (id as urn), ready to join the schools in ONE request', () => {
+    const d = stationDestinations(origin, { stations });
+    expect(d.map(x => x.urn)).toEqual(expect.arrayContaining(['st0', 'st1']));
+    for (const x of d) { expect(typeof x.lat).toBe('number'); expect(typeof x.lon).toBe('number'); }
+  });
+
+  test('given the shared walking result, buildStationRows makes NO request of its own', async () => {
+    const walking = { map: new Map([['st0', { miles: 0.8, minutes: 17 }], ['st1', { miles: 1.0, minutes: 22 }]]) };
+    const r = await buildStationRows({ origin, stations, walking, fetchFn: async () => { throw new Error('must not be called'); } });
+    expect(r.walkingAvailable).toBe(true);
+    expect(r.rows.map(x => [x.name, Math.round(x.walk.minutes)])).toEqual([['Canada Water', 17], ['Heron Quays', 22]]);
+  });
+
+  test('the shared request failed: the stations fall back to straight lines and carry the reason the router gave', async () => {
+    const r = await buildStationRows({ origin, stations, walking: { map: null, reason: 'TimeoutError: The operation was aborted due to timeout' }, fetchFn: async () => { throw new Error('must not be called'); } });
+    expect(r.walkingAvailable).toBe(false);
+    expect(r.walkingReason).toMatch(/^TimeoutError/);
+    expect(r.rows.every(x => x.walk === null)).toBe(true);
+    expect(renderStationsSection(r, 'X')).toMatch(/did not answer: TimeoutError/);
   });
 });

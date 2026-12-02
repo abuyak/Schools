@@ -3,10 +3,10 @@ import { join, dirname } from 'path';
 import { fileURLToPath } from 'url';
 import { fetchGovDataForPrompt, renderPartA, renderPartAComparison, computeFlags, getAreaData, renderPartBArea, fetchSchoolsInArea, renderPartASchools, getOfstedData, safeFetchJson, NATIONAL_AVG } from './govuk.js';
 import { fetchCrimeSummary, crimeModelBlock } from './police-uk.js';
-import { buildStationRows, stationsModelBlock } from './stations.js';
+import { buildStationRows, stationDestinations, stationsModelBlock } from './stations.js';
 import { originNote, placeLabel } from './area-origin.js';
 import { resolveFeatures, isOn, publicFeatures, BRANCH_FEATURES, featureForEvent } from './features.js';
-import { buildAreaSchoolRows, renderAreaSchools, areaSchoolsModelBlock, assessArea, areaScorecard, summaryWithRealityCheck, liftChildFitOut, alignC1Ratings, branch3Sources, RADIUS_MILES } from './area-schools.js';
+import { buildAreaSchoolRows, fetchWalkingBatch, renderAreaSchools, areaSchoolsModelBlock, assessArea, areaScorecard, summaryWithRealityCheck, liftChildFitOut, alignC1Ratings, branch3Sources, RADIUS_MILES } from './area-schools.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 
@@ -1684,20 +1684,24 @@ export const handler = async (event) => {
         const crimeP = lat != null && lon != null
           ? fetchCrimeSummary(lat, lon, { fetchJson: (u) => safeFetchJson(u), log }).catch((err) => { log('crime_fail', { reason: String(err?.message ?? err).slice(0, 120) }); return null; })
           : null;
-        // Nearest stations (bundled NaPTAN register) and their walking times: one router request, in parallel too
-        const stationsP = lat != null && lon != null
-          ? buildStationRows({ origin: { lat, lon }, log }).catch((err) => { log('stations_fail', { reason: String(err?.message ?? err).slice(0, 120) }); return null; })
-          : null;
+        let stationsP = null;      // set below, once the schools are known: they share ONE router request
         if (lat != null && lon != null) {
           const isOpen = (s) => !s['EstablishmentStatus (name)'] || /open/i.test(s['EstablishmentStatus (name)']);
           let candidates = fetchSchoolsInArea(lat, lon, RADIUS_MILES, 80).filter(isOpen);
           let widened = false;
           if (candidates.length < 3) { candidates = fetchSchoolsInArea(lat, lon, 2, 80).filter(isOpen); widened = true; }
           const where = usedPc;
+          // ONE walking-route request for the whole search: every school AND the nearest stations. The free router holds a second request
+          // for about 10 s (it times out), so two separate requests meant one table always fell back to straight-line distances.
+          const walkingP = fetchWalkingBatch({ lat, lon }, [...candidates, ...stationDestinations({ lat, lon })])
+            .catch((err) => ({ map: null, reason: String(err?.message ?? err).slice(0, 80) }));
+          // Nearest stations (bundled NaPTAN register), walking times from that same request
+          stationsP = walkingP.then((walking) => buildStationRows({ origin: { lat, lon }, log, walking }))
+            .catch((err) => { log('stations_fail', { reason: String(err?.message ?? err).slice(0, 120) }); return null; });
           if (candidates.length) {
             try {
               const { rows, walkingAvailable, walkingReason } = await buildAreaSchoolRows({
-                origin: { lat, lon }, schools: candidates,
+                origin: { lat, lon }, schools: candidates, walking: await walkingP,
                 deps: { fetchJson: (u) => safeFetchJson(u), getOfsted: (urn) => getOfstedData(urn, { light: true }), national: NATIONAL_AVG, log },
               });
               const a2Section = renderAreaSchools(rows, { where: whereLabel, walkingAvailable, walkingReason, widened, origin });

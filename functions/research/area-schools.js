@@ -132,7 +132,10 @@ export function isDetour(straightMi, walkMi) {
  * failure returns null and the table falls back to (labelled) straight-line distances.
  * @returns {Promise<Map<string,{miles:number, minutes:number}>|null>}
  */
-async function walkOnce(origin, schools, { fetchFn = fetch, timeoutMs = 8000, retries = 1, backoffMs, outcome = {} } = {}) {
+/** How long to wait for the router. It HOLDS a second request for about 10 s, so this must be well over that (it was 8 s). */
+export const WALK_TIMEOUT_MS = 14000;
+
+async function walkOnce(origin, schools, { fetchFn = fetch, timeoutMs = WALK_TIMEOUT_MS, retries = 1, backoffMs, outcome = {} } = {}) {
   const baseBackoff = setting(backoffMs, 'ROUTER_BACKOFF_MS', 1500);
   if (!schools.length) return new Map();
   const coords = [origin, ...schools].map(p => `${p.lon},${p.lat}`).join(';');
@@ -161,7 +164,11 @@ async function walkOnce(origin, schools, { fetchFn = fetch, timeoutMs = 8000, re
       });
       delete outcome.reason;
       return out;
-    } catch (err) { outcome.reason = `${err?.name ?? 'Error'}: ${String(err?.message ?? err).slice(0, 80)}`; if (attempt < retries) await sleep(baseBackoff * (attempt + 1)); }
+    } catch (err) {
+      outcome.reason = `${err?.name ?? 'Error'}: ${String(err?.message ?? err).slice(0, 80)}`;
+      if (err?.name === 'TimeoutError') break;       // the router holds a second request for ~10 s; asking again only queues behind it
+      if (attempt < retries) await sleep(baseBackoff * (attempt + 1));
+    }
   }
   return null;
 }
@@ -175,6 +182,18 @@ const setting = (opt, envName, dflt) => opt ?? (process.env[envName] != null && 
 // 0.4 s later. So calls take turns AND keep at least ROUTER_MIN_GAP_MS between the end of one and the start of the next.
 let routerQueue = Promise.resolve();
 let routerLastDone = 0;
+/**
+ * THE router's real limit (measured 2026-12-02): about ONE request per 10 seconds per address. A second request is not refused, it is
+ * HELD for roughly 10 s (live: HTTP 429 at first, then a timeout once calls were spaced out), so a search must make exactly one.
+ * Everything in a Branch 3 search that needs walking times (the schools AND the stations) goes in this one request.
+ * @returns {Promise<{map: Map|null, reason?: string}>}  map = id -> {miles, minutes}; null when the router failed (reason says why)
+ */
+export async function fetchWalkingBatch(origin, destinations, opts = {}) {
+  const outcome = {};
+  const map = await fetchWalking(origin, destinations, { ...opts, outcome });
+  return { map, reason: map ? undefined : outcome.reason };
+}
+
 export function fetchWalking(origin, schools, opts = {}) {
   const gap = setting(opts.minGapMs, 'ROUTER_MIN_GAP_MS', 1200);
   const run = routerQueue.then(async () => {
@@ -224,13 +243,14 @@ export function restrictionsOf({ name, gender, admissions }) {
  * @param {object} p
  * @param {{lat:number, lon:number}} p.origin
  * @param {object[]} p.schools  GIAS index records with distanceMiles (straight line)
+ * @param {{map:Map|null, reason?:string}} [p.walking]  the result of the search's one router request, if already made
  * @param {object} p.deps  { fetchJson(url), getOfsted(urn)->{overall,date}|null, national:{KS2:{PTRWM_EXP},KS4:{ATT8SCR}}, fetchFn?, log? }
  */
-export async function buildAreaSchoolRows({ origin, schools, deps }) {
+export async function buildAreaSchoolRows({ origin, schools, deps, walking: given }) {
   const { fetchJson, getOfsted, national, fetchFn, log = () => {} } = deps;
-  const outcome = {};
-  const walking = await fetchWalking(origin, schools, { fetchFn, outcome });
-  log('area_schools_walking', { requested: schools.length, ok: walking ? walking.size : 0, available: !!walking, ...(walking ? {} : { reason: outcome.reason }) });
+  // Walking times normally come from the ONE shared router request for the whole search (fetchWalkingBatch); fetched here only if not given
+  const { map: walking, reason } = given ?? await fetchWalkingBatch(origin, schools, { fetchFn });
+  log('area_schools_walking', { requested: schools.length, ok: walking ? schools.filter(s => walking.has(String(s.urn))).length : 0, available: !!walking, ...(walking ? {} : { reason }) });
 
   const rows = await mapLimit(schools, 8, async (s) => {
     const group = classifySchool(s);
@@ -270,7 +290,7 @@ export async function buildAreaSchoolRows({ origin, schools, deps }) {
   rows.sort((a, b) => GROUPS[a.group].order - GROUPS[b.group].order
     || (a.walk?.miles ?? a.straightMi) - (b.walk?.miles ?? b.straightMi)
     || a.name.localeCompare(b.name));
-  return { rows, walkingAvailable: !!walking, walkingReason: walking ? undefined : outcome.reason };
+  return { rows, walkingAvailable: !!walking, walkingReason: walking ? undefined : reason };
 }
 
 // ── A critical reading of the whole table ──────────────────────────────────────────────────────────────────────────
