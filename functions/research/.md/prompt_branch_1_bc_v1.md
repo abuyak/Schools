@@ -75,6 +75,8 @@ Required searches (run all now):
 
 ## Response Structure
 
+**Always write every section listed below, whatever the question asks for.** If the question asks for a short answer ("in one sentence", "briefly", "just the verdict"), that applies to the opening summary only; it never removes a section.
+
 ---
 
 ## Part A — Verdicts (no data tables — data is already shown)
