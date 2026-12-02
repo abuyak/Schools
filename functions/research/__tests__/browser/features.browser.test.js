@@ -59,6 +59,46 @@ describe('a branch is a feature: its question card', () => {
   flagTest('branch.4', 'off', 'its card is REMOVED (not hidden), the other three stay, one of them is selected', cardOff(4), SLOW);
 });
 
+describe('the branch cards share the full width, whatever number is switched on', () => {
+  const widths = async (site) => site.page.$$eval('#branch-grid', ([g]) => {
+    const gb = g.getBoundingClientRect();
+    const cs = [...g.querySelectorAll('[data-branch]')].map(c => c.getBoundingClientRect());
+    return { gridLeft: gb.left, gridRight: gb.right, cards: cs.map(c => ({ left: c.left, right: c.right, top: c.top, width: c.width })) };
+  });
+  test('three cards on a desktop-width page: one row, equal width, the row fills the frame edge to edge', async () => {
+    const site = await open('branch.4:off');
+    try {
+      const { gridLeft, gridRight, cards } = await widths(site);
+      expect(cards).toHaveLength(3);
+      expect(new Set(cards.map(c => Math.round(c.top))).size).toBe(1);                  // one row
+      expect(Math.abs(cards[0].left - gridLeft)).toBeLessThan(1.5);
+      expect(Math.abs(cards[2].right - gridRight)).toBeLessThan(1.5);                    // no empty fourth slot
+      expect(Math.max(...cards.map(c => c.width)) - Math.min(...cards.map(c => c.width))).toBeLessThan(1.5);
+    } finally { await site.close(); }
+  }, SLOW);
+  test('two cards fill the row too, and four still do', async () => {
+    for (const [setting, n] of [['branch.3:off,branch.4:off', 2], ['branch.4:on', 4]]) {
+      const site = await open(setting);
+      try {
+        const { gridRight, cards } = await widths(site);
+        expect(cards).toHaveLength(n);
+        expect(Math.abs(cards[n - 1].right - gridRight)).toBeLessThan(1.5);
+      } finally { await site.close(); }
+    }
+  }, SLOW);
+  test('on a tablet-width page three cards are two columns, and the odd one spans the whole row', async () => {
+    const site = await open('branch.4:off', { viewport: { width: 700, height: 900 } });
+    try {
+      const { gridLeft, gridRight, cards } = await widths(site);
+      expect(cards).toHaveLength(3);
+      expect(Math.abs(cards[0].top - cards[1].top)).toBeLessThan(1.5);                   // first two share a row
+      expect(cards[2].top).toBeGreaterThan(cards[1].top);                                // third on its own row
+      expect(Math.abs(cards[2].left - gridLeft)).toBeLessThan(1.5);
+      expect(Math.abs(cards[2].right - gridRight)).toBeLessThan(1.5);                    // spanning the full width
+    } finally { await site.close(); }
+  }, SLOW);
+});
+
 test('with every branch off the page says so plainly and offers no form', async () => {
   const site = await open('branch.1:off,branch.2:off,branch.3:off,branch.4:off');
   try {

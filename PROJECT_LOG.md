@@ -664,3 +664,9 @@ docs and stray `tests/async_test.txt`.
 - Decision (user): not enough official data behind Branch 4 (admissions backup routes is a single web-research call, no pre-fetched government data), so `branch.4` now defaults to **off**: the page shows three cards, a `POST` with `prompt_branch_4` is refused with the usual 404 before any lookup or model call, and `GET /api/features` says so. Defaults changed in `features.js` and `web/feature-defaults.js` (a test keeps them identical).
 - To switch it back on: set the GitHub repository variable `FEATURES` to `branch.4:on`, then Actions > Test and Deploy > Run workflow on master (or, at once, edit the Lambda env var `FEATURES`). Tests that exercise Branch 4 now state `branch.4:on` explicitly (scenario `b4-southwark-backup` carries it); new test: Branch 4 is refused by default with nothing fetched or sent to the model.
 
+## 2026-12-02 — Ledger backlog parked (decision)
+- The 538 undecided DfE figures (KS2 15, KS4 448, KS5 75: counts, confidence ranges, subject grade shares, splits, non-A-level KS5 courses) are not to be shown on the pages now. Possible later use: a customer data extract; that would mean keeping and labelling the figures the page currently drops. Recorded in TD-035. Branch 4 deploy (#81, `8fdbcb7`): run 46969986758 green incl. smoke; live `/api/features` says `branch.4: false` and a Branch 4 POST gets the 404.
+
+## 2026-12-02 — Branch cards share the full width
+- `.branch-grid` was a fixed four-column grid, so with Branch 4 off the three cards filled only three quarters of the frame. Now one column per card (`grid-auto-flow: column`), so 2, 3 or 4 cards fill the row; on a tablet-width page (two columns) an odd last card spans the whole row. Browser tests for 3, 2 and 4 cards and the tablet case (they fail on the old CSS).
+
