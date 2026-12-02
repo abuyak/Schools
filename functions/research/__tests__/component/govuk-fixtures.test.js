@@ -19,7 +19,7 @@
 import { readFileSync, writeFileSync, existsSync } from 'fs';
 import { fileURLToPath } from 'url';
 import { dirname, join } from 'path';
-import { buildSlimBlock, renderPartA, renderPartAComparison, computeFlags, renderPartBArea } from '../../govuk.js';
+import { buildSlimBlock, renderPartA, renderPartAComparison, computeFlags, renderPartBArea, A3_MISSING_HEADING } from '../../govuk.js';
 
 const __dir       = dirname(fileURLToPath(import.meta.url));
 const FIXTURES    = join(__dir, '..', 'fixtures');
@@ -342,9 +342,11 @@ describe('renderPartAComparison — section structure', () => {
     test('every A3 sub-section has heading matching A3.N. pattern', () => {
       if (!pair) return;
       for (const s of sections) {
-        if (s.heading?.startsWith('A3.')) {
+        if (s.heading?.startsWith('A3.') && s.heading !== A3_MISSING_HEADING) {
           expect(/^A3\.\d+\./.test(s.heading)).toBe(true);
         }
+        // the one combined line for tables with no figures is the only other A3 heading
+        if (s.heading?.startsWith('A3') && !/^A3\.\d+\./.test(s.heading) && !/Observations$/.test(s.heading)) expect(s.heading).toBe(A3_MISSING_HEADING);
       }
     });
 
@@ -412,10 +414,13 @@ describe('renderPartAComparison — section structure', () => {
       expect(pair).not.toBeNull();
     });
 
-    test('Progress 8 is not shown for independent schools: a marker says why, with no table', () => {
+    test('Progress 8 is not shown for independent schools: the one line of missing tables names it and says why, with no table', () => {
       if (!pair) return;
-      const p8 = sections.find(s => s.heading?.includes('Progress 8'));
-      expect(p8).toMatchObject({ _empty: true, body: '_Not published for independent schools._' });
+      expect(sections.find(s => /^A3\.\d+\. Progress 8$/.test(s.heading ?? ''))).toBeUndefined();
+      const line = sections.find(s => s.heading === A3_MISSING_HEADING);
+      expect(line).toMatchObject({ _empty: true });
+      expect(line.body).toContain('A3.2 Progress 8');
+      expect(line.body).toContain('Progress 8 and post-16 destinations are not published for independent schools');
     });
 
     test('A2 heading references ISI', () => {

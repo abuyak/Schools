@@ -34,6 +34,7 @@ const sectionsFor = (branch) => (AI_SECTIONS[branch] ?? AI_SECTIONS.prompt_branc
  * @returns {(payload:object)=>Response} for installHttp({ model })
  */
 export function fakeModel({ branch, names, quickTake, analysis } = {}) {
+  let analysisCalls = 0;            // `analysis` may be an ARRAY: the research call's reply on each attempt in turn (the last one repeats)
   const calls = [];
   const payloads = [];   // what each model call was sent, in order (to test what the model is fed)
   const respond = (override, dflt) => {
@@ -53,7 +54,8 @@ export function fakeModel({ branch, names, quickTake, analysis } = {}) {
     if (isQuickTake) return respond(quickTake, { title: 'Scripted title', summary: 'Scripted summary.', scorecard: SCORECARD });
     // Branches 3 and 4 make a single call that returns everything
     const single = branch === 'prompt_branch_3' || branch === 'prompt_branch_4';
-    return respond(analysis, single
+    const scripted = Array.isArray(analysis) ? analysis[Math.min(analysisCalls++, analysis.length - 1)] : analysis;
+    return respond(scripted, single
       ? { title: 'Scripted title', summary: 'Scripted summary.', scorecard: SCORECARD, sections: sectionsFor(branch) }
       : { sections: sectionsFor(branch) });
   };

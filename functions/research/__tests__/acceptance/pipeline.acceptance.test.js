@@ -153,14 +153,43 @@ describe('Branch 2 writes an observation under every table (spec: "data table, t
   });
 });
 
-describe('Branch 2: missing sub-sections are marked, through the whole pipeline', () => {
-  test('Caterham vs UCS: A3.1…A3.17 appear in numeric order with no hole, and the markers keep their flag', async () => {
+describe('Branch 2: tables with no figures are named in ONE line, through the whole pipeline', () => {
+  test('Caterham vs UCS: the real A3 tables ascend, and the tables with no figures are all named in one line after them (none drawn as an empty entry)', async () => {
     const { body } = await run('b2-caterham-vs-ucs');
-    const a3 = body.sections.filter(s => /^A3\.\d+\./.test(s.heading));
-    expect(a3.map(s => s.heading.match(/^A3\.(\d+)/)[1]).map(Number)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17]);
-    const markers = a3.filter(s => s._empty);
-    expect(markers.length).toBeGreaterThanOrEqual(2);              // at least A3.13 and A3.15 (no data source yet)
-    expect(markers.every(m => /^_[^|]+_$/.test(m.body))).toBe(true);
+    const real = body.sections.filter(s => /^A3\.\d+\./.test(s.heading));
+    const nums = real.map(s => Number(s.heading.match(/^A3\.(\d+)/)[1]));
+    expect(nums).toEqual([...nums].sort((a, b) => a - b));
+    expect(real.every(s => !s._empty)).toBe(true);                                 // no empty entry between the real tables
+    const line = body.sections.filter(s => s._empty);
+    expect(line).toHaveLength(1);
+    expect(line[0].heading).toBe('A3. Not published for these schools');
+    expect(line[0].body).toMatch(/^_No figures for these schools in: [^|\n]+\._$/);
+    const missing = [...line[0].body.matchAll(/A3\.(\d+) /g)].map(m => Number(m[1]));
+    expect(missing.length).toBeGreaterThanOrEqual(2);                              // at least A3.13 and A3.15
+    // every number 1..17 is either a real table or named in the line (nothing silently vanishes)
+    for (const n of [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17]) expect(nums.includes(n) || missing.includes(n)).toBe(true);
+    expect(body.sections.indexOf(line[0])).toBeGreaterThan(body.sections.indexOf(real.at(-1)));     // after the last real table
+  });
+
+  test('A3.12 (A-level progress) is no longer empty for these two schools: the DfE publishes it (it was the KS5 gap)', async () => {
+    const { body } = await run('b2-caterham-vs-ucs');
+    const a312 = body.sections.find(s => /^A3\.12\./.test(s.heading));
+    expect(a312).toBeDefined();
+    expect(a312.body).toMatch(/Progress score \(VA\)/);
+    expect(a312.body).toMatch(/Progress band \| (Well above average|Above average|Average|Below average|Well below average)/);
+  });
+
+  test('A3.14: the national figure for advanced maths is shown (it read the wrong key, so it never was)', async () => {
+    const { body } = await run('b2-caterham-vs-ucs');
+    expect(body.sections.find(s => /^A3\.14\./.test(s.heading)).body).toMatch(/% achieving advanced maths \|[^\n]*\| 30% \|/);
+  });
+
+  test('A4: independent schools get NO "near 0%" free-school-meals claim; with no state school in the comparison the row is gone', async () => {
+    const { body } = await run('b2-caterham-vs-ucs');
+    const a4 = body.sections.find(s => /^A4\. Intake/.test(s.heading)).body;
+    expect(a4).not.toMatch(/near 0%|indep/i);
+    expect(a4).not.toMatch(/FSM eligible/);
+    expect(a4).toMatch(/\| Pupils on roll \| 1029 \| 1297 \|/);                  // the table stays: pupils on roll, as in Branch 1
   });
 });
 

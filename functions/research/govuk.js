@@ -4225,6 +4225,7 @@ export const COMPARISON_A3_HEADINGS = {
     'A3.16. Results Over Time — KS5', 'A3.17. Subjects Entered — KS5'],
 };
 const A3_STATE_ONLY = new Set(['A3.2. Progress 8', 'A3.6. Post-16 Destinations']);
+export const A3_MISSING_HEADING = 'A3. Not published for these schools';
 
 
 function buildComparisonBlock(schools) {
@@ -4283,7 +4284,7 @@ function buildComparisonBlock(schools) {
   }
 
   const pctOrDash = (s, ...vars) => { const x = vars.map(n => _nsField(s, n)).find(y => y != null && String(y).trim() !== ''); return x != null ? String(x).replace(/%$/, '') + '%' : '—'; };
-  rows.push(['FSM eligible %', s => isState(s) ? pctOrDash(s, 'PNUMFSM', 'PNUMFSMEVER') : '(indep — near 0%)']);
+  if (schools.some(s => isState(s))) rows.push(['FSM eligible %', s => isState(s) ? pctOrDash(s, 'PNUMFSM', 'PNUMFSMEVER') : 'n/a (independent)']);      // all independent: no row (was an unsourced "near 0%")
   rows.push(['SEN support %', s => pctOrDash(s, 'PSENELK')]);
   rows.push(['EHC plan %', s => pctOrDash(s, 'PSENELSE')]);
 
@@ -5058,7 +5059,8 @@ export function renderPartAComparison(schools) {
       heading: 'A3.14. Facilitating Subjects & Destinations',
       body: buildTable4('National', [
         ['% AAB in ≥2 facilitating subjects', s => val(() => fmtPct(nsField(s, 'PTAAB_2FAC'))), '—'],
-        ['% achieving advanced maths', s => val(() => fmtPct(nsField(s, 'L3M_PER'))), () => nat5.ADV_MATHS != null ? nat5.ADV_MATHS + '%' : '—'],
+        ['% achieving advanced maths', s => val(() => fmtPct(nsField(s, 'L3M_PER'))), () => nat5.advMaths != null ? nat5.advMaths + '%' : '—'],      // was nat5.ADV_MATHS: no such key, so the national figure never showed
+        ['% retained to end of course', s => val(() => fmtPct(nsField(s, 'PT_RETAINED_ALEV_RET'))), () => nat5.retained != null ? nat5.retained + '%' : '—'],
         [`% to higher education${kS5Leavers}`, s => val(() => fmtPct(nsField(s, 'TOT_HEPER'))), '—'],
         ['% to any sustained destination', s => val(() => fmtPct(nsField(s, 'DEST_SUSTAINEDPER'))), '—'],
       ]),
@@ -5107,7 +5109,8 @@ export function renderPartAComparison(schools) {
   sections.push({
     heading: pa('A4'),
     body: buildTable4('National', [
-      ['FSM eligible %', s => isState(s) ? val(() => fmtPct(nsField(s, 'PNUMFSM') ?? nsField(s, 'PNUMFSMEVER'))) : '(indep — near 0%)', () => schools.some(s => (s.identity?.phase ?? '').toLowerCase().includes('secondary')) ? '~20%' : '~25%'],
+      ['Pupils on roll', s => val(() => nsField(s, 'NOR')), '~280 primary / ~1,000 secondary'],        // as Branch 1's A4 does: keeps the table when there is no FSM row
+      ...(schools.some(s => isState(s)) ? [['FSM eligible %', s => isState(s) ? val(() => fmtPct(nsField(s, 'PNUMFSM') ?? nsField(s, 'PNUMFSMEVER'))) : 'n/a (independent)', () => schools.some(s => (s.identity?.phase ?? '').toLowerCase().includes('secondary')) ? '~20%' : '~25%']] : []),      // all independent: no row (was an unsourced "near 0%")
       ['EAL %', s => val(() => fmtPct(nsField(s, 'PNUMEAL'))), '—'],
       ['SEN support %', s => val(() => fmtPct(nsField(s, 'PSENELK'))), '~13%'],
       ['EHC plan %', s => val(() => fmtPct(nsField(s, 'PSENELSE'))), '~4.5%'],
@@ -5198,17 +5201,14 @@ export function renderPartAComparison(schools) {
     if (!String(sections[i].body ?? '').trim()) sections.splice(i, 1);
   }
 
-  // ── Keep the A3 numbering unbroken: a missing sub-section becomes a marker, not a hole ──
+  // ── Sub-sections with no data: ONE line naming them all, not a heading and a line for each ──
+  // (A3.12, A3.13 and A3.15 used to draw as three empty entries between the real tables. The real sections keep their numbers, so what is
+  // missing is still visible: it is named in the single line.)
+  const firstOfPhase = {};
   {
     const allIndependent = !schools.some(s => isState(s));
-    const marker = (heading) => ({
-      heading,
-      body: A3_STATE_ONLY.has(heading) && allIndependent
-        ? '_Not published for independent schools._'
-        : '_No data available for these schools._',
-      flag: 'none',
-      _empty: true,
-    });
+    const missing = [];
+    let lastAt = -1;
     for (const [key, present] of [['KS2', hasKS2], ['KS4', hasKS4], ['KS5', hasKS5]]) {
       if (!present) continue;
       const wanted = COMPARISON_A3_HEADINGS[key];
@@ -5216,9 +5216,22 @@ export function renderPartAComparison(schools) {
       let at = sections.findIndex(x => wanted.includes(x.heading));
       if (at < 0) at = sections.findIndex(x => /^A4\b/.test(x.heading || ''));
       if (at < 0) at = sections.length;
-      const block = wanted.map(h => have.get(h) ?? marker(h));
+      const block = wanted.filter(h => have.has(h)).map(h => have.get(h));
+      missing.push(...wanted.filter(h => !have.has(h)));
       for (const x of have.values()) sections.splice(sections.indexOf(x), 1);
       sections.splice(Math.min(at, sections.length), 0, ...block);
+      firstOfPhase[key] = block[0];
+      lastAt = Math.min(at, sections.length) + block.length;      // just after the last real section of the last phase
+    }
+    if (missing.length) {
+      const names = missing.map(h => h.replace(/^(A3\.\d+)\.\s*/, '$1 ')).join('; ');
+      const stateOnly = allIndependent && missing.some(h => A3_STATE_ONLY.has(h));
+      sections.splice(Math.max(0, lastAt), 0, {
+        heading: A3_MISSING_HEADING,
+        body: `_No figures for these schools in: ${names}.${stateOnly ? ' Progress 8 and post-16 destinations are not published for independent schools.' : ''}_`,
+        flag: 'none',
+        _empty: true,
+      });
     }
   }
 
@@ -5232,12 +5245,12 @@ export function renderPartAComparison(schools) {
   // The first section of each phase carries `_phaseLabel`; the frontend draws a divider above it,
   // so Primary, Secondary and Sixth-form results don't blur into one long list.
   const PHASES = [
-    [/^A3\.1\. Cohort$/,          'Primary — Key Stage 2'],
-    [/^A3\.1\. Attainment 8$/,    'Secondary — Key Stage 4 (GCSE)'],
-    [/^A3\.11\. A-level Attainment$/, 'Sixth form — Key Stage 5 (A-level)'],
+    ['KS2', /^A3\.1\. Cohort$/,          'Primary — Key Stage 2'],
+    ['KS4', /^A3\.1\. Attainment 8$/,    'Secondary — Key Stage 4 (GCSE)'],
+    ['KS5', /^A3\.11\. A-level Attainment$/, 'Sixth form — Key Stage 5 (A-level)'],
   ];
-  for (const [re, label] of PHASES) {
-    const sec = sections.find(x => re.test(x.heading || ''));
+  for (const [key, re, label] of PHASES) {
+    const sec = sections.find(x => re.test(x.heading || '')) ?? firstOfPhase[key];     // the divider moves to the first section that exists
     if (sec) sec._phaseLabel = label;
   }
 
@@ -5310,7 +5323,8 @@ export function renderPartAComparison(schools) {
       const fsmOf = (sc) => getPct(sc, 'PNUMFSM') ?? getPct(sc, 'PNUMFSMEVER');
       const fsma = fsmOf(schools[0]), fsmb = fsmOf(schools[1]);
       const sena = getPct(schools[0], 'PSENELK'), senb = getPct(schools[1], 'PSENELK');
-      if (fsma != null && fsmb != null) {
+      // Only when BOTH are state schools: an independent school's "FSM 0.0%" is not a measurement, so "FSM rates are equal (0.0%)" was an invented comparison
+      if (fsma != null && fsmb != null && _isState(schools[0]) && _isState(schools[1])) {
         analysis = fsmb > fsma ? names[1] + ' has a more disadvantaged intake (FSM ' + fsmb.toFixed(1) + '% vs ' + fsma.toFixed(1) + '%).'
           : fsma > fsmb ? names[0] + ' has a more disadvantaged intake (FSM ' + fsma.toFixed(1) + '% vs ' + fsmb.toFixed(1) + '%).'
           : 'FSM rates are equal (' + fsma.toFixed(1) + '%).';

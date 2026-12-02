@@ -144,7 +144,7 @@ describe('Branch 2 — comparison: the KS2/KS4/KS5 dividers the wiremock asked f
 
   test('a section with no data is a compact marker: its heading and one italic line, no thumbs, in numbered order', async () => {
     const markers = real['b2-caterham-vs-ucs'].sections.filter(s => s._empty).map(s => s.heading);
-    expect(markers.length).toBeGreaterThanOrEqual(2);
+    expect(markers).toEqual(['A3. Not published for these schools']);          // ONE line, not a heading and a line for each table
     const drawn = await site.page.$$eval('#answer-sections .answer-section--empty', els => els.map(a => ({
       heading: a.querySelector('h4').textContent,
       thumbs: a.querySelectorAll('.section-feedback-mini').length,
@@ -156,7 +156,7 @@ describe('Branch 2 — comparison: the KS2/KS4/KS5 dividers the wiremock asked f
     for (const d of drawn) {
       expect(d.thumbs).toBe(0);
       expect(d.tables).toBe(0);
-      expect(d.text).toMatch(/^(No data available|Not published)/);                // italic, with no stray underscores
+      expect(d.text).toMatch(/^(No data available|Not published|No figures for these schools)/);                // italic, with no stray underscores
       expect(d.height).toBeLessThan(110);                          // a line or two, not a card
     }
     const normal = await site.page.$eval('.answer-section:not(.answer-section--empty) .section-feedback-mini', () => true);

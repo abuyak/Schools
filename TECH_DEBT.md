@@ -719,8 +719,7 @@ Also: `getAreaData` issues ~300 Land Registry requests per call (one per nearby 
 
 1. **Branch 2: a model-call-2 failure drops every server-rendered table** (1 section, status `degraded`); Branch 1 returns a
    `partial` report with Part A. The tables need no model, and a paywall needs them independent of call 2.
-2. **Branch 1: unparseable call-2 output is reported `completed`** with only the sections it had; an HTTP error correctly gives
-   `partial`. The user is not told Parts B and C are missing.
+2. ~~**Branch 1: unparseable call-2 output is reported `completed`** with only the sections it had~~ **FIXED 2026-12-02.** A research reply with no Part B or Part C section at all (unparseable, or mislabelled as repeated "A2. Observations", as seen live) is asked for once more while enough Lambda time is left (`CALL2_RETRY_BUDGET_MS`, 70 s), logged as `call2_missing_parts`, and if still missing the answer is `partial` (Branch 1) or `degraded` (Branch 2) with a plain warning. Test: `failure-modes.acceptance`.
 3. **An unresolvable school returns a full-looking report of dashes** ("This is —, the subject of this report.", every table
    "—"). Product decision needed: a "we couldn't find that school" response? Ask the user to check the name?
 4. **Branch 3 draws the "Part A — Official Record" divider twice** (the AI's A1 and the server's A2 both carry it).
