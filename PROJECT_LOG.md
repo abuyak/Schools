@@ -139,10 +139,19 @@ inferred from behaviour. **Add a row for every deploy.**
 | 2026-11-30 (PR #58) | CI | `master` `3ba1d2a` — wiremock branch (71 commits) + audit fix + Pester retired. First CI deploy since 2026-05-19; the AWS OIDC role was still valid. Run 46528218778 | success |
 | 2026-11-30 23:36–23:38 (PR #59) | CI | `master` `2f647e2` — EES API repoint + contract tests. Run 46538035940 | Jest, contract, deploy: success; smoke: success |
 | 2026-12-01 00:12 (PR #60) | CI | `master` `52122b1` — Branch 1 text-format + KS4 LA fixes, Branch 2 phase dividers + KS5 sections. Run 46543291282 | success (Jest, contract, deploy, smoke) |
+| 2026-12-01 (PRs #63–#68) | CI | Branch 3 rebuild, crime, census: `7c9914a` … `413acb1`, each deployed green | success |
+| 2026-12-01 22:17 (PR #69) | CI | `master` `899d46c` — B4 stations, header layout, C1 chips, B3 counts, server-written C4. Run 46758063371; live curl OK | success |
+| 2026-12-01 22:5x (PR #70) | CI | `master` `fd8fb55` — origin note, crime vs nearby areas, shorter bands text. Run 46770243371; live curl OK (32 s) | success |
 
 ---
 
 ## Change Log
+
+### 2026-12-01 (late night, 3) — live check of #70 found the walking router failing under parallel use
+
+- After #70 deployed, two live Branch 3 calls each lost ONE of the two walking lookups (the schools table in one, the stations in the other: "Straight-line distances (the walking-route service did not answer)"); the call before stations and nearby-crime existed had both. From the sandbox four simultaneous router calls all return 200, and the Lambda's logs are not readable from here, so the cause is not proven: the schools table and the stations both hit the same free OpenStreetMap router in the same instant, and the 32 new crime requests add load.
+- Fix (small, no guess about the cause beyond that): `fetchWalking` now takes turns (a module-level queue, one router request in flight at a time; each takes about half a second), and waits 400 ms / 800 ms before retrying a 429, 5xx or timeout. Tests: concurrency peak is 1, a failed lookup does not block the next, retries pause. If it still fails live, the next step is one combined router request for schools and stations, or a keyed router (TD-031).
+- Commits: `9c89a71` (PR #71, this log update follows it).
 
 ### 2026-12-01 (late night, 2) — Branch 3: say where distances are measured from, compare crime with nearby areas, shorter bands text
 
@@ -152,6 +161,7 @@ Owner's three points after merge #69:
 - **A2 "How the bands work"** cut from about 1,400 characters to four short lines; the exact thresholds (primary +/-10 points, Attainment 8 +/-5, report-card mapping) stay in code, `docs` and TD-031. Kept the line that results are attainment, not progress.
 - Crystal Roof was considered for crime (owner's suggestion) and ruled out: it returns 403 from this environment and 405 from the Lambda (TD-001), is an undocumented login-protected site, and we only ever read census fields from it.
 - Tests: 819 offline (24 suites) + 48 browser. Cassette `b3-se16-area` re-recorded with the new requests (merge mode).
+- Commits: `b3dd6f8`; merged as PR #70 `fd8fb55`; deploy run 46770243371 green, live curl OK (32 s).
 
 ### 2026-12-01 (late night) — Branch 3: stations (B4), a readable header, C1 colours, honest housing and sources
 
@@ -162,6 +172,7 @@ Owner's six points after testing SE16:
 - **C1 rating colours**: `Rating` under a `Dimension` header gets the same chips; `alignC1Ratings` forces the computed rating onto matching rows so the table cannot disagree with the header.
 - **C4 had no sources beyond pre-fetched data** because the prompt allowed web search only for admissions and `tool_choice` was `auto`, so the model skipped it and listed guessed URLs. Branch 3 now requires web search (`tool_choice: required`), the prompt makes admissions searches of the shortlisted schools mandatory, and C4 is written by the server (government sources actually used, with links; says plainly "admissions rules were NOT checked" when no web pages were retrieved).
 - Tests: 797 offline (24 suites) + 47 browser. Stations were sorted by walking minutes (not distance) after the acceptance test caught a mismatch with the on-page wording.
+- Commits: `6e5e2de`; merged as PR #69 `899d46c`; deploy run 46758063371 green, live curl OK (37 s).
 
 ### 2026-12-01 (night) — B1 Area Profile: census facts, and no dash cells
 
