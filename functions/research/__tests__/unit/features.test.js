@@ -20,6 +20,10 @@ describe('parseFeatureSetting: only what it can read, never a guess', () => {
     expect(r.warnings.join('|')).toMatch(/"branch\.3": "of" is not on or off/);
     expect(r.warnings.join('|')).toMatch(/cannot read "platform\.paywall"/);
   });
+  test('"defaults" and "none" mean nothing set (CI sends "defaults" for an empty variable, because SAM rejects an empty parameter)', () => {
+    for (const v of ['defaults', 'DEFAULT', 'none', ' defaults ']) expect(parseFeatureSetting(v)).toEqual({ overrides: {}, warnings: [] });
+    expect(parseFeatureSetting('defaults,branch.4:off').overrides).toEqual({ 'branch.4': false });
+  });
   test('empty, undefined and whitespace give nothing and no warnings', () => {
     for (const v of ['', undefined, null, '  ,, ;']) expect(parseFeatureSetting(v)).toEqual({ overrides: {}, warnings: [] });
   });

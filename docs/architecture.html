@@ -303,7 +303,8 @@ td.n { white-space: nowrap; font-weight: 600; }
     <thead><tr><th>Where it is decided</th><th>How</th></tr></thead>
     <tbody>
       <tr><td>Defaults</td><td>The registry in <span class="mono">features.js</span> (a deploy to change). The page keeps a copy in <span class="mono">web/feature-defaults.js</span>; a test fails if the two differ.</td></tr>
-      <tr><td>Without a deploy</td><td>The Lambda environment variable <span class="mono">FEATURES</span>, e.g. <span class="mono">branch.4:off,platform.paywall:on</span>. Read on every request. The next <span class="mono">sam deploy</span> resets it from <span class="mono">template.yaml</span>.</td></tr>
+      <tr><td>Lasting, no code change</td><td>The GitHub repository variable <span class="mono">FEATURES</span>, e.g. <span class="mono">branch.4:off,platform.paywall:on</span> (empty = defaults). CI passes it to <span class="mono">sam deploy</span> as the <span class="mono">Features</span> parameter; apply a change with Actions &rarr; Test and Deploy &rarr; Run workflow on master, or any merge. The smoke test checks the live flags match it.</td></tr>
+      <tr><td>At once</td><td>Edit the Lambda's <span class="mono">FEATURES</span> environment variable in the AWS console. Read on every request. The next deploy puts the repository variable's value back.</td></tr>
       <tr><td>One request only</td><td><span class="mono">_features</span> in the request body, honoured only with the right <span class="mono">_adminKey</span>.</td></tr>
       <tr><td>The page</td><td><span class="mono">GET /api/features</span> at load (3 s at most; the built-in defaults if it fails). A feature that is off is removed from the page, and its analytics are not sent.</td></tr>
       <tr><td>The server</td><td>A switched-off branch is refused (404) before any lookup or model call. Analytics, feedback and thumbs events for a feature that is off are acknowledged and dropped.</td></tr>

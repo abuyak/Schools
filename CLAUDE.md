@@ -21,7 +21,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 **Feature flags (`functions/research/features.js`):**
 - Anything switchable is a feature in the registry (a branch is a feature; sections and lookups sit under their branch). Gate the WORK, not just the output: a feature that is off must not fetch, call the model or draw anything.
 - Adding one needs an `on` and an `off` test, tagged `[flag <id> on]` / `[flag <id> off]` (or `flagTest('<id>', 'on'|'off', ...)`); `unit/feature-coverage.test.js` fails without both, and fails if `web/feature-defaults.js` differs from the registry.
-- Flip one without a deploy: set the Lambda env var `FEATURES` (`branch.4:off,platform.paywall:on`). The next deploy resets it from `template.yaml`.
+- Flip one (format `branch.4:off,platform.paywall:on`): LASTING = set the GitHub repository variable `FEATURES`, then Actions > Test and Deploy > Run workflow on master (CI passes it to `sam deploy` as the `Features` parameter); AT ONCE = edit the Lambda env var `FEATURES` in the console, which the next deploy overwrites with the variable.
 
 **Keep it simple:**
 - govuk.js is large. Make surgical edits; don't rewrite functions unless necessary.

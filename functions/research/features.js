@@ -8,10 +8,11 @@
  *
  * RULE: a feature is ON only if it AND every ancestor are on. Turn off branch.3 and everything under it goes with it.
  *
- * HOW TO CHANGE ONE (no code change, no deploy):  set the Lambda environment variable FEATURES, e.g.
+ * HOW TO CHANGE ONE (no code change):  the format is  id:on|off, comma separated  ("=" works as well as ":"), e.g.
  *     FEATURES=branch.4:off,platform.paywall:on
- * (id:on|off, comma separated; "=" works as well as ":"). Note that the next `sam deploy` rewrites the Lambda's environment
- * from template.yaml, so a console edit lasts until then.
+ *   LASTING: set the GitHub repository variable FEATURES (Settings > Secrets and variables > Actions > Variables), then
+ *            Actions > "Test and Deploy" > Run workflow on master. Every later deploy keeps it. Empty = every feature at its default.
+ *   AT ONCE: edit the Lambda's FEATURES environment variable in the AWS console. The NEXT deploy puts the repository variable back.
  * TO TRY ONE ON A SINGLE REQUEST: send `_features` (same format) together with `_adminKey`.
  *
  * Resolution order, later wins:  defaults below  <  FEATURES  <  _features (admin only).
@@ -55,7 +56,7 @@ export function parseFeatureSetting(text, registry = FEATURES) {
   const overrides = {}; const warnings = [];
   for (const raw of String(text ?? '').split(/[,\n;]/)) {
     const token = raw.trim();
-    if (!token) continue;
+    if (!token || /^(defaults?|none)$/i.test(token)) continue;      // "defaults" is what CI sends for an empty variable (SAM rejects an empty parameter)
     const m = /^([a-z0-9_.]+)\s*[:=]\s*([a-z0-9]+)$/i.exec(token);
     if (!m) { warnings.push(`cannot read "${token.slice(0, 60)}" (expected id:on or id:off)`); continue; }
     const id = m[1].toLowerCase(), word = m[2].toLowerCase();

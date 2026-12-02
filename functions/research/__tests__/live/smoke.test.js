@@ -26,18 +26,18 @@ async function fetchWithRetry(url, options, { maxAttempts = 3, delayMs = 3000 } 
   return lastRes;
 }
 
-import { FEATURES } from '../../features.js';
+import { resolveFeatures } from '../../features.js';
 
 describe('Smoke — deployed Lambda', () => {
 
-  // A deploy resets the Lambda's environment from template.yaml, so right after one the flags must be the registry defaults.
-  // This catches a stray FEATURES override that would silently switch a branch or section off in production.
-  test('GET /api/features reports every feature at its default', async () => {
+  // A deploy sets the Lambda's FEATURES from the GitHub variable of the same name (CI passes it to this job too), so right after one the
+  // live flags must be exactly the defaults with that variable applied. This catches a stray console override, and proves the variable arrived.
+  test('GET /api/features reports exactly the flags the deploy was told to set', async () => {
     const res = await fetchWithRetry(new URL('api/features', LAMBDA_URL).toString(), { method: 'GET', signal: AbortSignal.timeout(15_000) });
     expect(res.status).toBe(200);
     expect(res.headers.get('cache-control')).toBe('no-store');
     const body = await res.json();
-    expect(body.features).toEqual(Object.fromEntries(Object.entries(FEATURES).map(([id, f]) => [id, f.default])));
+    expect(body.features).toEqual(resolveFeatures({ setting: (process.env.FEATURES ?? '').replace(/\s+/g, '') }).flags);
   });
 
   test('returns a completed research response with valid structure', async () => {
