@@ -19,4 +19,4 @@ export const SCENARIOS = [
 ];
 
 export const eventFor = (s, extras = {}) => ({ body: JSON.stringify({ branch: s.branch, question: s.question, ...extras }) });
-export const ENV = { OPENAI_API_KEY: 'test-key', OPENAI_BASE_URL: 'https://api.openai.test/v1', GOVUK_VERBOSE_LOGS: '0' };
+export const ENV = { OPENAI_API_KEY: 'test-key', OPENAI_BASE_URL: 'https://api.openai.test/v1', GOVUK_VERBOSE_LOGS: '0', ROUTER_MIN_GAP_MS: '0', ROUTER_BACKOFF_MS: '0' };   // no real waiting for the walking router in tests

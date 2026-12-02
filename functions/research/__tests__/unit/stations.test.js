@@ -5,6 +5,10 @@
 import { splitCsvLine, cleanName, metroKind, groupEntrances } from '../../scripts/build-stations-index.mjs';
 import { loadStations, findStationsNear, buildStationRows, renderStationsSection, stationsModelBlock, MODE_LABEL, STATION_RADIUS_MILES } from '../../stations.js';
 
+// No real waiting for the walking router in unit tests (production spaces its calls over a second apart); the spacing tests pass their own values.
+process.env.ROUTER_MIN_GAP_MS = '0';
+process.env.ROUTER_BACKOFF_MS = '0';
+
 describe('build helpers (scripts/build-stations-index.mjs)', () => {
   test('a CSV line with quoted commas and escaped quotes', () => {
     expect(splitCsvLine('a,"b, c",d')).toEqual(['a', 'b, c', 'd']);

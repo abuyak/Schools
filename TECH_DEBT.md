@@ -874,7 +874,7 @@ Facts worth keeping:
 
 - **Scoring is "let's try".** Thresholds (primary +/-10 points, secondary Attainment 8 +/-5, six-year staleness, report-card
   mapping) are the owner's starting point, not validated. They are printed under the table, so they are visible and changeable in one place.
-- **Walking routes use a free community service** (2026-12-01: schools and stations share it; calls now take turns and retry after a pause, because parallel calls sometimes lost one set of walking times live) (`routing.openstreetmap.de`, foot profile; no SLA, fair-use). On any failure the table falls back to
+- **Walking routes use a free community service** (2026-12-02: schools and stations share it. Live, the second request within about a second gets HTTP 429; calls now take turns, keep a 1.2 s gap and retry after 1.5 s or the router's Retry-After. If that is not enough: one combined request for schools and stations, or a keyed router) (`routing.openstreetmap.de`, foot profile; no SLA, fair-use). On any failure the table falls back to
   straight-line distances, marked. Production should move to a keyed service (OpenRouteService has a free tier) or a self-hosted router.
   The public OSRM demo's "foot" profile returns CAR distances: do not use it. A live contract test watches the service daily.
 - **Ofsted is read per school** (the page only, no PDF: `getOfstedData(urn, { light: true })`), 2 requests for some. Live: 25 schools ~10 s.
