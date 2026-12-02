@@ -18,7 +18,7 @@ async function open(features = '', { featuresMode, ask: q = false, branch = 'pro
   await until(() => site.featureRequests.length >= 1);
   await site.page.waitForTimeout(150);                              // let applyFeatures() run
   if (q) {
-    await ask(site.page, { branch, question: 'What are the schools like near SE16 5LQ?' });
+    await ask(site.page, { branch, fields: { 'f-area': 'SE16 5LQ' } });
     await site.page.waitForSelector('#result-card:not([hidden])');
   }
   return site;
@@ -65,14 +65,14 @@ describe('the branch cards share the full width, whatever number is switched on'
     const cs = [...g.querySelectorAll('[data-branch]')].map(c => c.getBoundingClientRect());
     return { gridLeft: gb.left, gridRight: gb.right, cards: cs.map(c => ({ left: c.left, right: c.right, top: c.top, width: c.width })) };
   });
-  test('three cards on a desktop-width page: one row, equal width, the row fills the frame edge to edge', async () => {
+  test('three tabs on a desktop-width page: one row, equal width, the row fills the frame edge to edge (within the control padding)', async () => {
     const site = await open('branch.4:off');
     try {
       const { gridLeft, gridRight, cards } = await widths(site);
       expect(cards).toHaveLength(3);
       expect(new Set(cards.map(c => Math.round(c.top))).size).toBe(1);                  // one row
-      expect(Math.abs(cards[0].left - gridLeft)).toBeLessThan(1.5);
-      expect(Math.abs(cards[2].right - gridRight)).toBeLessThan(1.5);                    // no empty fourth slot
+      expect(Math.abs(cards[0].left - gridLeft)).toBeLessThan(8);
+      expect(Math.abs(cards[2].right - gridRight)).toBeLessThan(8);                      // no empty fourth slot
       expect(Math.max(...cards.map(c => c.width)) - Math.min(...cards.map(c => c.width))).toBeLessThan(1.5);
     } finally { await site.close(); }
   }, SLOW);
@@ -82,20 +82,22 @@ describe('the branch cards share the full width, whatever number is switched on'
       try {
         const { gridRight, cards } = await widths(site);
         expect(cards).toHaveLength(n);
-        expect(Math.abs(cards[n - 1].right - gridRight)).toBeLessThan(1.5);
+        expect(Math.abs(cards[n - 1].right - gridRight)).toBeLessThan(8);
       } finally { await site.close(); }
     }
   }, SLOW);
-  test('on a tablet-width page three cards are two columns, and the odd one spans the whole row', async () => {
-    const site = await open('branch.4:off', { viewport: { width: 700, height: 900 } });
-    try {
-      const { gridLeft, gridRight, cards } = await widths(site);
-      expect(cards).toHaveLength(3);
-      expect(Math.abs(cards[0].top - cards[1].top)).toBeLessThan(1.5);                   // first two share a row
-      expect(cards[2].top).toBeGreaterThan(cards[1].top);                                // third on its own row
-      expect(Math.abs(cards[2].left - gridLeft)).toBeLessThan(1.5);
-      expect(Math.abs(cards[2].right - gridRight)).toBeLessThan(1.5);                    // spanning the full width
-    } finally { await site.close(); }
+  test('on a tablet and on a phone the tabs stay on one row and still fill the frame', async () => {
+    for (const width of [700, 390]) {
+      const site = await open('branch.4:off', { viewport: { width, height: 900 } });
+      try {
+        const { gridLeft, gridRight, cards } = await widths(site);
+        expect(cards).toHaveLength(3);
+        expect(new Set(cards.map(c => Math.round(c.top))).size).toBe(1);                 // one row
+        expect(Math.abs(cards[0].left - gridLeft)).toBeLessThan(8);                      // inside the segmented control's own padding
+        expect(Math.abs(cards[2].right - gridRight)).toBeLessThan(8);
+        expect(await site.page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);   // no sideways scroll
+      } finally { await site.close(); }
+    }
   }, SLOW);
 });
 

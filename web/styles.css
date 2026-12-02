@@ -49,8 +49,7 @@ body {
   padding: 2rem 0 4rem;
 }
 
-.hero,
-.flow,
+.ask-card,
 .results,
 .security {
   background: rgba(255, 250, 242, 0.88);
@@ -58,12 +57,6 @@ body {
   border-radius: var(--radius);
   box-shadow: var(--shadow);
   backdrop-filter: blur(8px);
-}
-
-.hero {
-  padding: 2rem;
-  margin-bottom: 1.5rem;
-  overflow: hidden;
 }
 
 .eyebrow,
@@ -86,14 +79,14 @@ label {
 
 h1 {
   margin: 0;
-  font-size: clamp(2.4rem, 6vw, 4.6rem);
-  line-height: 0.98;
+  font-size: clamp(1.9rem, 5vw, 3rem);
+  line-height: 1.08;
+  text-wrap: balance;
 }
 
-.lede {
-  font-size: clamp(0.95rem, 2.5vw, 1.12rem);
-  line-height: 1.6;
-  margin: 0.75rem 0 0;
+.intro {
+  text-align: center;
+  padding: 0.5rem 0 1.5rem;
 }
 
 .trust-note {
@@ -111,67 +104,83 @@ h1 {
   line-height: 1.7;
 }
 
-.flow,
+.ask-card,
 .results,
 .security {
   padding: 2rem;
   margin-bottom: 1.5rem;
 }
 
-.stepper {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 1rem;
-  margin: 1rem 0 1.5rem;
-  padding: 0;
-  list-style: none;
-  color: var(--muted);
-}
-
+/* the branch choice: a segmented control; every tab that is switched on shares the full width equally */
 .branch-grid {
   display: grid;
-  /* however many branch cards are switched on, they share the full width equally (one column per card) */
   grid-auto-flow: column;
   grid-auto-columns: minmax(0, 1fr);
-  gap: 1rem;
-  margin-bottom: 1.5rem;
+  gap: 0.25rem;
+  padding: 0.25rem;
+  margin-bottom: 0.9rem;
+  background: rgba(120, 100, 70, 0.12);
+  border-radius: 16px;
 }
 
-.branch-card,
+.branch-tab {
+  border: none;
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  font-family: "Trebuchet MS", "Segoe UI", sans-serif;
+  font-weight: 700;
+  padding: 0.7rem 0.5rem;
+  border-radius: 12px;
+  cursor: pointer;
+  text-align: center;
+  line-height: 1.2;
+  transition: background 140ms ease, color 140ms ease, box-shadow 140ms ease;
+}
+
+.branch-tab:hover { color: var(--ink); }
+
+.branch-tab.is-selected {
+  background: #fff;
+  color: var(--ink);
+  box-shadow: 0 1px 4px rgba(17, 32, 59, 0.18);
+}
+
+.branch-tab:focus-visible {
+  outline: 3px solid rgba(210, 106, 50, 0.4);
+  outline-offset: 1px;
+}
+
+.branch-hint {
+  margin: 0 0 1rem;
+  color: var(--muted);
+  font-size: 0.92rem;
+  text-align: center;
+}
+
+.branch-fields {
+  display: grid;
+  gap: 1rem;
+}
+
+.field-group { min-width: 0; }
+
 .question-panel,
 .result-card {
   border-radius: calc(var(--radius) - 8px);
 }
 
-.branch-card {
-  text-align: left;
-  padding: 1rem;
-  border: 1px solid var(--line);
-  background: var(--panel-strong);
-  color: var(--ink);
-  cursor: pointer;
-  transition: transform 140ms ease, border-color 140ms ease, box-shadow 140ms ease;
+/* the fields sit directly on the widget card, not in a second box inside it */
+.ask-card .question-panel {
+  background: none;
+  border: none;
+  padding: 0;
 }
 
-.branch-card:hover,
-.branch-card:focus-visible {
-  transform: translateY(-2px);
-  border-color: var(--accent);
-  box-shadow: 0 12px 24px rgba(17, 32, 59, 0.08);
-}
+.form-status:empty { display: none; }
 
-.branch-card.is-selected {
-  background: linear-gradient(180deg, #fff7f0, #ffffff);
-  border-color: var(--accent);
-  box-shadow: 0 12px 28px rgba(210, 106, 50, 0.18);
-}
-
-.branch-number {
-  display: inline-block;
-  margin-bottom: 0.6rem;
-  color: var(--accent-deep);
-  font-family: "Trebuchet MS", "Segoe UI", sans-serif;
-}
+/* `display: grid` below beats the [hidden] attribute: an empty "Answer" shell showed before the first question */
+.result-card[hidden] { display: none; }
 
 .question-panel {
   display: grid;
@@ -201,6 +210,7 @@ label span,
 }
 
 textarea,
+input[type="text"],
 input[type="email"] {
   width: 100%;
   padding: 0.9rem 1rem;
@@ -211,6 +221,7 @@ input[type="email"] {
 }
 
 textarea:focus,
+input[type="text"]:focus,
 input[type="email"]:focus,
 .primary-cta:focus,
 .secondary-cta:focus {
@@ -879,26 +890,19 @@ input[type="email"]:focus,
 }
 
 @media (max-width: 900px) {
-  .branch-grid {
-    grid-auto-flow: row;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-  .branch-grid > .branch-card:last-child:nth-child(odd) {
-    grid-column: 1 / -1;          /* an odd card out (e.g. three cards on two columns) spans the row instead of leaving a gap */
-  }
   .result-card {
     grid-template-columns: 1fr;
   }
 }
 
 @media (max-width: 480px) {
-  .branch-grid {
-    grid-template-columns: minmax(0, 1fr);
-  }
-  .flow,
-  .results,
-  .hero {
+  .ask-card,
+  .results {
     padding: 1.25rem;
+  }
+  .branch-tab {
+    font-size: 0.85rem;
+    padding: 0.6rem 0.25rem;
   }
 }
 

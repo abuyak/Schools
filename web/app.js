@@ -17,7 +17,8 @@
   const form = document.getElementById("question-form");
   const branchInput = document.getElementById("branch-input");
   const branchGrid = document.getElementById("branch-grid");
-  const questionField = document.getElementById("question");
+  const branchHint = document.getElementById("branch-hint");
+  const branchFields = document.getElementById("branch-fields");
   const submitButton = document.getElementById("submit-button");
   const formStatus = document.getElementById("form-status");
   const resultCard = document.getElementById("result-card");
@@ -130,6 +131,80 @@
       .then(function () { if (timer) clearTimeout(timer); applyFeatures(); });
   })();
 
+  // ── The question widget: each branch asks for what it needs ─────────────────────────────────────
+  // The server still receives ONE question text: compose() turns the fields into a sentence the backend already understands
+  // (checked against the live service for all three research branches).
+  function tidy(text) { return String(text || "").trim().replace(/\s+/g, " "); }
+  function bare(text) { return tidy(text).replace(/[.?!\s]+$/, ""); }
+  function mattersSentence(v) {
+    var m = tidy(v["f-matters"]);
+    if (!m) return "";
+    return " What matters to me: " + (/[.?!]$/.test(m) ? m : m + ".");
+  }
+  var MATTERS = { id: "f-matters", label: "What matters to you?", optional: true, multiline: true, rows: 3, max: 300 };
+  var BRANCH_FORMS = {
+    prompt_branch_1: {
+      hint: "For questions like \"Is this school actually good?\"",
+      fields: [
+        { id: "f-a", label: "School", placeholder: "e.g. Reigate Grammar School", max: 100, missing: "Please enter the name of the school." },
+        Object.assign({ placeholder: "e.g. my daughter is creative, sporty and finds exam pressure hard" }, MATTERS)
+      ],
+      compose: function (v) { return "Tell me about " + bare(v["f-a"]) + "." + mattersSentence(v); }
+    },
+    prompt_branch_2: {
+      hint: "For \"School A or School B?\" decisions.",
+      fields: [
+        { id: "f-a", label: "First school", placeholder: "e.g. Caterham School", max: 100, missing: "Please enter the first school." },
+        { id: "f-b", label: "Second school", placeholder: "e.g. University College School", max: 100, missing: "Please enter the second school." },
+        Object.assign({ placeholder: "e.g. music, small classes, a short commute" }, MATTERS)
+      ],
+      compose: function (v) { return "Compare " + bare(v["f-a"]) + " and " + bare(v["f-b"]) + "." + mattersSentence(v); }
+    },
+    prompt_branch_3: {
+      hint: "For postcode or area-led family moves.",
+      fields: [
+        { id: "f-area", label: "Postcode or area", placeholder: "e.g. SE16 2TU", max: 60, missing: "Please enter a postcode or an area." },
+        Object.assign({ placeholder: "e.g. a primary now and a secondary in six years" }, MATTERS)
+      ],
+      compose: function (v) { return "What are the schools like near " + bare(v["f-area"]) + "?" + mattersSentence(v); }
+    },
+    prompt_branch_4: {
+      hint: "For reserve lists, Plan B schools, and admissions uncertainty.",
+      fields: [
+        { id: "question", label: "Your situation", placeholder: "e.g. We live in SE16 and our daughter is in Year 6. What are realistic secondary options and backups?", multiline: true, rows: 4, max: 600, missing: "Please describe your situation before generating the answer." }
+      ],
+      compose: function (v) { return tidy(v["question"]); }
+    }
+  };
+  var fieldValues = {};   // what the person typed, kept by field id so switching tabs does not lose it (the first school carries from Evaluate to Compare)
+
+  function renderFields(branch) {
+    var cfg = BRANCH_FORMS[branch];
+    branchFields.replaceChildren();
+    if (!cfg) return;
+    branchHint.textContent = cfg.hint;
+    cfg.fields.forEach(function (f) {
+      var group = document.createElement("div");
+      group.className = "field-group";
+      var label = document.createElement("label");
+      label.setAttribute("for", f.id);
+      label.textContent = f.label;
+      if (f.optional) { var opt = document.createElement("span"); opt.textContent = " (optional)"; label.appendChild(opt); }
+      var input = document.createElement(f.multiline ? "textarea" : "input");
+      input.id = f.id;
+      input.name = f.id;
+      if (f.multiline) input.rows = f.rows || 3; else input.type = "text";
+      input.maxLength = f.max;
+      input.placeholder = f.placeholder || "";
+      if (!f.optional) input.required = true;
+      input.value = fieldValues[f.id] || "";
+      input.addEventListener("input", function () { fieldValues[f.id] = input.value; });
+      group.appendChild(label);
+      group.appendChild(input);
+      branchFields.appendChild(group);
+    });
+  }
+
   function applyFeatures() {
     var cards = branchGrid.querySelectorAll("[data-branch]");
     cards.forEach(function (card) {
@@ -140,6 +215,7 @@
     if (!left.length) {
       branchGrid.textContent = "No question paths are available right now. Please try again later.";
       form.remove();            // removed, not hidden: the stylesheet overrides [hidden] on this panel
+      branchHint.remove();
     } else if (!branchGrid.querySelector('[data-branch="' + branchInput.value + '"]')) {
       selectBranch(left[0].getAttribute("data-branch"));
     }
@@ -149,6 +225,7 @@
 
   function selectBranch(branch) {
     branchInput.value = branch;
+    renderFields(branch);
     const cards = branchGrid.querySelectorAll("[data-branch]");
     cards.forEach(function (card) {
       const selected = card.getAttribute("data-branch") === branch;
@@ -659,16 +736,18 @@
   async function submitQuestion(event) {
     event.preventDefault();
 
-    const payload = {
-      branch: branchInput.value,
-      question: questionField.value.trim()
-    };
-
-    if (!payload.question) {
-      setStatus("Please add a question before generating the answer.");
-      questionField.focus();
+    const cfg = BRANCH_FORMS[branchInput.value];
+    const missing = cfg ? cfg.fields.find(function (f) { return !f.optional && !tidy(fieldValues[f.id]); }) : null;
+    if (!cfg || missing) {
+      setStatus(missing ? missing.missing : "Please add a question before generating the answer.");
+      var toFocus = missing && document.getElementById(missing.id);
+      if (toFocus) toFocus.focus();
       return;
     }
+    const payload = {
+      branch: branchInput.value,
+      question: cfg.compose(fieldValues)
+    };
 
     submitButton.disabled = true;
     sectionsToolbar.hidden = true;
