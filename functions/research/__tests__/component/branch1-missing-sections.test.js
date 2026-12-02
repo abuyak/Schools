@@ -7,7 +7,7 @@
 import { readFileSync } from 'fs';
 import { fileURLToPath } from 'url';
 import { dirname, join } from 'path';
-import { renderPartA, computeFlags, buildSlimBlock, INDEPENDENT_GCSE_READER_NOTE } from '../../govuk.js';
+import { renderPartA, computeFlags, buildSlimBlock, INDEPENDENT_GCSE_READER_NOTE, PHASE_LABELS, PHASE_MARK } from '../../govuk.js';
 
 const __dir = dirname(fileURLToPath(import.meta.url));
 const fx = (urn) => JSON.parse(readFileSync(join(__dir, '..', 'fixtures', `${urn}.json`), 'utf8'));
@@ -77,10 +77,23 @@ describe('independent schools: the IGCSE caveat sits above the GCSE tables, once
   test('Caterham (independent): the note is in A3, directly under the Key Stage 4 heading, exactly once', () => {
     const body = a3(fx('125427'));
     expect(body.split(INDEPENDENT_GCSE_READER_NOTE).length - 1).toBe(1);
-    expect(body).toContain(`**Key Stage 4 (2024/25)**\n\n${INDEPENDENT_GCSE_READER_NOTE}`);
+    expect(body).toContain(`${PHASE_MARK} ${PHASE_LABELS.KS4}\n\n${INDEPENDENT_GCSE_READER_NOTE}`);
   });
   test('state schools (Reigate, Redriff) get no such note', () => {
     expect(a3(fx('145217'))).not.toContain('IGCSE');
     expect(a3(fx('137648'))).not.toContain('IGCSE');
+  });
+});
+
+describe('Branch 1 A3 uses the same phase dividers as Branch 2', () => {
+  test('Caterham (secondary + sixth form): a Secondary bar then a Sixth form bar, once each, and no bold "Key Stage" lines left', () => {
+    const body = a3(fx('125427'));
+    const marks = body.split('\n').filter(l => l.startsWith(PHASE_MARK));
+    expect(marks).toEqual([`${PHASE_MARK} ${PHASE_LABELS.KS4}`, `${PHASE_MARK} ${PHASE_LABELS.KS5}`]);
+    expect(body).not.toMatch(/^\*\*Key Stage/m);
+  });
+  test('the model block keeps its own plain headings (the bars are for the page only)', () => {
+    expect(buildSlimBlock(fx('125427'))).toContain('**Key Stage 4 (2024/25)**');
+    expect(buildSlimBlock(fx('125427'))).not.toContain(PHASE_MARK);
   });
 });

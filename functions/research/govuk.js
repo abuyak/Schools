@@ -4226,6 +4226,15 @@ export const COMPARISON_A3_HEADINGS = {
     'A3.14. Facilitating Subjects & Destinations', 'A3.15. Tech Levels & Applied General',
     'A3.16. Results Over Time — KS5', 'A3.17. Subjects Entered — KS5'],
 };
+/** The one wording for the Primary / Secondary / Sixth-form dividers, used by Branch 1 (inside its A3 body) and Branch 2 (one per section). */
+export const PHASE_LABELS = { KS2: 'Primary — Key Stage 2', KS4: 'Secondary — Key Stage 4 (GCSE)', KS5: 'Sixth form — Key Stage 5 (A-level)' };
+/** A body line the page draws as the phase divider bar (web/app.js renderBodyText). */
+export const PHASE_MARK = '::phase::';
+/** Branch 1: turn the slim formatter's bold phase lines into divider-bar lines (the same slim text still feeds the model unchanged). */
+export const phaseDividers = (body) => String(body ?? '')
+  .replace(/^\*\*Key Stage 2 \([^)]*\)\*\*[ \t]*$/m, `${PHASE_MARK} ${PHASE_LABELS.KS2}`)
+  .replace(/^\*\*Key Stage 4 \([^)]*\)\*\*[ \t]*$/m, `${PHASE_MARK} ${PHASE_LABELS.KS4}`)
+  .replace(/^\*\*Key Stage 5 \/ 16–18 \([^)]*\)\*\*[ \t]*$/m, `${PHASE_MARK} ${PHASE_LABELS.KS5}`);
 const A3_STATE_ONLY = new Set(['A3.2. Progress 8', 'A3.6. Post-16 Destinations']);
 export const A3_MISSING_HEADING = 'A3. Not published for these schools';
 
@@ -5247,9 +5256,9 @@ export function renderPartAComparison(schools) {
   // The first section of each phase carries `_phaseLabel`; the frontend draws a divider above it,
   // so Primary, Secondary and Sixth-form results don't blur into one long list.
   const PHASES = [
-    ['KS2', /^A3\.1\. Cohort$/,          'Primary — Key Stage 2'],
-    ['KS4', /^A3\.1\. Attainment 8$/,    'Secondary — Key Stage 4 (GCSE)'],
-    ['KS5', /^A3\.11\. A-level Attainment$/, 'Sixth form — Key Stage 5 (A-level)'],
+    ['KS2', /^A3\.1\. Cohort$/,          PHASE_LABELS.KS2],
+    ['KS4', /^A3\.1\. Attainment 8$/,    PHASE_LABELS.KS4],
+    ['KS5', /^A3\.11\. A-level Attainment$/, PHASE_LABELS.KS5],
   ];
   for (const [key, re, label] of PHASES) {
     const sec = sections.find(x => re.test(x.heading || '')) ?? firstOfPhase[key];     // the divider moves to the first section that exists
@@ -5589,7 +5598,7 @@ export function renderPartA(school, flags = {}) {
   // ────────────────────────────────────────────────────────────────────────────
   {
     const body = fmtAcademicResultsSlim(performance, identity?.phase, null, laPerf ?? null, true, identity?.isIndependent ?? false, null, subjectEntries, ks5SubjectEntries);
-    sections.push({ heading: pa('A3'), body, flag: flags[paFlag('A3')] ?? 'none' });
+    sections.push({ heading: pa('A3'), body: phaseDividers(body), flag: flags[paFlag('A3')] ?? 'none' });
   }
 
   // ────────────────────────────────────────────────────────────────────────────
