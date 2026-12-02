@@ -65,6 +65,7 @@ const ONE = { output_text: JSON.stringify({ title: 'T', summary: 'S', scorecard:
 
 async function emitted() {
   process.env.OPENAI_API_KEY = 'test-key';
+  process.env.FEATURES = 'branch.4:on';          // Branch 4 is off by default; this test exercises it
   const { entries, stop } = capture();
   try {
     mockFetch.mockReset().mockResolvedValueOnce(ok(QT)).mockResolvedValueOnce(ok(BC));
@@ -75,7 +76,7 @@ async function emitted() {
       body: JSON.stringify({ event: 'feedback_submit', branch: 'prompt_branch_1', section: 'A3. Academic Performance', rating: 'up', text: 'good', email: 'a@b.c' }),
       requestContext: { http: { method: 'POST', path: '/api/feedback' } },
     });
-  } finally { stop(); }
+  } finally { stop(); delete process.env.FEATURES; }
   return entries;
 }
 

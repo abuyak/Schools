@@ -151,6 +151,7 @@ inferred from behaviour. **Add a row for every deploy.**
 | 2026-12-02 (PR #77) | CI | `master` `83cbfb9` — `branch.3.web_admissions` feature flag (off by default). Run 46885776808 green incl. smoke; live check OK: flag false, Branch 3 call 21.9 s, C4 says web research switched off |  success |
 | 2026-12-02 (PR #78) | CI | `master` `09dcab7` — Branch 1 fixes from the Reigate Grammar cross-check (KS5 overlay, ISI text, A1, A7, boarding). Run 46913680183 green incl. smoke; live check on Reigate Grammar: all six points verified in two of three runs, one run had a model heading glitch (guard added below) | success |
 | 2026-12-02 (PR #79) | CI | `master` `581408f` — Branch 2 fixes, Parts B/C guard, coverage ledger v1. Run 46931273823 green incl. deploy and smoke; live Caterham vs UCS: one `A3. Not published` line, A3.12 filled for both, 30% in A3.14, no FSM claim, A4 shows pupils on roll | success |
+| 2026-12-02 (PR #80) | CI | `master` `fe27cca` — Branch 1 phase dividers match Branch 2. Run 46964098887: tests and deploy green; smoke failed once (`status: partial` for the Eton one-sentence question; three live repeats were `completed`; cause not confirmed, no Lambda log access from the session), passed on the one allowed re-run. Live Caterham Branch 1: both phase bars present, no bold Key Stage lines | success (smoke re-run) |
 
 ---
 
@@ -658,4 +659,8 @@ docs and stray `tests/async_test.txt`.
 
 ## 2026-12-02 — Branch 1 uses the Branch 2 phase dividers
 - Branch 1's A3 drew "**Key Stage 4 (2024/25)**" as a bold line; Branch 2 draws a bar ("Secondary — Key Stage 4 (GCSE)", "Sixth form — Key Stage 5 (A-level)"). Now one wording (`PHASE_LABELS` in `govuk.js`, shared by both) and one bar (`.phase-divider`). Branch 1's A3 body carries a `::phase::` line that `web/app.js` `renderBodyText` draws as the bar; the model block keeps its plain headings. Tests: `branch1-missing-sections` (component) and a Caterham Branch 1 browser test.
+
+## 2026-12-02 — Branch 4 off by default
+- Decision (user): not enough official data behind Branch 4 (admissions backup routes is a single web-research call, no pre-fetched government data), so `branch.4` now defaults to **off**: the page shows three cards, a `POST` with `prompt_branch_4` is refused with the usual 404 before any lookup or model call, and `GET /api/features` says so. Defaults changed in `features.js` and `web/feature-defaults.js` (a test keeps them identical).
+- To switch it back on: set the GitHub repository variable `FEATURES` to `branch.4:on`, then Actions > Test and Deploy > Run workflow on master (or, at once, edit the Lambda env var `FEATURES`). Tests that exercise Branch 4 now state `branch.4:on` explicitly (scenario `b4-southwark-backup` carries it); new test: Branch 4 is refused by default with nothing fetched or sent to the model.
 

@@ -15,7 +15,7 @@ export const SCENARIOS = [
   // Branch 3 — an area
   { name: 'b3-se16-area',           branch: 'prompt_branch_3', question: 'What are the schools like near SE16 5LQ?' },
   // Branch 4 — admissions strategy
-  { name: 'b4-southwark-backup',    branch: 'prompt_branch_4', question: 'Plan backup options for secondary school admissions in Southwark' },
+  { name: 'b4-southwark-backup',    branch: 'prompt_branch_4', question: 'Plan backup options for secondary school admissions in Southwark', env: { FEATURES: 'branch.4:on' } }   // Branch 4 is off by default,
 ];
 
 export const eventFor = (s, extras = {}) => ({ body: JSON.stringify({ branch: s.branch, question: s.question, ...extras }) });

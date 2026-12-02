@@ -29,7 +29,7 @@ const names = (site) => site.analytics.map(a => a.event);
 
 const cardOn = (n) => async () => {
   const id = `prompt_branch_${n}`;
-  const site = await open('');
+  const site = await open(`branch.${n}:on`);      // Branch 4 is off by default, so "on" is stated
   try {
     expect(await count(site.page, `[data-branch="${id}"]`)).toBe(1);
     await site.page.click(`[data-branch="${id}"]`);
@@ -38,7 +38,7 @@ const cardOn = (n) => async () => {
 };
 const cardOff = (n) => async () => {
   const id = `prompt_branch_${n}`;
-  const site = await open(`branch.${n}:off`);
+  const site = await open(n === 4 ? 'branch.4:off' : `branch.${n}:off,branch.4:on`);      // always three cards left
   try {
     expect(await count(site.page, `[data-branch="${id}"]`)).toBe(0);
     expect(await count(site.page, '[data-branch]')).toBe(3);
@@ -158,10 +158,11 @@ describe('platform.paywall', () => {
 });
 
 describe('when the server cannot be asked', () => {
-  test('GET /api/features failing → the page uses its built-in defaults: all four cards, feedback and thumbs, analytics, no paywall', async () => {
+  test('GET /api/features failing → the page uses its built-in defaults: the three default cards (Branch 4 is off by default), feedback and thumbs, analytics, no paywall', async () => {
     const site = await open('branch.3:off', { featuresMode: 'fail', ask: true });      // the server WOULD say branch 3 is off, but cannot be reached
     try {
-      expect(await count(site.page, '[data-branch]')).toBe(4);
+      expect(await count(site.page, '[data-branch]')).toBe(3);
+      expect(await count(site.page, '[data-branch="prompt_branch_4"]')).toBe(0);
       expect(await count(site.page, '#feedback-panel')).toBe(1);
       expect(await count(site.page, '.sfm-btn')).toBeGreaterThan(0);
       expect(await count(site.page, '#premium-panel')).toBe(0);

@@ -58,7 +58,7 @@ describe('GET /api/features: what the page is told', () => {
 
 /** What "on" and "off" mean for a branch (the same for all four). */
 const branchOn = (id) => async () => {
-  const r = await runScenario(SCENARIO_FOR[id], { env: { FEATURES: undefined } });
+  const r = await runScenario(SCENARIO_FOR[id], { env: { FEATURES: `${id}:on` } });   // explicit: a branch that is off by default must be switched on
   expect(r.statusCode).toBe(200);
   expect(r.body.sections.length).toBeGreaterThan(0);
   expect(r.requested.length).toBeGreaterThan(0);
@@ -84,6 +84,22 @@ describe('a branch is a feature: on works, off is refused BEFORE any lookup or m
   flagTest('branch.3', 'off', 'refused with a plain message, nothing fetched, the others still work', branchOff('branch.3'), SLOW);
   flagTest('branch.4', 'on', 'the branch runs and returns its report', branchOn('branch.4'), SLOW);
   flagTest('branch.4', 'off', 'refused with a plain message, nothing fetched, the others still work', branchOff('branch.4'), SLOW);
+});
+
+describe('Branch 4 is off by default (not enough official data behind it yet)', () => {
+  test('[flag branch.4 off] with no FEATURES setting it is refused, the page is told, and nothing is fetched or sent to the model', async () => {
+    const r = await runScenario('b3-se16-area', { env: { FEATURES: undefined } });          // sanity: the other branches still run by default
+    expect(r.statusCode).toBe(200);
+    const b4 = await runScenario('b4-southwark-backup', { env: { FEATURES: undefined } });
+    expect(b4.statusCode).toBe(404);
+    expect(b4.body.error).toBe('This question path is not available right now.');
+    expect(b4.requested).toEqual([]);
+    expect(b4.modelPayloads ?? []).toEqual([]);
+  }, SLOW);
+  test('FEATURES=branch.4:on switches it on without touching anything else', async () => {
+    const r = await runScenario('b4-southwark-backup');                                     // the scenario carries branch.4:on
+    expect(r.statusCode).toBe(200);
+  }, SLOW);
 });
 
 describe('the analytics and feedback endpoint: three separate features', () => {

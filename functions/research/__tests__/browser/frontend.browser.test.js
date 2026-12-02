@@ -342,7 +342,7 @@ describe('the form', () => {
   }, SLOW);
 
   test('choosing a branch marks only that card selected, and the request carries that branch', async () => {
-    const site = await openSite({ browser, port: server.port, respond: () => ({ body: real['b1-redriff-primary'] }) });
+    const site = await openSite({ browser, port: server.port, features: 'branch.4:on', respond: () => ({ body: real['b1-redriff-primary'] }) });      // Branch 4 is off by default
     try {
       expect(await site.page.getAttribute('[data-branch="prompt_branch_1"]', 'aria-pressed')).toBe('true');
       await site.page.click('[data-branch="prompt_branch_4"]');
