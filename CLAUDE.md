@@ -20,6 +20,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 **Feature flags (`functions/research/features.js`):**
 - Anything switchable is a feature in the registry (a branch is a feature; sections and lookups sit under their branch). Gate the WORK, not just the output: a feature that is off must not fetch, call the model or draw anything.
+- **Gate the prompt and the tools too, or the model still spends tokens on it.** Wrap prompt text that belongs to a feature in `<!-- if:<id> -->…<!-- /if:<id> -->` (and `<!-- if:!<id> -->` for what to say when it is off); `applyPromptFeatures()` removes the dropped blocks before the request is sent. A feature that needs the web-search tool must leave the tool out of the request when off. The off test must assert the payload no longer contains it (the harness records `modelPayloads`).
 - Adding one needs an `on` and an `off` test, tagged `[flag <id> on]` / `[flag <id> off]` (or `flagTest('<id>', 'on'|'off', ...)`); `unit/feature-coverage.test.js` fails without both, and fails if `web/feature-defaults.js` differs from the registry.
 - Flip one (format `branch.4:off,platform.paywall:on`): LASTING = set the GitHub repository variable `FEATURES`, then Actions > Test and Deploy > Run workflow on master (CI passes it to `sam deploy` as the `Features` parameter); AT ONCE = edit the Lambda env var `FEATURES` in the console, which the next deploy overwrites with the variable.
 

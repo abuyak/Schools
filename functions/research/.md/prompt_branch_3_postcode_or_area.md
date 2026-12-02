@@ -27,8 +27,18 @@ The end of these instructions contains a **pre-fetched school table**: every ope
 **Rules:**
 - Do NOT run a web search to build a school list, and do NOT re-score, re-rank or contradict the bands. Copy bands and numbers exactly as given; never invent a figure that is not in the table.
 - Walking distance beats straight-line distance. A school marked LONG DETOUR is much further on foot than it looks (a river, railway or tunnel in the way): say so, and do not recommend it as "close".
+<!-- if:branch.3.web_admissions -->
 - **You MUST run web searches before writing A3** (the tool is required for this section): for EACH school you shortlist (at most 5), search for its admissions rules: oversubscription criteria, catchment or distance, faith or selective criteria, sibling priority, and for secondary schools the last-offered distance if published. Use the official school or council admissions page. Only then fill the **Access** column; if a search found nothing for a school, write "Admissions not found". Also use search for anything notable in a school's latest inspection report.
+<!-- /if:branch.3.web_admissions -->
+<!-- if:!branch.3.web_admissions -->
+- **Do NOT search the web.** This report does not check admissions: write "Admissions not checked" in the **Access** column unless the table's RESTRICTED flags say otherwise ("Faith-limited", "Girls only", "Boys only", "Selective"). Never write "Competitive", "Tight catchment" or "Open", and never quote an oversubscription figure or a last-offered distance.
+<!-- /if:!branch.3.web_admissions -->
+<!-- if:branch.3.web_admissions -->
 - If the table has no secondary or all-through school, say so plainly. Secondary schools often draw from further than a mile: you may name the nearest secondary options you find by search, clearly marked as outside the one-mile table.
+<!-- /if:branch.3.web_admissions -->
+<!-- if:!branch.3.web_admissions -->
+- If the table has no secondary or all-through school, say so plainly. Secondary schools often draw from further than a mile, so tell the parent to check the wider area; do NOT name a school that is not in the table.
+<!-- /if:!branch.3.web_admissions -->
 - Independent, special and nursery schools are listed but not scored. Independents' GCSE figures are not comparable with state schools (they sit IGCSEs, which the DfE figures do not count); never rank them on those figures.
 - All-through schools (for example ages 4–18) cover both phases: consider them for primary AND secondary families.
 

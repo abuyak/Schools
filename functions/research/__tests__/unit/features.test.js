@@ -1,7 +1,7 @@
 /**
  * The feature registry and how it is resolved (features.js). Pure functions: no network, no handler.
  */
-import { FEATURES, BRANCH_FEATURES, featureForEvent, parseFeatureSetting, resolveFeatures, isOn } from '../../features.js';
+import { FEATURES, BRANCH_FEATURES, featureForEvent, parseFeatureSetting, resolveFeatures, isOn, applyPromptFeatures } from '../../features.js';
 
 describe('parseFeatureSetting: only what it can read, never a guess', () => {
   test('id:off, id:on and the = spelling; comma, semicolon or newline between', () => {
@@ -90,5 +90,32 @@ describe('the registry helpers', () => {
     expect(featureForEvent('feedback_submit')).toBe('platform.feedback_form');
     expect(featureForEvent('section_feedback')).toBe('platform.section_feedback');
     for (const e of ['branch_selected', 'question_submitted', 'result_rendered', 'anything', undefined]) expect(featureForEvent(e)).toBe('platform.analytics');
+  });
+});
+
+
+describe('applyPromptFeatures: prompt text that belongs to a feature', () => {
+  const T = 'before\n<!-- if:branch.3.web_admissions -->\nSEARCH THE WEB.\n<!-- /if:branch.3.web_admissions -->\n<!-- if:!branch.3.web_admissions -->\nDO NOT SEARCH.\n<!-- /if:!branch.3.web_admissions -->\nafter';
+  const on = resolveFeatures({ setting: 'branch.3.web_admissions:on' }).flags;
+  const off = resolveFeatures({ setting: '' }).flags;
+  test('ON keeps the "if" block and drops the "if not" block; OFF the reverse; the markers never survive', () => {
+    expect(applyPromptFeatures(T, on)).toBe('before\nSEARCH THE WEB.\nafter');
+    expect(applyPromptFeatures(T, off)).toBe('before\nDO NOT SEARCH.\nafter');
+  });
+  test('a child feature is off when its parent is off, so its prompt text goes too', () => {
+    const flags = resolveFeatures({ setting: 'branch.3:off,branch.3.web_admissions:on' }).flags;
+    expect(applyPromptFeatures(T, flags)).toBe('before\nDO NOT SEARCH.\nafter');
+  });
+  test('an id that is not in the registry counts as OFF (and its "if not" text is kept)', () => {
+    expect(applyPromptFeatures('a\n<!-- if:nope.x -->\nX\n<!-- /if:nope.x -->\nb', off)).toBe('a\nb');
+    expect(applyPromptFeatures('a\n<!-- if:!nope.x -->\nX\n<!-- /if:!nope.x -->\nb', off)).toBe('a\nX\nb');
+  });
+  test('text with no markers, empty text and undefined pass through unchanged', () => {
+    expect(applyPromptFeatures('plain text\n\nwith a paragraph', off)).toBe('plain text\n\nwith a paragraph');
+    expect(applyPromptFeatures('', off)).toBe('');
+    expect(applyPromptFeatures(undefined, off)).toBe('');
+  });
+  test('removing a block leaves no run of blank lines', () => {
+    expect(applyPromptFeatures('a\n\n<!-- if:branch.3.web_admissions -->\nX\n<!-- /if:branch.3.web_admissions -->\n\nb', off)).toBe('a\n\nb');
   });
 });

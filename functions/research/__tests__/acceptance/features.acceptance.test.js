@@ -161,3 +161,55 @@ describe('a per-request override (_features) is for the admin only', () => {
     expect(r.statusCode).toBe(200);
   }, SLOW);
 });
+
+
+describe('branch.3.web_admissions: web research into each shortlisted school\'s admissions (off by default)', () => {
+  const OFF = { FEATURES: undefined };
+  const ON = { FEATURES: 'branch.3.web_admissions:on' };
+  const searchTool = (p) => (p.tools ?? []).some(t => t.type === 'web_search');
+
+  flagTest('branch.3.web_admissions', 'on', 'the web-search tool is in the request, the model is REQUIRED to use it, and the prompt tells it to research admissions', async () => {
+    const r = await runScenario('b3-se16-area', { env: ON });
+    const p = r.modelPayloads[0];
+    expect(searchTool(p)).toBe(true);
+    expect(p.tool_choice).toBe('required');
+    expect(p.include).toEqual(['web_search_call.action.sources']);
+    expect(p.instructions).toMatch(/You MUST run web searches before writing A3/);
+    expect(p.instructions).not.toMatch(/Do NOT search the web/);
+    expect(p.instructions).not.toMatch(/<!--/);                                      // the block markers never reach the model
+  }, SLOW);
+
+  flagTest('branch.3.web_admissions', 'off', 'NO web-search tool, no forced tool choice, no search instruction: nothing for the model to spend search tokens on', async () => {
+    const r = await runScenario('b3-se16-area', { env: OFF });
+    const p = r.modelPayloads[0];
+    expect(searchTool(p)).toBe(false);
+    expect(p).not.toHaveProperty('tools');
+    expect(p).not.toHaveProperty('tool_choice');
+    expect(p).not.toHaveProperty('include');
+    expect(p.instructions).not.toMatch(/You MUST run web searches/);
+    expect(p.instructions).not.toMatch(/search for its admissions rules/);
+    expect(p.instructions).toMatch(/\*\*Do NOT search the web\.\*\* This report does not check admissions/);
+    expect(p.instructions).not.toMatch(/<!--/);
+    expect(r.statusCode).toBe(200);
+    expect(r.body.sections.some(s => /^A2\./.test(s.heading))).toBe(true);           // the report itself is complete
+  }, SLOW);
+
+  test('off sends a SMALLER request than on (the tool definition and the search paragraph are gone)', async () => {
+    const on = await runScenario('b3-se16-area', { env: ON });
+    const off = await runScenario('b3-se16-area', { env: OFF });
+    expect(JSON.stringify(off.modelPayloads[0]).length).toBeLessThan(JSON.stringify(on.modelPayloads[0]).length);
+  }, SLOW);
+
+  test('the flag belongs to branch 3: switching branch.3 off takes it with it, and other branches keep their own search either way', async () => {
+    const b1 = await runScenario('b1-redriff-primary', { env: OFF });
+    expect(b1.modelPayloads.some(searchTool)).toBe(true);                                // Branch 1 call 2 still searches
+    const b3off = await runScenario('b3-se16-area', { env: { FEATURES: 'branch.3:off,branch.3.web_admissions:on' } });
+    expect(b3off.statusCode).toBe(404);
+  }, SLOW);
+
+  test('the A3 prompt text for the off state does not invite the model to invent admissions claims', async () => {
+    const p = (await runScenario('b3-se16-area', { env: OFF })).modelPayloads[0];
+    expect(p.instructions).toMatch(/Never write "Competitive", "Tight catchment" or "Open"/);
+    expect(p.instructions).toMatch(/do NOT name a school that is not in the table/);
+  }, SLOW);
+});

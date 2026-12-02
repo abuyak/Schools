@@ -498,7 +498,7 @@ export function alignC1Ratings(body, scorecard) {
  * this section from memory (it listed school home pages it had never retrieved). Web pages the model DID retrieve are added by the
  * response pipeline as "Secondary Sources"; `hasSecondary` says whether any exist, so the page can say so plainly when none do.
  */
-export function branch3Sources(used, { hasSecondary = false } = {}) {
+export function branch3Sources(used, { hasSecondary = false, webResearch = true } = {}) {
   const L = ['**Primary Sources** (the data behind the tables above, fetched when you asked):'];
   L.push('- [Get Information About Schools](https://www.get-information-schools.service.gov.uk/): the school register (ages, type, size, location)');
   L.push('- [Ofsted inspection reports](https://reports.ofsted.gov.uk/): inspection grades and dates');
@@ -511,7 +511,9 @@ export function branch3Sources(used, { hasSecondary = false } = {}) {
   if (used.stations) L.push('- [NaPTAN (Department for Transport)](https://www.gov.uk/government/publications/national-public-transport-access-node-schema): station positions');
   L.push('- [OpenStreetMap routing](https://routing.openstreetmap.de/): walking distances and times');
   L.push('');
-  L.push(hasSecondary
+  L.push(!webResearch
+    ? '**Secondary Sources:** none. Web research is switched off for this report, so admissions rules are NOT checked here: read each school\'s own admissions policy before relying on a place.'
+    : hasSecondary
     ? '**Secondary Sources** are the web pages the AI retrieved while checking admissions and school reports; they are listed in the section below.'
     : '**Secondary Sources:** none. The AI retrieved no web pages for this answer, so admissions rules were NOT checked.');
   return L.join('\n');

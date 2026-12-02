@@ -131,5 +131,10 @@ describe('C4: sources written by code, honest about what was and was not used', 
     expect(branch3Sources(all, { hasSecondary: false })).toMatch(/Secondary Sources:\*\* none\. The AI retrieved no web pages for this answer, so admissions rules were NOT checked/);
     expect(branch3Sources(all, { hasSecondary: true })).toMatch(/web pages the AI retrieved while checking admissions/);
   });
+  test('web research switched OFF: it says so and sends the reader to each school\'s own admissions policy', () => {
+    const t = branch3Sources(all, { hasSecondary: false, webResearch: false });
+    expect(t).toMatch(/Secondary Sources:\*\* none\. Web research is switched off for this report, so admissions rules are NOT checked here/);
+    expect(t).not.toMatch(/The AI retrieved no web pages/);
+  });
   test('it never contains a made-up school website', () => { expect(branch3Sources(all)).not.toMatch(/primary\.org|\.sch\.uk|\.org\.uk\/\)/); });
 });
