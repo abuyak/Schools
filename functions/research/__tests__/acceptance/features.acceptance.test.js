@@ -239,6 +239,7 @@ describe('platform.verdict_block: the verdict at the top of an answer', () => {
     expect(q1).toHaveLength(1);
     expect(q1[0].text.format.schema.properties.verdict).toBeTruthy();
     expect(q1[0].text.format.schema.required).toContain('verdict');
+    expect(q1[0].text.format.schema.properties.verdict.properties.outlook.enum).toEqual(['positive', 'mixed', 'negative']);
     expect(String(q1[0].instructions)).toMatch(/exactly four things/);
     expect(String(q1[0].instructions)).toMatch(/\*\*verdict\*\*/);
     expect(String(q1[0].instructions)).not.toMatch(/<!--/);                      // the markers never reach the model
@@ -248,8 +249,8 @@ describe('platform.verdict_block: the verdict at the top of an answer', () => {
     expect(String(asked(b2)[0].instructions)).toMatch(/better choice for THIS parent/);
 
     const b3 = await runScenario('b3-se16-area', { env: { FEATURES: undefined } });
-    expect(b3.body.verdict.headline).toMatch(/state primaries/);
-    expect(b3.body.verdict.reason).toMatch(/state primaries and \d+ of \d+ state secondaries within a mile/);
+    expect(b3.body.verdict.headline).toMatch(/well-rated state primar(y|ies) within a mile|No well-rated state primary/);
+    expect(b3.body.verdict.reason).toMatch(/^Of \d+ state primaries and \d+ state secondaries within a mile, \d+ and \d+ are Strong or Good/);
   }, SLOW * 3);
 
   flagTest('platform.verdict_block', 'off', 'no verdict is asked for (schema and prompt carry nothing of it) and none is sent, on all three branches', async () => {

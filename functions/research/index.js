@@ -115,8 +115,8 @@ const SECTION_ITEM = {
 const VERDICT_ITEM = {
   type: 'object',
   additionalProperties: false,
-  properties: { headline: { type: 'string' }, reason: { type: 'string' } },
-  required: ['headline', 'reason'],
+  properties: { headline: { type: 'string' }, reason: { type: 'string' }, outlook: { type: 'string', enum: ['positive', 'mixed', 'negative'] } },
+  required: ['headline', 'reason', 'outlook'],
 };
 const quickTakeSchema = (withVerdict) => ({
   type: 'json_schema',
@@ -187,7 +187,7 @@ Your task — produce exactly three things:
 3. **scorecard**: 3–6 key dimensions that have actual data. For each: a short dimension label, a rating (strong / good / mixed / weak / unknown), and a one-sentence note backed by a number from the pre-fetched block.
 
 <!-- if:platform.verdict_block -->
-4. **verdict**: **headline** is ONE plain sentence of at most 14 words that answers the parent's question directly, for example "A solid, well-run primary, especially for maths" or "Not a good fit for a child who needs specialist SEN support". No hedging and no school name. **reason** is ONE sentence of at most 25 words giving the single most important evidence, with a number from the pre-fetched block. If the parent described their child, the headline says how well the school fits THAT child. It must agree with the scorecard.
+4. **verdict**: **headline** is ONE plain sentence of at most 14 words that answers the parent's question directly, for example "A solid, well-run primary, especially for maths" or "Not a good fit for a child who needs specialist SEN support". No hedging and no school name. **reason** is ONE sentence of at most 25 words giving the single most important evidence, with a number from the pre-fetched block. If the parent described their child, the headline says how well the school fits THAT child. It must agree with the scorecard. **outlook** is how the headline reads for THIS parent: positive if it is good news for them, negative if it says the school is a poor or risky fit for them, otherwise mixed.
 <!-- /if:platform.verdict_block -->
 
 Rules:
@@ -222,7 +222,7 @@ Your task — produce exactly three things:
 3. **scorecard**: 3–6 comparison dimensions backed by actual data. For each: a short dimension label, a rating (strong / good / mixed / weak / unknown), and a one-sentence note with a number from the pre-fetched block.
 
 <!-- if:platform.verdict_block -->
-4. **verdict**: **headline** is ONE plain sentence of at most 14 words naming the better choice for THIS parent, for example "Reigate Parish is the better choice for your daughter", or "Too close to call on the official data". **reason** is ONE sentence of at most 25 words naming the decisive factor and where the other school is stronger. If either school is independent, never pick a winner on GCSE, Attainment 8 or EBacc results. If the parent described their child, the headline says which school fits THAT child.
+4. **verdict**: **headline** is ONE plain sentence of at most 14 words naming the better choice for THIS parent, for example "Reigate Parish is the better choice for your daughter", or "Too close to call on the official data". **reason** is ONE sentence of at most 25 words naming the decisive factor and where the other school is stronger. If either school is independent, never pick a winner on GCSE, Attainment 8 or EBacc results. If the parent described their child, the headline says which school fits THAT child. **outlook** is positive if there is a clear better choice, mixed if it is close or the data cannot separate them, negative only if neither school suits the parent.
 <!-- /if:platform.verdict_block -->
 
 Rules:
