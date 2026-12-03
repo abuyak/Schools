@@ -25,7 +25,12 @@ export const AI_SECTIONS = {
   prompt_branch_4: ['1. Strategy', '2. Backup Routes', '3. Deadlines', 'Sources'],
 };
 
-const sectionsFor = (branch) => (AI_SECTIONS[branch] ?? AI_SECTIONS.prompt_branch_4).map(heading => ({ heading, body: `- Scripted text for ${heading}.`, flag: 'none' }));
+const sectionsFor = (branch, { withB5 = false } = {}) => {
+  const headings = [...(AI_SECTIONS[branch] ?? AI_SECTIONS.prompt_branch_4)];
+  // like the real model, B5 comes back only when the prompt asks for it, and (as the real prompt says) it is written among the A sections
+  if (withB5) headings.splice(headings.findIndex(h => /^C1\./.test(h)), 0, 'B5. Area Assessment');
+  return headings.map(heading => ({ heading, body: /^B5\./.test(heading) ? '- **Safety and crime:** Scripted B5 text that is long enough to be kept.' : `- Scripted text for ${heading}.`, flag: 'none' }));
+};
 
 /**
  * @param {{branch:string, quickTake?:object|'malformed'|number, analysis?:object|'malformed'|number}} script
@@ -53,12 +58,12 @@ export function fakeModel({ branch, names, quickTake, analysis } = {}) {
     calls.push(isQuickTake ? 'call1' : 'call2');
     // like the real strict schema: a verdict comes back only if the request asked for one
     const asksForVerdict = !!payload?.text?.format?.schema?.properties?.verdict;
-    if (isQuickTake) return respond(quickTake, { title: 'Scripted title', summary: 'Scripted summary.', scorecard: SCORECARD, ...(asksForVerdict ? { verdict: { headline: 'Scripted verdict: a solid choice overall.', reason: 'Scripted reason with a number, 73%.' } } : {}) });
+    if (isQuickTake) return respond(quickTake, { title: 'Scripted title', summary: 'Scripted summary.', scorecard: SCORECARD, ...(asksForVerdict ? { verdict: { headline: 'Scripted verdict: a solid choice overall.', reason: 'Scripted reason with a number, 73%.', outlook: 'positive' } } : {}) });
     // Branches 3 and 4 make a single call that returns everything
     const single = branch === 'prompt_branch_3' || branch === 'prompt_branch_4';
     const scripted = Array.isArray(analysis) ? analysis[Math.min(analysisCalls++, analysis.length - 1)] : analysis;
     return respond(scripted, single
-      ? { title: 'Scripted title', summary: 'Scripted summary.', scorecard: SCORECARD, sections: sectionsFor(branch) }
+      ? { title: 'Scripted title', summary: 'Scripted summary.', scorecard: SCORECARD, sections: sectionsFor(branch, { withB5: branch === 'prompt_branch_3' && /## B5\. Area Assessment/.test(String(payload?.instructions)) }) }
       : { sections: sectionsFor(branch) });
   };
   fn.calls = calls;

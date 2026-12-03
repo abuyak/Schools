@@ -2,7 +2,7 @@
  * The verdict block (platform.verdict_block): the words are cleaned, the colour comes from the data (never the model), Branch 3's
  * verdict is computed from the area assessment, and a headline that disagrees with its colour is detected.
  */
-import { cleanVerdict, toneFromScorecard, mattersFromQuestion, buildVerdict, areaVerdict, verdictToneMismatch } from '../../verdict.js';
+import { cleanVerdict, toneFromScorecard, toneWithOutlook, mattersFromQuestion, buildVerdict, areaVerdict, verdictToneMismatch } from '../../verdict.js';
 
 const card = (...ratings) => ratings.map((rating, i) => ({ dimension: `D${i}`, rating, note: 'n' }));
 
@@ -61,26 +61,44 @@ describe('buildVerdict', () => {
   });
 });
 
-describe('areaVerdict (Branch 3): computed from the assessment, no model', () => {
+describe('toneWithOutlook: the model\'s outlook can only LOWER the colour (a strong scorecard, but "probably not the best fit for your child")', () => {
+  test.each([
+    ['good', 'positive', 'good'], ['good', 'mixed', 'mixed'], ['good', 'negative', 'caution'],
+    ['mixed', 'positive', 'mixed'], ['mixed', 'mixed', 'mixed'], ['mixed', 'negative', 'caution'],
+    ['caution', 'positive', 'caution'], ['neutral', 'positive', 'neutral'], ['neutral', 'negative', 'caution'],
+    ['good', undefined, 'good'], ['good', 'nonsense', 'good'],
+  ])('%s + %s -> %s', (base, outlook, expected) => { expect(toneWithOutlook(base, outlook)).toBe(expected); });
+  test('buildVerdict applies it on Branch 1 and ignores it on Branch 2', () => {
+    const raw = { headline: 'Probably not the best fit for a creative child', reason: 'Exam-heavy.', outlook: 'negative' };
+    expect(buildVerdict({ raw, scorecard: card('strong', 'strong', 'good'), question: 'Q', branch: 'prompt_branch_1' }).tone).toBe('caution');
+    expect(buildVerdict({ raw, scorecard: card('strong', 'strong', 'good'), question: 'Q', branch: 'prompt_branch_2' }).tone).toBe('neutral');
+    expect(buildVerdict({ raw: { ...raw, outlook: 'positive' }, scorecard: card('strong', 'strong', 'good'), question: 'Q', branch: 'prompt_branch_1' }).tone).toBe('good');
+  });
+});
+
+describe('areaVerdict (Branch 3): computed from the assessment, no model, headline in counts', () => {
   const a = (primary, secondary, { priOpen = 3, priAll = 6, secOpen = 1, secAll = 4 } = {}) => ({
     primary: { rating: primary, open: { length: priOpen }, all: { length: priAll } },
     secondary: { rating: secondary, open: { length: secOpen }, all: { length: secAll } },
   });
-  test('strong primary and thin secondary: the headline says both, the colour is mixed', () => {
-    const v = areaVerdict(a('strong', 'weak'), 'SE16 2TU');
-    expect(v.headline).toBe('Strong choice of state primaries, thin for secondary');
-    expect(v.reason).toBe('3 of 6 state primaries and 1 of 4 state secondaries within a mile are Strong or Good on inspection and results, open to any child and an easy walk.');
-    expect(v.tone).toBe('caution');                       // a weak secondary offer is a caution
+  test('the live SE16 case: 4 of 23 primaries and 1 of 6 secondaries is said in numbers, not as a "strong choice"', () => {
+    const v = areaVerdict(a('strong', 'mixed', { priOpen: 4, priAll: 23, secOpen: 1, secAll: 6 }), 'SE16 2TU');
+    expect(v.headline).toBe('4 well-rated state primaries within a mile, but only 1 well-rated state secondary open to any child');
+    expect(v.reason).toBe('Of 23 state primaries and 6 state secondaries within a mile, 4 and 1 are Strong or Good on inspection and results and open to any child.');
+    expect(v.headline).not.toMatch(/strong choice/i);
+    expect(v.tone).toBe('mixed');
   });
-  test('good on both is green; mixed is amber; a weak primary offer is a caution', () => {
+  test('singular and plural, none, and no secondary at all', () => {
+    expect(areaVerdict(a('mixed', 'good', { priOpen: 1, secOpen: 3 }), 'q').headline).toBe('1 well-rated state primary within a mile, and 3 well-rated state secondaries');
+    expect(areaVerdict(a('weak', 'weak', { priOpen: 0, secOpen: 0 }), 'q').headline).toBe('No well-rated state primary open to any child within a mile, but no well-rated state secondary open to any child');
+    expect(areaVerdict(a('strong', 'weak', { secAll: 0, secOpen: 0 }), 'q').headline).toBe('3 well-rated state primaries within a mile, and no state secondary within a mile');
+  });
+  test('the colour: good on both is green; mixed is amber; a weak primary or a weak existing secondary offer is a caution', () => {
     expect(areaVerdict(a('good', 'strong'), 'q').tone).toBe('good');
     expect(areaVerdict(a('mixed', 'good'), 'q').tone).toBe('mixed');
     expect(areaVerdict(a('weak', 'good'), 'q').tone).toBe('caution');
-  });
-  test('no state secondary within a mile is said plainly and does not by itself make a caution', () => {
-    const v = areaVerdict(a('strong', 'weak', { secAll: 0, secOpen: 0 }), 'q');
-    expect(v.headline).toBe('Strong choice of state primaries, no state secondary within a mile');
-    expect(v.tone).toBe('mixed');
+    expect(areaVerdict(a('strong', 'weak'), 'q').tone).toBe('caution');
+    expect(areaVerdict(a('strong', 'weak', { secAll: 0, secOpen: 0 }), 'q').tone).toBe('mixed');      // no secondary is not by itself a caution
   });
   test('carries the parent\'s note', () => { expect(areaVerdict(a('good', 'good'), 'Q? What matters to me: a short walk.').matters).toBe('a short walk.'); });
 });

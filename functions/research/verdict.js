@@ -41,31 +41,49 @@ export function mattersFromQuestion(question) {
 }
 
 /**
- * The verdict for Branch 1 (tone from the scorecard) or Branch 2 (tone 'neutral').
+ * The colour for Branch 1: the scorecard says how good the school is in general, the model's "outlook" says how the headline reads for
+ * THIS parent ("probably not the best fit for a creative child" on a school with a strong scorecard). The outlook can only LOWER the
+ * colour, never raise it: a negative outlook is a caution, a mixed one is at most amber.
+ */
+export function toneWithOutlook(base, outlook) {
+  const o = String(outlook ?? '').toLowerCase();
+  if (o === 'negative') return 'caution';
+  if (o === 'mixed' && base === 'good') return 'mixed';
+  return base;
+}
+
+/**
+ * The verdict for Branch 1 (tone from the scorecard, lowered by the outlook) or Branch 2 (tone 'neutral').
  * @param {{raw:object, scorecard:object[], question:string, branch:string}} o
  * @returns {{headline:string, reason:string, tone:string, matters?:string}|null}
  */
 export function buildVerdict({ raw, scorecard, question, branch }) {
   const v = cleanVerdict(raw);
   if (!v) return null;
-  const tone = branch === 'prompt_branch_2' ? 'neutral' : (toneFromScorecard(scorecard) ?? 'neutral');
+  const tone = branch === 'prompt_branch_2' ? 'neutral' : toneWithOutlook(toneFromScorecard(scorecard) ?? 'neutral', raw?.outlook);
   const matters = mattersFromQuestion(question);
   return { ...v, tone, ...(matters ? { matters } : {}) };
 }
 
-/** Words for a rating of how deep the choice is. Nothing here is "good" unless the assessment says so. */
-const DEPTH = { strong: 'Strong', good: 'Good', mixed: 'Limited', weak: 'Thin' };
+const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
 
 /**
- * Branch 3: the verdict from the computed assessment (area-schools.js assessArea). Same facts the scorecard and the reality check use.
+ * Branch 3: the verdict from the computed assessment (area-schools.js assessArea). The headline gives the COUNTS, not the depth word:
+ * "strong" in the scorecard means three or more, which is a fair rating of a choice but over-sells "4 of 23 primaries".
  * @param {object} a  the assessment
  * @param {string} question
  */
 export function areaVerdict(a, question) {
   const p = a.primary.rating, s = a.secondary.rating;
-  const secondaryWords = a.secondary.all.length ? `${DEPTH[s].toLowerCase()} for secondary` : 'no state secondary within a mile';
-  const headline = `${DEPTH[p]} choice of state primaries, ${secondaryWords}`;
-  const reason = `${a.primary.open.length} of ${a.primary.all.length} state primaries and ${a.secondary.open.length} of ${a.secondary.all.length} state secondaries within a mile are Strong or Good on inspection and results, open to any child and an easy walk.`;
+  const pOpen = a.primary.open.length, sOpen = a.secondary.open.length;
+  const secondary = !a.secondary.all.length ? ', and no state secondary within a mile'
+    : sOpen === 0 ? ', but no well-rated state secondary open to any child'
+    : sOpen === 1 ? ', but only 1 well-rated state secondary open to any child'
+    : `, and ${sOpen} well-rated state secondaries`;
+  const headline = pOpen === 0
+    ? `No well-rated state primary open to any child within a mile${secondary}`
+    : `${plural(pOpen, 'well-rated state primary', 'well-rated state primaries')} within a mile${secondary}`;
+  const reason = `Of ${a.primary.all.length} state primaries and ${a.secondary.all.length} state secondaries within a mile, ${pOpen} and ${sOpen} are Strong or Good on inspection and results and open to any child.`;
   const tone = (p === 'weak' || (a.secondary.all.length && s === 'weak')) ? 'caution' : ((p === 'strong' || p === 'good') && (s === 'strong' || s === 'good')) ? 'good' : 'mixed';
   const matters = mattersFromQuestion(question);
   return { headline, reason, tone, ...(matters ? { matters } : {}) };

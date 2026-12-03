@@ -239,6 +239,7 @@ describe('platform.verdict_block: the verdict at the top of an answer', () => {
     expect(q1).toHaveLength(1);
     expect(q1[0].text.format.schema.properties.verdict).toBeTruthy();
     expect(q1[0].text.format.schema.required).toContain('verdict');
+    expect(q1[0].text.format.schema.properties.verdict.properties.outlook.enum).toEqual(['positive', 'mixed', 'negative']);
     expect(String(q1[0].instructions)).toMatch(/exactly four things/);
     expect(String(q1[0].instructions)).toMatch(/\*\*verdict\*\*/);
     expect(String(q1[0].instructions)).not.toMatch(/<!--/);                      // the markers never reach the model
@@ -248,8 +249,8 @@ describe('platform.verdict_block: the verdict at the top of an answer', () => {
     expect(String(asked(b2)[0].instructions)).toMatch(/better choice for THIS parent/);
 
     const b3 = await runScenario('b3-se16-area', { env: { FEATURES: undefined } });
-    expect(b3.body.verdict.headline).toMatch(/state primaries/);
-    expect(b3.body.verdict.reason).toMatch(/state primaries and \d+ of \d+ state secondaries within a mile/);
+    expect(b3.body.verdict.headline).toMatch(/well-rated state primar(y|ies) within a mile|No well-rated state primary/);
+    expect(b3.body.verdict.reason).toMatch(/^Of \d+ state primaries and \d+ state secondaries within a mile, \d+ and \d+ are Strong or Good/);
   }, SLOW * 3);
 
   flagTest('platform.verdict_block', 'off', 'no verdict is asked for (schema and prompt carry nothing of it) and none is sent, on all three branches', async () => {
@@ -264,5 +265,41 @@ describe('platform.verdict_block: the verdict at the top of an answer', () => {
       if (name !== 'b3-se16-area') expect(String(asked(r)[0].instructions)).toMatch(/exactly three things/);
     }
   }, SLOW * 3);
+});
+
+describe('branch.3.area_assessment: B5, the model\'s critical reading of B1 to B4', () => {
+  const headings = (r) => r.body.sections.map(s => s.heading);
+  flagTest('branch.3.area_assessment', 'on', 'the model is handed the Part B figures and asked for B5; B5 lands after B4, before C1, under the fixed AI-reading line', async () => {
+    const r = await runScenario('b3-se16-area', { env: { FEATURES: undefined } });
+    const instr = String(r.modelPayloads[0].instructions);
+    expect(instr).toMatch(/## B5\. Area Assessment/);
+    expect(instr).toMatch(/## Area facts shown in Part B \(B1-B4\)/);
+    expect(instr).toMatch(/### B3\. Housing/);                                   // the text the parent sees
+    expect(instr).not.toMatch(/<!--/);
+    const h = headings(r);
+    expect(h.indexOf('B5. Area Assessment')).toBe(h.indexOf('B4. Connectivity') + 1);
+    expect(h.indexOf('B5. Area Assessment')).toBeLessThan(h.indexOf('C1. Area Scorecard'));
+    const b5 = r.body.sections.find(s => s.heading === 'B5. Area Assessment');
+    expect(b5.body).toMatch(/^_A critical reading of B1 to B4 above, written by AI/);
+    expect(b5._partLabel).toBeUndefined();                                         // Part B's label stays on B1
+  }, SLOW);
+
+  flagTest('branch.3.area_assessment', 'off', 'nothing about B5 is sent to the model and a B5 it returns anyway is dropped', async () => {
+    const off = await runScenario('b3-se16-area', { env: { FEATURES: 'branch.3.area_assessment:off' } });
+    const instr = String(off.modelPayloads[0].instructions);
+    expect(instr).not.toMatch(/B5\. Area Assessment|Area facts shown in Part B|<!--/);
+    expect(headings(off)).not.toContain('B5. Area Assessment');
+    // a model that writes B5 regardless: it is dropped, and logged
+    const rogue = await runScenario('b3-se16-area', { env: { FEATURES: 'branch.3.area_assessment:off' }, model: { analysis: { title: 'T', summary: 'S', scorecard: [], sections: [
+      { heading: 'A1. Direct Answer', body: 'a1', flag: 'none' }, { heading: 'B5. Area Assessment', body: '- **Safety and crime:** invented text that must not appear on the page.', flag: 'none' }, { heading: 'C1. Area Scorecard', body: 'c1', flag: 'none' }] } } });
+    expect(headings(rogue)).not.toContain('B5. Area Assessment');
+    expect(JSON.stringify(rogue.body)).not.toContain('invented text');
+    expect(rogue.logs.some(l => l.event === 'b5_dropped' && l.reason === 'feature_off')).toBe(true);
+  }, SLOW * 2);
+
+  test('the parent flag turns it off with the branch: branch.3 off means no B5 either', async () => {
+    const r = await runScenario('b3-se16-area', { env: { FEATURES: 'branch.3:off' } });
+    expect(r.statusCode).toBe(404);
+  }, SLOW);
 });
 

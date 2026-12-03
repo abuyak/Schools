@@ -33,6 +33,8 @@ export const FEATURES = {
 
   'branch.3.web_admissions': { label: 'Branch 3: web research into the admissions rules of each shortlisted school', parent: 'branch.3', default: false, kind: 'lookup', note: 'off: no web-search tool in the request and no instruction to search, so no search tokens; Access comes from the register only' },
 
+  'branch.3.area_assessment': { label: 'Branch 3: B5, a critical AI reading of the area figures in B1 to B4 (safety, prices, who lives there, getting around)', parent: 'branch.3', default: true, kind: 'section', note: 'off: B1-B4 facts are not handed to the model, the prompt has no B5 instruction, and a B5 the model returns anyway is dropped' },
+
   'platform.analytics': { label: 'Usage analytics (branch chosen, question sent, result shown)', parent: null, default: true, kind: 'platform' },
   'platform.feedback_form': { label: 'The feedback form at the bottom of an answer', parent: null, default: true, kind: 'platform' },
   'platform.section_feedback': { label: 'Thumbs up and down on each section', parent: null, default: true, kind: 'platform' },

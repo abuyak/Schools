@@ -121,6 +121,26 @@ Do not repeat facts already stated in A2 or A3. This section is about the big-pi
 
 **Part B (B1–B4) is rendered server-side from verified government data and is already shown to the user.** Do not reproduce these sections. Do not output any section whose heading starts with B1, B2, B3, or B4.
 
+<!-- if:branch.3.area_assessment -->
+### B5. Area Assessment
+
+**Output heading:** `## B5. Area Assessment`
+
+The ONE Part B section you write: a critical reading of what B1 to B4 say about living in this area. The figures the parent can see are in the block headed "Area facts shown in Part B" at the end of this message. If that block is missing, do NOT write B5.
+
+Use ONLY the figures in that block. Every number must be copied from it; never add a figure, a trend, a crime rate or a price from memory. Do not search the web. Do not repeat the tables.
+
+Write exactly these six bullets, each starting with its bold label and at most two sentences (150 to 260 words in all):
+- **Safety and crime:** what the counts show and how they compare with the nearby areas in the block. These are counts of recorded crimes, not rates per resident, and they say nothing about trend or time of day. Never call the area "safe" or "dangerous"; say what the counts do and do not support.
+- **Housing and prices:** the median, the number of sales it rests on, the mix of flats and houses, and, only if the block gives household income, how the two compare. Say what is unknown (rents, trend).
+- **Who lives here:** age, qualifications, tenure, cars and deprivation. For deprivation copy the plain words in the block: decile 10 is the LEAST deprived and decile 1 the most. Name the scale (the postcode's own small area, or a wider one).
+- **Getting around:** the nearest stations and walking times. Stations only: no timetables or frequencies are known.
+- **What the data cannot tell you:** the things that matter and are not here (noise, air quality, flood risk, new building, how the crime figures are changing, rents, school catchment rules).
+- **Bottom line:** two sentences: the single most important thing about the area beyond its schools, and one thing to check in person.
+
+Be critical: name the weaknesses before the strengths. If a dimension has no figures in the block, write "not available" for it. Avoid estate-agent words ("vibrant", "up-and-coming", "desirable", "thriving").
+<!-- /if:branch.3.area_assessment -->
+
 ---
 
 ## Part C — Verdict & Synthesis
@@ -214,6 +234,9 @@ Return valid JSON only. No markdown fences. Schema:
     { "heading": "A1. Direct Answer", "body": "...", "flag": "none" },
     { "heading": "A3. Quick Comparison Grid", "body": "...", "flag": "none" },
     { "heading": "A4. Strengths & Weaknesses", "body": "...", "flag": "none" },
+<!-- if:branch.3.area_assessment -->
+    { "heading": "B5. Area Assessment", "body": "...", "flag": "none" },
+<!-- /if:branch.3.area_assessment -->
     { "heading": "C1. Area Scorecard", "body": "...", "flag": "none" },
     { "heading": "C2. Tradeoffs", "body": "...", "flag": "none" },
     { "heading": "C3. Best Next Move", "body": "...", "flag": "none" },

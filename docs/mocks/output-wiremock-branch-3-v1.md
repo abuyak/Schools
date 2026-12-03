@@ -23,6 +23,7 @@ B1. Area Profile                   ← server table (IMD, income, ethnicity, qua
 B2. Crime & Safety                 ← server table (crime rate, trend)
 B3. Housing                        ← server table (buy vs rent, property type breakdown)
 B4. Connectivity                   ← server table (nearest stations, commute anchors)
+B5. Area Assessment                ← AI critical reading of B1-B4
 C1. Area Scorecard                 ← AI dimension ratings
 C2. Tradeoffs & Risks              ← AI bullets
 C3. Best Next Moves                ← AI bullets
