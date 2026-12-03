@@ -51,7 +51,9 @@ export function fakeModel({ branch, names, quickTake, analysis } = {}) {
     }
     const isQuickTake = payload?.tool_choice === 'none';
     calls.push(isQuickTake ? 'call1' : 'call2');
-    if (isQuickTake) return respond(quickTake, { title: 'Scripted title', summary: 'Scripted summary.', scorecard: SCORECARD });
+    // like the real strict schema: a verdict comes back only if the request asked for one
+    const asksForVerdict = !!payload?.text?.format?.schema?.properties?.verdict;
+    if (isQuickTake) return respond(quickTake, { title: 'Scripted title', summary: 'Scripted summary.', scorecard: SCORECARD, ...(asksForVerdict ? { verdict: { headline: 'Scripted verdict: a solid choice overall.', reason: 'Scripted reason with a number, 73%.' } } : {}) });
     // Branches 3 and 4 make a single call that returns everything
     const single = branch === 'prompt_branch_3' || branch === 'prompt_branch_4';
     const scripted = Array.isArray(analysis) ? analysis[Math.min(analysisCalls++, analysis.length - 1)] : analysis;

@@ -229,3 +229,40 @@ describe('branch.3.web_admissions: web research into each shortlisted school\'s 
     expect(p.instructions).toMatch(/do NOT name a school that is not in the table/);
   }, SLOW);
 });
+
+describe('platform.verdict_block: the verdict at the top of an answer', () => {
+  const asked = (r) => r.modelPayloads.filter(x => /produce exactly (three|four) things/.test(String(x.instructions)));    // the quick-take calls
+  flagTest('platform.verdict_block', 'on', 'Branch 1 and 2: the model is asked for a verdict (schema and prompt) and it reaches the answer; Branch 3 builds one from the assessment', async () => {
+    const b1 = await runScenario('b1-redriff-primary', { env: { FEATURES: undefined } });
+    expect(b1.body.verdict).toMatchObject({ headline: expect.stringMatching(/^Scripted verdict/), reason: expect.any(String), tone: expect.stringMatching(/^(good|mixed|caution|neutral)$/) });
+    const q1 = asked(b1);
+    expect(q1).toHaveLength(1);
+    expect(q1[0].text.format.schema.properties.verdict).toBeTruthy();
+    expect(q1[0].text.format.schema.required).toContain('verdict');
+    expect(String(q1[0].instructions)).toMatch(/exactly four things/);
+    expect(String(q1[0].instructions)).toMatch(/\*\*verdict\*\*/);
+    expect(String(q1[0].instructions)).not.toMatch(/<!--/);                      // the markers never reach the model
+
+    const b2 = await runScenario('b2-caterham-vs-ucs', { env: { FEATURES: undefined } });
+    expect(b2.body.verdict).toMatchObject({ tone: 'neutral' });                 // which school is better is not a good or bad result
+    expect(String(asked(b2)[0].instructions)).toMatch(/better choice for THIS parent/);
+
+    const b3 = await runScenario('b3-se16-area', { env: { FEATURES: undefined } });
+    expect(b3.body.verdict.headline).toMatch(/state primaries/);
+    expect(b3.body.verdict.reason).toMatch(/state primaries and \d+ of \d+ state secondaries within a mile/);
+  }, SLOW * 3);
+
+  flagTest('platform.verdict_block', 'off', 'no verdict is asked for (schema and prompt carry nothing of it) and none is sent, on all three branches', async () => {
+    for (const name of ['b1-redriff-primary', 'b2-caterham-vs-ucs', 'b3-se16-area']) {
+      const r = await runScenario(name, { env: { FEATURES: 'platform.verdict_block:off' } });
+      expect(r.statusCode).toBe(200);
+      expect('verdict' in r.body).toBe(false);
+      for (const p of r.modelPayloads) {
+        expect(p.text?.format?.schema?.properties?.verdict).toBeUndefined();
+        expect(String(p.instructions)).not.toMatch(/\*\*verdict\*\*|exactly four things|<!--/);
+      }
+      if (name !== 'b3-se16-area') expect(String(asked(r)[0].instructions)).toMatch(/exactly three things/);
+    }
+  }, SLOW * 3);
+});
+

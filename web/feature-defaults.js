@@ -11,5 +11,6 @@ window.SS_FEATURE_DEFAULTS = {
   "platform.analytics": true,
   "platform.feedback_form": true,
   "platform.section_feedback": true,
+  "platform.verdict_block": true,
   "platform.paywall": false
 };

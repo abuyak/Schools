@@ -39,8 +39,8 @@ beforeAll(async () => {
 afterAll(async () => { await browser?.close(); await server?.close(); });
 
 /** Opens the site, asks, and waits for the answer card. */
-async function answered({ branch, name, status = 200, viewport }) {
-  const site = await openSite({ browser, port: server.port, viewport, respond: () => ({ status, body: real[name] }) });
+async function answered({ branch, name, status = 200, viewport, features, body }) {
+  const site = await openSite({ browser, port: server.port, viewport, features, respond: () => ({ status, body: body ?? real[name] }) });
   await ask(site.page, { branch, fields: { prompt_branch_1: F.b1, prompt_branch_2: F.b2, prompt_branch_3: F.b3 }[branch] });
   await site.page.waitForSelector('#result-card:not([hidden])');
   return site;
@@ -329,6 +329,77 @@ describe('when the backend degrades, the page says so and keeps what it has', ()
       await site.page.waitForSelector('#result-card:not([hidden])');
       expect(await site.page.isDisabled('#submit-button')).toBe(false);
     } finally { await site.close(); }
+  }, SLOW);
+});
+
+describe('the verdict block at the top of an answer (platform.verdict_block)', () => {
+  const order = (page) => page.$$eval('#result-title, #verdict-block, #scorecard, #summary-label, #result-summary', els => els.map(e => e.id));
+
+  test('Branch 1: the headline, the reason and the colour bar come first; the chips sit directly under them; the old summary follows as "the short version"', async () => {
+    const site = await answered({ branch: 'prompt_branch_1', name: 'b1-caterham-independent' });
+    try {
+      const v = real['b1-caterham-independent'].verdict;
+      expect(v.headline).toBeTruthy();
+      expect(await site.page.isVisible('#verdict-block')).toBe(true);
+      expect(await site.page.textContent('.verdict-kicker')).toBe('Our verdict');
+      expect(await site.page.textContent('#verdict-headline')).toBe(v.headline);
+      expect(await site.page.textContent('#verdict-reason')).toBe(v.reason);
+      expect(await site.page.getAttribute('#verdict-block', 'class')).toContain(`verdict-block--${v.tone}`);
+      expect(await order(site.page)).toEqual(['result-title', 'verdict-block', 'scorecard', 'summary-label', 'result-summary']);
+      expect(await site.page.textContent('#summary-label')).toBe('The short version');
+      // it stands out: the headline is set much larger than the summary text
+      const sizes = await site.page.evaluate(() => ({ h: parseFloat(getComputedStyle(document.getElementById('verdict-headline')).fontSize), s: parseFloat(getComputedStyle(document.querySelector('#result-summary p, #result-summary')).fontSize) }));
+      expect(sizes.h).toBeGreaterThanOrEqual(sizes.s * 1.5);
+      expect(await site.page.isVisible('#verdict-matters')).toBe(false);          // no note given, nothing echoed
+    } finally { await site.close(); }
+  }, SLOW);
+
+  test('the colour bar follows the tone the server sent, and an unknown tone falls back to neutral', async () => {
+    for (const [tone, expected] of [['good', 'good'], ['mixed', 'mixed'], ['caution', 'caution'], ['neutral', 'neutral'], ['purple', 'neutral']]) {
+      const body = { ...real['b1-redriff-primary'], verdict: { headline: 'A solid choice for most families', reason: 'Because.', tone } };
+      const site = await answered({ branch: 'prompt_branch_1', name: 'x', body });
+      try { expect(await site.page.getAttribute('#verdict-block', 'class')).toContain(`verdict-block--${expected}`); } finally { await site.close(); }
+    }
+  }, SLOW * 3);
+
+  test('what matters to the parent is echoed under the verdict when the server sends it', async () => {
+    const body = { ...real['b1-redriff-primary'], verdict: { headline: 'A good fit for a creative child', reason: 'Strong arts.', tone: 'good', matters: 'creative and sporty.' } };
+    const site = await answered({ branch: 'prompt_branch_1', name: 'x', body });
+    try { expect(await site.page.textContent('#verdict-matters')).toBe('For you: creative and sporty.'); } finally { await site.close(); }
+  }, SLOW);
+
+  test('Branch 3 (computed verdict) and Branch 2 (neutral) show the block too', async () => {
+    for (const [branch, name] of [['prompt_branch_3', 'b3-se16-area'], ['prompt_branch_2', 'b2-caterham-vs-ucs']]) {
+      const site = await answered({ branch, name });
+      try {
+        expect(await site.page.textContent('#verdict-headline')).toBe(real[name].verdict.headline);
+        expect(await site.page.getAttribute('#verdict-block', 'class')).toContain(`verdict-block--${real[name].verdict.tone}`);
+      } finally { await site.close(); }
+    }
+  }, SLOW * 2);
+
+  test('no verdict in the answer (the model gave none): the plain header, summary then chips, and no empty block or label', async () => {
+    const { verdict, ...plain } = real['b1-redriff-primary'];
+    const site = await answered({ branch: 'prompt_branch_1', name: 'x', body: plain });
+    try {
+      expect(await site.page.isVisible('#verdict-block')).toBe(false);
+      expect(await site.page.isVisible('#summary-label')).toBe(false);
+      expect(await order(site.page)).toEqual(['result-title', 'verdict-block', 'summary-label', 'result-summary', 'scorecard']);
+    } finally { await site.close(); }
+  }, SLOW);
+
+  test('[flag platform.verdict_block off] the block and its label are removed from the page even if a verdict arrives', async () => {
+    const site = await answered({ branch: 'prompt_branch_1', name: 'b1-redriff-primary', features: 'platform.verdict_block:off' });
+    try {
+      expect(await site.page.$$eval('#verdict-block, #summary-label', els => els.length)).toBe(0);
+      expect(await site.page.isVisible('#result-summary')).toBe(true);
+    } finally { await site.close(); }
+  }, SLOW);
+
+  test('on a phone the headline wraps and the page does not scroll sideways', async () => {
+    const body = { ...real['b1-redriff-primary'], verdict: { headline: 'A solid, well-run primary school with especially strong maths results', reason: 'KS2 maths 80% against 74% nationally, and a calm, orderly school.', tone: 'good' } };
+    const site = await answered({ branch: 'prompt_branch_1', name: 'x', body, viewport: { width: 390, height: 844 } });
+    try { expect(await site.page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true); } finally { await site.close(); }
   }, SLOW);
 });
 

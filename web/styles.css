@@ -928,3 +928,47 @@ input[type="email"]:focus,
 .result-summary ul { margin: 0.2rem 0 0.7rem; padding-left: 1.25rem; }
 .result-summary li { margin: 0 0 0.45rem; }
 .result-summary > :last-child { margin-bottom: 0; }
+
+/* ── The verdict block at the top of an answer ─────────────────────────────── */
+.verdict-block {
+  display: grid;
+  gap: 0.4rem;
+  margin: 0.5rem 0 1rem;
+  padding: 1rem 1.1rem;
+  border-left: 6px solid var(--verdict-bar, #6b7a90);
+  background: var(--verdict-bg, rgba(107, 122, 144, 0.1));
+  border-radius: 12px;
+}
+.verdict-block[hidden] { display: none; }
+.verdict-block--good    { --verdict-bar: #2f8f5b; --verdict-bg: rgba(47, 143, 91, 0.11); }
+.verdict-block--mixed   { --verdict-bar: #c58a12; --verdict-bg: rgba(197, 138, 18, 0.12); }
+.verdict-block--caution { --verdict-bar: #c2432f; --verdict-bg: rgba(194, 67, 47, 0.1); }
+.verdict-block--neutral { --verdict-bar: #4a6fa5; --verdict-bg: rgba(74, 111, 165, 0.1); }
+.verdict-kicker {
+  margin: 0;
+  font-size: 0.72rem;
+  font-weight: 800;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--verdict-bar);
+}
+.verdict-headline {
+  margin: 0;
+  font-family: "Trebuchet MS", "Segoe UI", sans-serif;
+  font-size: clamp(1.3rem, 3.6vw, 1.85rem);
+  font-weight: 800;
+  line-height: 1.2;
+  text-wrap: balance;
+}
+.verdict-reason { margin: 0; color: var(--ink); }
+.verdict-matters { margin: 0.2rem 0 0; font-size: 0.88rem; color: var(--muted); }
+.summary-label {
+  margin: 1rem 0 0.4rem;
+  font-size: 0.75rem;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.summary-label[hidden] { display: none; }
+
