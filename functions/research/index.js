@@ -7,6 +7,7 @@ import { buildStationRows, stationDestinations, stationsModelBlock } from './sta
 import { originNote, placeLabel } from './area-origin.js';
 import { tidySections, hasResearchParts } from './format-fixes.js';
 import { buildVerdict, areaVerdict, verdictToneMismatch } from './verdict.js';
+import { areaAssessmentModelBlock, takeB5 } from './area-b5.js';
 
 // A research call that came back without its Part B / Part C sections is asked once more, but only while enough of the Lambda's time is left.
 const CALL2_RETRY_BUDGET_MS = 70000;
@@ -1802,6 +1803,8 @@ export const handler = async (event) => {
           instructions += crimeModelBlock(crime) + stationsModelBlock(stations);
           areaSourcesUsed = { crime: crime?.status === 'ok', census: !!area?.census, imd: !!area?.imd, income: !!area?.income, pricePaid: !!area?.pricePaid, stations: !!stations?.rows?.length };
         }
+        // B5 (branch.3.area_assessment): the model reads what B1-B4 say. Handed the text the parent sees, and only when the feature is on
+        if (isOn(features, 'branch.3.area_assessment') && partBSections.length) instructions += areaAssessmentModelBlock(partBSections, area);
       }
     } catch (err) {
       log('govuk_inject_error', { branch: body.branch, error: err.message });
@@ -1902,17 +1905,25 @@ export const handler = async (event) => {
     }
   }
 
-  // Insert server-rendered Part B sections (Branch 3 area data)
-  // between the last A-section and the first C-section.
+  // Branch 3, B5 (branch.3.area_assessment): the model writes it among its sections; take it out here. It is placed after B4 only when
+  // the feature is on AND there were area figures to read (without the facts block it would be invented), otherwise it is dropped.
+  let b5 = null;
+  if (body.branch === 'prompt_branch_3') {
+    const taken = takeB5(result.sections ?? []);
+    result.sections = taken.rest;
+    const featureOn = isOn(features, 'branch.3.area_assessment');
+    if (taken.b5 && featureOn && partBSections.length) b5 = taken.b5;
+    else if (taken.b5) log('b5_dropped', { reason: featureOn ? 'no_area_figures' : 'feature_off' });
+    else if (featureOn && partBSections.length) log('b5_missing', { branch: body.branch });
+  }
+
+  // Insert server-rendered Part B sections (Branch 3 area data), then B5, between the last A-section and the first C-section.
   if (partBSections.length) {
     partBSections[0]._partLabel = 'Part B — Area Data';
     const sections = result.sections ?? [];
-    // Find the boundary: last A-section, first C-section
-    let insertIdx = sections.length;
-    for (let i = 0; i < sections.length; i++) {
-      if (/^C\d+\./i.test(sections[i].heading ?? '')) { insertIdx = i; break; }
-    }
-    result.sections = [...sections.slice(0, insertIdx), ...partBSections, ...sections.slice(insertIdx)];
+    const firstC = sections.findIndex(sec => /^C\d+\./i.test(sec.heading ?? ''));
+    const insertIdx = firstC >= 0 ? firstC : sections.length;
+    result.sections = [...sections.slice(0, insertIdx), ...partBSections, ...(b5 ? [b5] : []), ...sections.slice(insertIdx)];
   }
 
   // Tag part labels (Part A and Part C from AI output)

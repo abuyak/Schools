@@ -698,3 +698,9 @@ docs and stray `tests/async_test.txt`.
   2. **Branch 3 headline "Strong choice of state primaries" for 4 of 23.** The scorecard's "strong" means three or more, which over-sells it. The headline now gives the counts ("4 well-rated state primaries within a mile, but only 1 well-rated state secondary open to any child"). Not changed: the scorecard's depth rule itself (count, not share); worth revisiting.
 - Tests: 12 new unit cases for the outlook and the Branch 3 wording; 1053 offline, 85 browser.
 
+## 2026-12-03 — Branch 3: B5 Area Assessment (user request)
+- New section `B5. Area Assessment`, after B4 and before C1: the model's critical reading of B1-B4 (safety and crime, housing and prices, who lives here, getting around, what the data cannot tell you, bottom line). New feature `branch.3.area_assessment` (parent branch.3, default on).
+- Grounding: the model had never seen B1-B4 (only the crime and stations blocks and the schools). It is now handed the SAME text the parent sees (`area-b5.js` `areaAssessmentModelBlock`: the rendered B1-B4 bodies, with their scope notes, plus the IMD decile in words), told to use only those figures, to say "not available" where there are none, to avoid "safe"/"dangerous" and estate-agent words. The section starts with a fixed line saying it is an AI reading. `takeB5` removes it from the model's list and the server places it; it is dropped (and logged `b5_dropped`) if the feature is off or there were no area figures, and `b5_missing` is logged if the model skips it.
+- Off = no facts block, no prompt instruction, any B5 returned is dropped. Not yet seen with the real model: check the wording live after deploy.
+- Tests: 9 unit (area-b5), flag on/off acceptance (on: prompt, facts, order, intro line; off: nothing sent, a rogue B5 dropped and logged). Wiremock spec for Branch 3 lists B5. 1062 offline, 85 browser.
+
