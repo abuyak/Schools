@@ -6,6 +6,7 @@ import { fetchCrimeSummary, crimeModelBlock } from './police-uk.js';
 import { buildStationRows, stationDestinations, stationsModelBlock } from './stations.js';
 import { originNote, placeLabel } from './area-origin.js';
 import { tidySections, hasResearchParts } from './format-fixes.js';
+import { buildVerdict, areaVerdict, verdictToneMismatch } from './verdict.js';
 
 // A research call that came back without its Part B / Part C sections is asked once more, but only while enough of the Lambda's time is left.
 const CALL2_RETRY_BUDGET_MS = 70000;
@@ -110,10 +111,16 @@ const SECTION_ITEM = {
   required: ['heading', 'body', 'flag'],
 };
 
-// Call 1 (Quick Take): title + summary + scorecard — no sections
-const SCHEMA_QUICK_TAKE = {
+// Call 1 (Quick Take): title + summary + scorecard (+ verdict while platform.verdict_block is on) — no sections
+const VERDICT_ITEM = {
+  type: 'object',
+  additionalProperties: false,
+  properties: { headline: { type: 'string' }, reason: { type: 'string' } },
+  required: ['headline', 'reason'],
+};
+const quickTakeSchema = (withVerdict) => ({
   type: 'json_schema',
-  name: 'school_scanner_quick_take',
+  name: withVerdict ? 'school_scanner_quick_take_verdict' : 'school_scanner_quick_take',
   strict: true,
   schema: {
     type: 'object',
@@ -122,10 +129,11 @@ const SCHEMA_QUICK_TAKE = {
       title:     { type: 'string' },
       summary:   { type: 'string' },
       scorecard: { type: 'array', items: SCORECARD_ITEM },
+      ...(withVerdict ? { verdict: VERDICT_ITEM } : {}),
     },
-    required: ['title', 'summary', 'scorecard'],
+    required: ['title', 'summary', 'scorecard', ...(withVerdict ? ['verdict'] : [])],
   },
-};
+});
 
 // Call 2 (B+C): sections only — Part A is rendered server-side
 const SCHEMA_BC = {
@@ -165,13 +173,22 @@ const QUICK_TAKE_INSTRUCTIONS = `You are School Scanner, an AI school advisor.
 
 Pre-fetched government data for the school is appended at the end of this message.
 
+<!-- if:platform.verdict_block -->
+Your task — produce exactly four things:
+<!-- /if:platform.verdict_block -->
+<!-- if:!platform.verdict_block -->
 Your task — produce exactly three things:
+<!-- /if:!platform.verdict_block -->
 
 1. **title**: The school's official name and local authority in parentheses, e.g. "Riverside Primary School (Southwark)". Copy the name and LA verbatim from the pre-fetched block — never from the parent's question.
 
 2. **summary**: Two short paragraphs separated by a blank line: first what this school looks like overall and who it suits best; then the single most important watchout. No headings. If the parent described their child, add a one-line fit verdict at the end.
 
 3. **scorecard**: 3–6 key dimensions that have actual data. For each: a short dimension label, a rating (strong / good / mixed / weak / unknown), and a one-sentence note backed by a number from the pre-fetched block.
+
+<!-- if:platform.verdict_block -->
+4. **verdict**: **headline** is ONE plain sentence of at most 14 words that answers the parent's question directly, for example "A solid, well-run primary, especially for maths" or "Not a good fit for a child who needs specialist SEN support". No hedging and no school name. **reason** is ONE sentence of at most 25 words giving the single most important evidence, with a number from the pre-fetched block. If the parent described their child, the headline says how well the school fits THAT child. It must agree with the scorecard.
+<!-- /if:platform.verdict_block -->
 
 Rules:
 - Use ONLY the pre-fetched block. Do not search the web.
@@ -191,13 +208,22 @@ const QUICK_TAKE_COMPARISON_INSTRUCTIONS = `You are School Scanner, an AI school
 
 Pre-fetched government data comparing the schools is appended at the end of this message.
 
+<!-- if:platform.verdict_block -->
+Your task — produce exactly four things:
+<!-- /if:platform.verdict_block -->
+<!-- if:!platform.verdict_block -->
 Your task — produce exactly three things:
+<!-- /if:!platform.verdict_block -->
 
 1. **title**: "[School A] vs [School B]" — use the official names from the pre-fetched data.
 
 2. **summary**: Two short paragraphs separated by a blank line: first which school is the stronger choice and why (1–2 sentences); then the single most important caveat. No headings. If the parent described their child, say which school fits that child better. Be direct — no throat-clearing.
 
 3. **scorecard**: 3–6 comparison dimensions backed by actual data. For each: a short dimension label, a rating (strong / good / mixed / weak / unknown), and a one-sentence note with a number from the pre-fetched block.
+
+<!-- if:platform.verdict_block -->
+4. **verdict**: **headline** is ONE plain sentence of at most 14 words naming the better choice for THIS parent, for example "Reigate Parish is the better choice for your daughter", or "Too close to call on the official data". **reason** is ONE sentence of at most 25 words naming the decisive factor and where the other school is stronger. If either school is independent, never pick a winner on GCSE, Attainment 8 or EBacc results. If the parent described their child, the headline says which school fits THAT child.
+<!-- /if:platform.verdict_block -->
 
 Rules:
 - Use ONLY the pre-fetched comparison data. Do not search the web.
@@ -350,6 +376,7 @@ export function parseOpenAIResponse(apiResponse) {
     title: parsed.title ?? '',
     summary: parsed.summary ?? '',
     scorecard: parsed.scorecard ?? [],
+    ...(parsed.verdict ? { verdict: parsed.verdict } : {}),
     sections,
   };
 }
@@ -823,7 +850,7 @@ async function processCall2(job, event, body, t0) {
 
   if (call2Data.branch === 'prompt_branch_1') {
     // ── Branch 1: Call 2 (Part B + Part C) ────────────────────────────────
-    const { govukSchool, partAFlags, partASections, qt1Title, qt1Summary, qt1Scorecard } = call2Data;
+    const { govukSchool, partAFlags, partASections, qt1Title, qt1Summary, qt1Scorecard, qt1Verdict } = call2Data;
 
     const call2Instructions = getBCInstructions(promptFile) + (govukBlock ? `\n\n${govukBlock}` : '');
     const call2IsReasoning = /^o\d/i.test(model);
@@ -887,14 +914,14 @@ async function processCall2(job, event, body, t0) {
     const usage = call2Response?.usage ?? {};
     log('research_request', { status: 'completed', httpStatus: 200, branch: 'prompt_branch_1', model, question: question.slice(0, 200), ms, govuk: { ms: 0, injected: true, chars: govukBlock.length }, call2: { ms: call2Ms, outputTokens: usage.output_tokens ?? null, searches: call2Searches.length }, output: { title: qt1Title, partASections: partASections.length, bcSections: finalSections.length } });
 
-    const result = { status: 'completed', httpStatus: 200, title: qt1Title, summary: qt1Summary, scorecard: qt1Scorecard, sections: finalSections };
+    const result = { status: 'completed', httpStatus: 200, title: qt1Title, summary: qt1Summary, scorecard: qt1Scorecard, verdict: qt1Verdict, sections: finalSections };
     job.status = 'completed';
     job.result = result;
     return okResponse(isAdmin ? { ...result, _trace: { totalMs: ms, call2: { ms: call2Ms, model, inputTokens: usage.input_tokens ?? null, outputTokens: usage.output_tokens ?? null, webSearches: call2Searches.length }, output: { title: qt1Title, sections: finalSections.length } } } : result);
   }
 
   // ── Branch 2: Call 2 (Full Comparison) ──────────────────────────────────
-  const { qt2Title, qt2Summary, qt2Scorecard } = call2Data;
+  const { qt2Title, qt2Summary, qt2Scorecard, qt2Verdict } = call2Data;
 
   const call2Instructions = getBranchInstructions('prompt_branch_2', promptFile) + (govukBlock ? `\n\n${govukBlock}` : '');
   const call2IsReasoning = /^o\d/i.test(model);
@@ -959,7 +986,7 @@ async function processCall2(job, event, body, t0) {
 
   log('research_request', { status: 'completed', httpStatus: 200, branch: 'prompt_branch_2', model, question: question.slice(0, 200), ms, govuk: { ms: 0, injected: true, chars: govukBlock.length }, call2: { ms: call2Ms, outputTokens: usage.output_tokens ?? null, searches: call2Searches.length }, output: { title: qt2Title, sections: finalSections.length } });
 
-  const result = { status: 'completed', httpStatus: 200, title: qt2Title, summary: qt2Summary, scorecard: qt2Scorecard, sections: finalSections };
+  const result = { status: 'completed', httpStatus: 200, title: qt2Title, summary: qt2Summary, scorecard: qt2Scorecard, verdict: qt2Verdict, sections: finalSections };
   job.status = 'completed';
   job.result = result;
   return okResponse(isAdmin ? { ...result, _trace: { totalMs: ms, call2: { ms: call2Ms, model, inputTokens: usage.input_tokens ?? null, outputTokens: usage.output_tokens ?? null, webSearches: call2Searches.length }, output: { title: qt2Title, sections: finalSections.length } } } : result);
@@ -1118,7 +1145,8 @@ export const handler = async (event) => {
     // Use a condensed ~500-token block for Call 1 (headline metrics only).
     // The full slim block goes to Call 2 which needs Ofsted narratives, subject
     // tables, financial detail, and census breakdowns.
-    const qt1Instructions = QUICK_TAKE_INSTRUCTIONS + (qt1Block ? `\n\n${qt1Block}` : '');
+    const verdictOn = isOn(features, 'platform.verdict_block');
+    const qt1Instructions = applyPromptFeatures(QUICK_TAKE_INSTRUCTIONS, features) + (qt1Block ? `\n\n${qt1Block}` : '');
     const qt1Model  = process.env.OPENAI_QUICK_TAKE_MODEL ?? model;
     const qt1IsReasoning = /^o\d/i.test(qt1Model);
 
@@ -1134,7 +1162,7 @@ export const handler = async (event) => {
         instructions:      qt1Instructions,
         input:             body.question,
         max_output_tokens: 2000,
-        text:              { format: SCHEMA_QUICK_TAKE },
+        text:              { format: quickTakeSchema(verdictOn) },
       };
       if (qt1IsReasoning) qt1Payload.reasoning = { effort: 'low' };
 
@@ -1184,6 +1212,9 @@ export const handler = async (event) => {
     const imdDecile = govukSchool?.area?.imd?.imdDecile ?? null;
     const qt1Scorecard = correctDeprivationRow(qt1Parsed.scorecard || [], imdDecile);
     if (imdDirectionWrong(`${qt1Summary} ${JSON.stringify(qt1Parsed.scorecard ?? [])}`, imdDecile)) log('imd_direction_mismatch', { branch: body.branch, decile: imdDecile });
+    const qt1Verdict = verdictOn ? (buildVerdict({ raw: qt1Parsed.verdict, scorecard: qt1Scorecard, question: body.question, branch: body.branch }) ?? undefined) : undefined;
+    if (verdictOn && !qt1Verdict) log('verdict_missing', { branch: body.branch });
+    if (verdictToneMismatch(qt1Verdict)) log('verdict_tone_mismatch', { branch: body.branch, tone: qt1Verdict.tone });
 
     // ── Step 3: Server-render Part A ──────────────────────────────────────────
     // Flags come from structured data — fully deterministic, no AI needed.
@@ -1207,7 +1238,7 @@ export const handler = async (event) => {
           branch: 'prompt_branch_1',
           govukBlock, govukSchool, partAFlags,
           partASections: partASections.map(s => ({ ...s })),
-          qt1Title, qt1Summary, qt1Scorecard,
+          qt1Title, qt1Summary, qt1Scorecard, qt1Verdict,
           question: body.question,
         },
         apiConfig: { model, baseUrl, apiKey, promptFile, isAdmin },
@@ -1215,7 +1246,7 @@ export const handler = async (event) => {
       const partialSections = tagPartLabels(visiblePartA);
       const ms = Date.now() - t0;
       log('research_request', { status: 'partial', httpStatus: 200, branch: 'prompt_branch_1', model, question: body.question.slice(0, 200), ms, govuk: { ms: govukMs, injected: govukBlock.length > 0, chars: govukBlock.length }, call1: { ms: qt1Ms, outputTokens: qt1Response?.usage?.output_tokens ?? null }, output: { title: qt1Title, partASections: visiblePartA.length } });
-      return okResponse({ status: 'partial', httpStatus: 200, _jobId: jobId, title: qt1Title, summary: qt1Summary, scorecard: qt1Scorecard, sections: partialSections });
+      return okResponse({ status: 'partial', httpStatus: 200, _jobId: jobId, title: qt1Title, summary: qt1Summary, scorecard: qt1Scorecard, verdict: qt1Verdict, sections: partialSections });
     }
 
     // ── Step 4: Call 2 — Part B + Part C ─────────────────────────────────────
@@ -1266,7 +1297,7 @@ export const handler = async (event) => {
           httpStatus: 200,
           title:    qt1Title,
           summary:  qt1Summary,
-          scorecard: qt1Scorecard,
+          scorecard: qt1Scorecard, verdict: qt1Verdict,
           sections: partialSections,
           _warning: `Part B and Part C could not be generated: ${errSummary}`,
         });
@@ -1289,7 +1320,7 @@ export const handler = async (event) => {
         httpStatus: 200,
         title:    qt1Title,
         summary:  qt1Summary,
-        scorecard: qt1Scorecard,
+        scorecard: qt1Scorecard, verdict: qt1Verdict,
         sections: partialSections,
         _warning: timedOut ? 'Part B and Part C timed out.' : 'Part B and Part C could not be generated.',
       });
@@ -1304,7 +1335,7 @@ export const handler = async (event) => {
       log('research_request', { status: 'partial', httpStatus: 200, branch: body.branch, model, ms: Date.now() - t0 });
       return okResponse({
         status: 'partial', httpStatus: 200,
-        title: qt1Title, summary: qt1Summary, scorecard: qt1Scorecard,
+        title: qt1Title, summary: qt1Summary, scorecard: qt1Scorecard, verdict: qt1Verdict,
         sections: tagPartLabels(visiblePartA),
         _warning: 'Part B and Part C came back incomplete. Try the question again.',
       });
@@ -1399,7 +1430,7 @@ export const handler = async (event) => {
       httpStatus: 200,
       title:     qt1Title,
       summary:   qt1Summary,
-      scorecard: qt1Scorecard,
+      scorecard: qt1Scorecard, verdict: qt1Verdict,
       sections:  finalSections,
     };
 
@@ -1425,7 +1456,8 @@ export const handler = async (event) => {
     }
 
     // ── Step 2: Call 1 — Quick Take Comparison ─────────────────────────────
-    const qt2Instructions = QUICK_TAKE_COMPARISON_INSTRUCTIONS + (qt2Block ? `\n\n${qt2Block}` : '');
+    const verdictOn = isOn(features, 'platform.verdict_block');
+    const qt2Instructions = applyPromptFeatures(QUICK_TAKE_COMPARISON_INSTRUCTIONS, features) + (qt2Block ? `\n\n${qt2Block}` : '');
     const qt2Model = process.env.OPENAI_QUICK_TAKE_MODEL ?? model;
     const qt2IsReasoning = /^o\d/i.test(qt2Model);
 
@@ -1441,7 +1473,7 @@ export const handler = async (event) => {
         instructions:      qt2Instructions,
         input:             body.question,
         max_output_tokens: 1200,
-        text:              { format: SCHEMA_QUICK_TAKE },
+        text:              { format: quickTakeSchema(verdictOn) },
       };
       if (qt2IsReasoning) qt2Payload.reasoning = { effort: 'low' };
 
@@ -1487,6 +1519,8 @@ export const handler = async (event) => {
     const qt2Title    = qt2Parsed.title    || '';
     const qt2Summary  = qt2Parsed.summary  || '';
     const qt2Scorecard = qt2Parsed.scorecard || [];
+    const qt2Verdict = verdictOn ? (buildVerdict({ raw: qt2Parsed.verdict, scorecard: qt2Scorecard, question: body.question, branch: 'prompt_branch_2' }) ?? undefined) : undefined;
+    if (verdictOn && !qt2Verdict) log('verdict_missing', { branch: 'prompt_branch_2' });
 
     // ── Async split (opt-in via _async): return Call 1 immediately ──────────
     if (body._async && !body._resume) {
@@ -1499,14 +1533,14 @@ export const handler = async (event) => {
           govukBlock,
           schools: govukResult?.schools ?? [],
           schoolNames: (govukResult?.schools ?? []).map(s => s.identity?.officialName).filter(Boolean),
-          qt2Title, qt2Summary, qt2Scorecard,
+          qt2Title, qt2Summary, qt2Scorecard, qt2Verdict,
           question: body.question,
         },
         apiConfig: { model, baseUrl, apiKey, promptFile, isAdmin },
       });
       const ms = Date.now() - t0;
       log('research_request', { status: 'partial', httpStatus: 200, branch: 'prompt_branch_2', model, question: body.question.slice(0, 200), ms, govuk: { ms: govukMs, injected: govukBlock.length > 0, chars: govukBlock.length }, call1: { ms: qt2Ms, outputTokens: qt2Response?.usage?.output_tokens ?? null }, output: { title: qt2Title } });
-      return okResponse({ status: 'partial', httpStatus: 200, _jobId: jobId, title: qt2Title, summary: qt2Summary, scorecard: qt2Scorecard, sections: [] });
+      return okResponse({ status: 'partial', httpStatus: 200, _jobId: jobId, title: qt2Title, summary: qt2Summary, scorecard: qt2Scorecard, verdict: qt2Verdict, sections: [] });
     }
 
     // ── Step 3: Call 2 — Full Comparison with web search ──────────────────
@@ -1588,7 +1622,7 @@ export const handler = async (event) => {
         httpStatus: 200,
         title:     qt2Title,
         summary:   qt2Summary + '\n\n_' + (call2Err?.summary ?? 'Full comparison unavailable.') + '_',
-        scorecard: qt2Scorecard,
+        scorecard: qt2Scorecard, verdict: qt2Verdict,
         sections:  [{ heading: '1. Verdict', body: qt2Summary + '\n\n_' + (call2Err?.summary ?? '') + '_', flag: 'none' }],
       });
     }
@@ -1634,7 +1668,7 @@ export const handler = async (event) => {
       httpStatus: 200,
       title:     qt2Title,
       summary:   qt2Summary,
-      scorecard: qt2Scorecard,
+      scorecard: qt2Scorecard, verdict: qt2Verdict,
       sections:  finalSections,
     };
 
@@ -1840,6 +1874,7 @@ export const handler = async (event) => {
   // Branch 3: the headline and scorecard are COMPUTED from the table (the model's were too kind), and "Child fit" is not a table row
   if (areaAssessment) {
     result.scorecard = areaScorecard(areaAssessment);
+    if (isOn(features, 'platform.verdict_block')) result.verdict = areaVerdict(areaAssessment, body.question);   // computed, no model
     result.summary = summaryWithRealityCheck(result.summary, areaAssessment);
     for (const sec of result.sections ?? []) {
       if (/^A3\./i.test(sec.heading ?? '')) sec.body = liftChildFitOut(sec.body);

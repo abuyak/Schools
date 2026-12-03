@@ -31,6 +31,11 @@
   const premiumPoints = document.getElementById("premium-points");
   const gateNote = document.getElementById("gate-note");
   const premiumPanel = document.getElementById("premium-panel");
+  const verdictBlock = document.getElementById("verdict-block");
+  const verdictHeadline = document.getElementById("verdict-headline");
+  const verdictReason = document.getElementById("verdict-reason");
+  const verdictMatters = document.getElementById("verdict-matters");
+  const summaryLabel = document.getElementById("summary-label");
 
   // ── Section collapse/expand ───────────────────────────────────────────
 
@@ -221,6 +226,28 @@
     }
     if (!isOn("platform.feedback_form")) { var fp = document.getElementById("feedback-panel"); if (fp) fp.remove(); }
     if (!isOn("platform.paywall")) { premiumPanel.remove(); }
+    if (!isOn("platform.verdict_block")) { verdictBlock.remove(); summaryLabel.remove(); }
+  }
+
+  // The verdict block: a headline and one reason, the colour bar from the server (never the model's choice), then the scorecard chips
+  // directly under it and the old summary as "the short version". Without a verdict the header is the plain one: title, summary, chips.
+  var VERDICT_TONES = ["good", "mixed", "caution", "neutral"];
+  function renderVerdict(v) {
+    var show = !!(v && v.headline && verdictBlock.isConnected);
+    if (verdictBlock.isConnected) verdictBlock.hidden = !show;
+    if (summaryLabel.isConnected) summaryLabel.hidden = !show;
+    if (!show) {
+      resultSummary.after(scorecardEl);                       // the plain order: summary, then chips
+      return;
+    }
+    VERDICT_TONES.forEach(function (t) { verdictBlock.classList.remove("verdict-block--" + t); });
+    verdictBlock.classList.add("verdict-block--" + (VERDICT_TONES.indexOf(v.tone) >= 0 ? v.tone : "neutral"));
+    verdictHeadline.textContent = v.headline;
+    verdictReason.textContent = v.reason || "";
+    verdictReason.hidden = !v.reason;
+    verdictMatters.textContent = v.matters ? "For you: " + v.matters : "";
+    verdictMatters.hidden = !v.matters;
+    verdictBlock.after(scorecardEl);                          // chips directly under the verdict
   }
 
   function selectBranch(branch) {
@@ -674,6 +701,7 @@
       resultTitle.textContent = "Not possible to complete the request";
       resultSummary.replaceChildren();
       resultSummary.textContent = result.error;
+      renderVerdict(null);
       scorecardEl.hidden = true;
       sectionsToolbar.hidden = true;
       answerSections.replaceChildren();
@@ -683,6 +711,7 @@
     }
 
     resultTitle.textContent = result.title || "Answer";
+    renderVerdict(result.verdict);
     resultSummary.replaceChildren();
     renderBodyText(resultSummary, result.summary || "");   // paragraphs, bullets and **bold** (the header is more than one sentence)
     renderScorecard(result.scorecard || []);

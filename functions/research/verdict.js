@@ -1,0 +1,79 @@
+/**
+ * verdict.js — the verdict block at the top of an answer (feature platform.verdict_block).
+ *
+ * The verdict is a short headline plus one sentence of why. Branches 1 and 2 get the words from the model's first (cheap) call;
+ * Branch 3 builds them from the computed area assessment, with no model. The COLOUR is never the model's choice: it is worked out
+ * here from the scorecard ratings (Branch 1) or from the assessment (Branch 3); Branch 2 is neutral because "which school is
+ * better" is not a good or bad result. If the words are missing or unusable the verdict is null and the page shows its plain header.
+ */
+
+const WORDS = (n) => String(n ?? '').trim().split(/\s+/).filter(Boolean).length;
+const tidy = (s) => String(s ?? '').replace(/\*\*|__|`/g, '').replace(/\s+/g, ' ').trim();
+const cap = (s, n) => (s.length <= n ? s : `${s.slice(0, n - 1).replace(/\s+\S*$/, '')}…`);
+
+/** The model's {headline, reason}, cleaned and bounded; null if there is no usable headline. */
+export function cleanVerdict(raw) {
+  const headline = tidy(raw?.headline);
+  if (headline.length < 8 || WORDS(headline) < 2) return null;
+  return { headline: cap(headline, 160), reason: cap(tidy(raw?.reason), 260) };
+}
+
+const POINTS = { strong: 2, good: 1, mixed: 0, weak: -2 };
+
+/**
+ * good / mixed / caution from the scorecard ratings (strong, good, mixed, weak; "unknown" is ignored). null with fewer than two rated rows:
+ * a colour on one number would claim more than the data says.
+ */
+export function toneFromScorecard(scorecard) {
+  const rated = (Array.isArray(scorecard) ? scorecard : []).map(r => POINTS[String(r?.rating ?? '').toLowerCase()]).filter(n => n !== undefined);
+  if (rated.length < 2) return null;
+  const weak = rated.filter(n => n < 0).length;
+  const avg = rated.reduce((a, b) => a + b, 0) / rated.length;
+  if (weak >= 2 || avg < 0) return 'caution';
+  if (weak === 0 && avg >= 0.8) return 'good';
+  return 'mixed';
+}
+
+/** What the parent said matters to them, if the question carries it (the page joins the optional field in as "What matters to me: ..."). */
+export function mattersFromQuestion(question) {
+  const m = /What matters to me:\s*([\s\S]+)$/i.exec(String(question ?? ''));
+  return m ? cap(tidy(m[1]), 300) : '';
+}
+
+/**
+ * The verdict for Branch 1 (tone from the scorecard) or Branch 2 (tone 'neutral').
+ * @param {{raw:object, scorecard:object[], question:string, branch:string}} o
+ * @returns {{headline:string, reason:string, tone:string, matters?:string}|null}
+ */
+export function buildVerdict({ raw, scorecard, question, branch }) {
+  const v = cleanVerdict(raw);
+  if (!v) return null;
+  const tone = branch === 'prompt_branch_2' ? 'neutral' : (toneFromScorecard(scorecard) ?? 'neutral');
+  const matters = mattersFromQuestion(question);
+  return { ...v, tone, ...(matters ? { matters } : {}) };
+}
+
+/** Words for a rating of how deep the choice is. Nothing here is "good" unless the assessment says so. */
+const DEPTH = { strong: 'Strong', good: 'Good', mixed: 'Limited', weak: 'Thin' };
+
+/**
+ * Branch 3: the verdict from the computed assessment (area-schools.js assessArea). Same facts the scorecard and the reality check use.
+ * @param {object} a  the assessment
+ * @param {string} question
+ */
+export function areaVerdict(a, question) {
+  const p = a.primary.rating, s = a.secondary.rating;
+  const secondaryWords = a.secondary.all.length ? `${DEPTH[s].toLowerCase()} for secondary` : 'no state secondary within a mile';
+  const headline = `${DEPTH[p]} choice of state primaries, ${secondaryWords}`;
+  const reason = `${a.primary.open.length} of ${a.primary.all.length} state primaries and ${a.secondary.open.length} of ${a.secondary.all.length} state secondaries within a mile are Strong or Good on inspection and results, open to any child and an easy walk.`;
+  const tone = (p === 'weak' || (a.secondary.all.length && s === 'weak')) ? 'caution' : ((p === 'strong' || p === 'good') && (s === 'strong' || s === 'good')) ? 'good' : 'mixed';
+  const matters = mattersFromQuestion(question);
+  return { headline, reason, tone, ...(matters ? { matters } : {}) };
+}
+
+/** True if the words and the colour disagree (an upbeat headline on a caution bar, or the reverse). For logging, not for rewriting. */
+export function verdictToneMismatch(v) {
+  if (!v?.headline) return false;
+  const up = /\b(strong|excellent|outstanding|great|best|thriv|well[- ]run)\w*/i, down = /\b(poor|weak|avoid|not a good|struggl|concern|worrying)\w*/i;
+  return (v.tone === 'caution' && up.test(v.headline) && !down.test(v.headline)) || (v.tone === 'good' && down.test(v.headline) && !up.test(v.headline));
+}
