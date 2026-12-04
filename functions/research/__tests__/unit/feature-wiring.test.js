@@ -28,7 +28,7 @@ describe('FEATURES: repository variable -> deploy -> Lambda -> smoke test', () =
     for (const n of ['TRELLO_KEY', 'TRELLO_TOKEN', 'TRELLO_LIST_ID']) expect(workflow).toContain(`${n}: \${{ secrets.${n} }}`);
     expect(workflow).toContain('[ -n "$TRELLO_KEY" ] && [ -n "$TRELLO_TOKEN" ] && [ -n "$TRELLO_LIST_ID" ]');
     expect(workflow).toContain('OVERRIDES+=("TrelloKey=$TRELLO_KEY" "TrelloToken=$TRELLO_TOKEN" "TrelloListId=$TRELLO_LIST_ID")');
-    expect(workflow.indexOf('^[A-Za-z0-9_-]+$')).toBeLessThan(workflow.indexOf('OVERRIDES+='));
+    expect(workflow.indexOf('^[A-Za-z0-9_-]+$')).toBeLessThan(workflow.indexOf('OVERRIDES+=("TrelloKey'));
     expect(workflow).not.toMatch(/echo[^\n]*\$TRELLO_(KEY|TOKEN)/);                  // the values are never echoed
     for (const p of ['TrelloKey', 'TrelloToken']) expect(template).toMatch(new RegExp(`${p}:\\n    Type: String\\n    Default: ''\\n    NoEcho: true`));
     expect(template).toMatch(/TrelloListId:\n    Type: String\n    Default: ''/);
@@ -51,5 +51,15 @@ describe('FEATURES: repository variable -> deploy -> Lambda -> smoke test', () =
     expect(workflow).toMatch(/FEATURES: \$\{\{ vars\.FEATURES \}\}/);
     expect(smoke).toContain('process.env.FEATURES');
     expect(smoke).toContain('/api/features');
+  });
+
+  test('the deploy records the commit it ships: the short id of GITHUB_SHA, checked as hex, reaches the Lambda as APP_VERSION (not a secret)', () => {
+    const template = read('template.yaml'), workflow = read('.github/workflows/deploy.yml');
+    expect(workflow).toContain('APP_VERSION="${GITHUB_SHA:0:7}"');
+    expect(workflow).toContain('[[ "$APP_VERSION" =~ ^[0-9a-f]{7}$ ]]');
+    expect(workflow).toContain('OVERRIDES+=("AppVersion=$APP_VERSION")');
+    expect(template).toMatch(/\n  AppVersion:\n    Type: String\n    Default: ''\n/);
+    expect(/\n  AppVersion:\n([^]*?)\n  TrelloKey:/.exec(template)?.[1]).not.toContain('NoEcho');   // a commit id is not secret: it stays visible in the console
+    expect(template).toContain('APP_VERSION: !Ref AppVersion');
   });
 });

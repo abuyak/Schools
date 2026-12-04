@@ -18,6 +18,10 @@ Parameters:
     Description: >-
       Feature flags (functions/research/features.js): "id:off,id:on", e.g. "branch.4:off,platform.paywall:on".
       "defaults" (or empty) means every feature at its default. CI passes the GitHub repository variable FEATURES here.
+  AppVersion:
+    Type: String
+    Default: ''
+    Description: The short commit id this deploy ships. CI passes it; it goes on each feedback card and in the feedback log line. Empty = not recorded.
   TrelloKey:
     Type: String
     Default: ''
@@ -58,6 +62,8 @@ Globals:
         TRELLO_KEY: !Ref TrelloKey
         TRELLO_TOKEN: !Ref TrelloToken
         TRELLO_LIST_ID: !Ref TrelloListId
+        # The commit this deploy ships (feedback cards and logs say which build a defect was raised on).
+        APP_VERSION: !Ref AppVersion
 
 Resources:
 

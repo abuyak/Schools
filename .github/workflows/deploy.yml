@@ -158,6 +158,9 @@ jobs:
           fi
           echo "Feature flags for this deploy: ${F:-defaults}"
           OVERRIDES=("Features=${F:-defaults}")
+          # the commit being deployed, so each feedback ticket says which build it was raised on
+          APP_VERSION="${GITHUB_SHA:0:7}"
+          if [[ "$APP_VERSION" =~ ^[0-9a-f]{7}$ ]]; then OVERRIDES+=("AppVersion=$APP_VERSION"); echo "App version for this deploy: $APP_VERSION"; fi
           if [ -n "$TRELLO_KEY" ] && [ -n "$TRELLO_TOKEN" ] && [ -n "$TRELLO_LIST_ID" ]; then
             for V in "$TRELLO_KEY" "$TRELLO_TOKEN" "$TRELLO_LIST_ID"; do
               if ! [[ "$V" =~ ^[A-Za-z0-9_-]+$ ]]; then echo "::error::A TRELLO_* secret has a character other than letters, digits, - and _ (check for a space, quote or line break)"; exit 1; fi

@@ -2,7 +2,7 @@
  * Feedback tickets (platform.feedback_tickets): the card built for a piece of written feedback, and the call to Trello.
  * The credentials go in the Authorization header, are never in the address, the body or any return value, and a failure never throws.
  */
-import { trelloConfig, ticketFor, createFeedbackCard, resetLabelCache, MIN_TEXT } from '../../feedback-tickets.js';
+import { trelloConfig, ticketFor, createFeedbackCard, resetLabelCache, appVersion, MIN_TEXT } from '../../feedback-tickets.js';
 
 const NOW = new Date('2026-12-04T10:00:00Z');
 const form = (o = {}) => ({ name: 'feedback_submit', branch: 'prompt_branch_3', section: 'B4. Connectivity', rating: 'up', text: 'The stations table was useful but I wanted bus routes too.', email: '', ...o });
@@ -16,6 +16,19 @@ describe('trelloConfig: all three settings or nothing', () => {
     }
     expect(trelloConfig({})).toBeNull();
     expect(trelloConfig({ TRELLO_KEY: '  k ', TRELLO_TOKEN: ' t', TRELLO_LIST_ID: 'l\n' })).toEqual({ key: 'k', token: 't', listId: 'l' });
+  });
+});
+
+describe('appVersion', () => {
+  test('a plain short or full commit id passes (lower-cased); anything else is not recorded', () => {
+    expect(appVersion({ APP_VERSION: '4aa9e82' })).toBe('4aa9e82');
+    expect(appVersion({ APP_VERSION: ' 4AA9E82 ' })).toBe('4aa9e82');
+    expect(appVersion({ APP_VERSION: '4aa9e82bd96d4dd5b5a72344c778f9e7964f4847' })).toHaveLength(40);
+    for (const bad of ['', undefined, 'main', '4aa9e8', 'abc1234; ls', '4aa9e82 2026-12-04', '[x](http://evil)']) expect(appVersion({ APP_VERSION: bad })).toBe('');
+  });
+  test('the card names the build, or says it was not recorded', () => {
+    expect(ticketFor(form(), NOW, '4aa9e82').desc).toContain('- App version: 4aa9e82 (https://github.com/abuyak/Schools/commit/4aa9e82)');
+    expect(ticketFor(form(), NOW).desc).toContain('- App version: not recorded');
   });
 });
 
