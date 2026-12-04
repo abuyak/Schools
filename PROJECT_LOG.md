@@ -714,3 +714,6 @@ docs and stray `tests/async_test.txt`.
 - PR #87 now also puts the branch label on each card: `feedback-tickets.js` finds the label named "Branch N" on the list's own board (two small GETs, once per Lambda container, cached; a failed lookup is retried next time and never blocks the card). Tests: 4 new unit cases; 1081 offline.
 - Process change (user): I no longer ask the user to type "merge" or other commands; decisions are asked as clickable questions, and I keep explaining what was done and keep this log current.
 
+## 2026-12-04 — Decisions by click: merge policy and open questions
+- User decisions (answered as clicks): (1) Claude merges when CI is green, then verifies live and reports; it stops and asks first for red or skipped CI, secrets, deploy settings or production data. Recorded in CLAUDE.md. (2) No prompt rule for sensitive notes in "What matters to you" (stays as is). (3) Tighten Branch 3's B5 "Bottom line" and add a log-only check for numbers not on the page: to do. (4) Trello cards for the main feedback form only (as built).
+
