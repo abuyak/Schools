@@ -47,6 +47,20 @@ async function answered({ branch, name, status = 200, viewport, features, body }
 }
 
 const headings = (page) => page.$$eval('#answer-sections .answer-section h4', hs => hs.map(h => h.textContent));
+/** The order the page draws the sections in: grouped (official record, then the school results A3, then research or area data, then the verdict). */
+function drawnOrder(sections) {
+  const area = sections.some(x => /Part B\s*[\u2014-]\s*Area Data/i.test(x._partLabel || ''));
+  let part = 'A';
+  const tagged = sections.map(x => {
+    const m = /^Part\s+([ABC])/i.exec(x._partLabel || ''); if (m) part = m[1].toUpperCase();
+    const g = part === 'A' ? (area ? 0 : (/^A3\b/.test(x.heading) ? 1 : 0)) : part === 'B' ? 2 : 3;
+    return { g, h: x.heading };
+  });
+  return [0, 1, 2, 3].flatMap(g => tagged.filter(t => t.g === g).map(t => t.h));
+}
+const groupTitles = (page) => page.$$eval('#answer-sections .group-title', ts => ts.map(t => t.textContent));
+/** On a phone the groups start closed: this opens them all (the toolbar button), and waits for the tables to be measured. */
+const openAll = async (page) => { await page.click('#toggle-all-btn'); await page.waitForTimeout(400); };
 /** Number of markdown tables in the backend's sections (a table = a run of lines starting with "|"). */
 const tablesIn = (sections) => sections.reduce((n, s) => n + (s.body ?? '').split('\n').filter((l, i, a) => /^\s*\|/.test(l) && !(i && /^\s*\|/.test(a[i - 1]))).length, 0);
 
@@ -73,19 +87,30 @@ describe('Branch 1 — the backend\'s real response, drawn', () => {
     expect(await site.page.isVisible('#scorecard')).toBe(true);
   });
 
-  test('draws every section the backend sent, in the same order', async () => {
-    expect(await headings(site.page)).toEqual(real['b1-redriff-primary'].sections.map(s => s.heading));
+  test('draws every section the backend sent, grouped (official record, school results, research, verdict) with the backend order kept inside each group', async () => {
+    expect(await headings(site.page)).toEqual(drawnOrder(real['b1-redriff-primary'].sections));
   });
 
-  test('draws Part A, B and C dividers, each directly above A1, B1, C1', async () => {
-    const dividers = await site.page.$$eval('#answer-sections .part-divider', ds => ds.map(d => ({
-      label: d.textContent, next: d.nextElementSibling?.querySelector('h4')?.textContent.slice(0, 2),
-    })));
-    expect(dividers).toEqual([
-      { label: 'Part A — Official Record', next: 'A1' },
-      { label: 'Part B — Independent Research', next: 'B1' },
-      { label: 'Part C — Verdict & Synthesis', next: 'C1' },
-    ]);
+  test('groups the sections into four accordions in the design\'s order, each opening on the right first section', async () => {
+    expect(await groupTitles(site.page)).toEqual(['Official record', 'Academic performance', 'School life and admissions', 'Verdict and sources']);
+    const firsts = await site.page.$$eval('#answer-sections .answer-group', gs => gs.map(g => ({ id: g.id, first: g.querySelector('.answer-section h4').textContent.slice(0, 2), n: g.querySelectorAll('.answer-section').length, count: g.querySelector('.group-count').textContent })));
+    expect(firsts.map(g => g.first)).toEqual(['A1', 'A3', 'B1', 'C1']);
+    expect(firsts.map(g => g.id)).toEqual(['grp-official-record', 'grp-academic-performance', 'grp-school-life-and-admissions', 'grp-verdict-and-sources']);
+    for (const g of firsts) expect(g.count).toBe(g.n === 1 ? '1 section' : `${g.n} sections`);
+    expect(firsts.reduce((n, g) => n + g.n, 0)).toBe(real['b1-redriff-primary'].sections.length);       // none dropped, none invented
+    expect(await site.page.$$eval('#answer-sections .part-divider', d => d.length)).toBe(0);              // the group titles replace the Part labels
+  });
+
+  test('a contents list above the answer links to each group; a link opens its group and moves focus to its heading', async () => {
+    const links = await site.page.$$eval('#answer-contents a', as => as.map(a => [a.textContent, a.getAttribute('href')]));
+    expect(links.map(l => l[0])).toEqual(['Official record', 'Academic performance', 'School life and admissions', 'Verdict and sources']);
+    await site.page.click('#toggle-all-btn');                                                              // close every group first
+    expect(await site.page.$$eval('.answer-group.collapsed', g => g.length)).toBe(4);
+    await site.page.click('#answer-contents a >> nth=3');
+    expect(await site.page.$eval('#grp-verdict-and-sources .group-toggle', b => b.getAttribute('aria-expanded'))).toBe('true');
+    expect(await site.page.$$eval('.answer-group.collapsed', g => g.length)).toBe(3);                     // only that group opened
+    expect(await site.page.evaluate(() => document.activeElement.className)).toBe('group-toggle');
+    await site.page.click('#toggle-all-btn');                                                              // back to all open for the next tests
   });
 
   test('turns every markdown table into a real <table> and leaves no raw pipes or separators on screen', async () => {
@@ -152,7 +177,7 @@ describe('Branch 2 — comparison: the KS2/KS4/KS5 dividers the wiremock asked f
   });
 
   test('the dividers sit between the KS4 and KS5 tables, in page order (not bunched at the start or end)', async () => {
-    const order = await site.page.$$eval('#answer-sections > *', els => els.map(e => (e.classList.contains('phase-divider') ? 'PHASE' : e.classList.contains('part-divider') ? 'PART' : 'sec')));
+    const order = await site.page.$$eval('#grp-academic-performance .answer-group-body > *', els => els.map(e => (e.classList.contains('phase-divider') ? 'PHASE' : 'sec')));
     const phases = order.map((k, i) => (k === 'PHASE' ? i : -1)).filter(i => i >= 0);
     expect(phases[1] - phases[0]).toBeGreaterThan(1);              // at least one section between the two
     expect(order.length - phases[1]).toBeGreaterThan(1);           // and at least one after the second
@@ -179,9 +204,9 @@ describe('Branch 2 — comparison: the KS2/KS4/KS5 dividers the wiremock asked f
     expect(normal).toBe(true);                                      // real sections keep their thumbs
   });
 
-  test('every section still draws (KS5 included), and the three Parts are labelled once each', async () => {
-    expect(await headings(site.page)).toEqual(real['b2-caterham-vs-ucs'].sections.map(s => s.heading));
-    expect(await site.page.$$eval('#answer-sections .part-divider', d => d.length)).toBe(3);
+  test('every section still draws (KS5 included), in four groups', async () => {
+    expect(await headings(site.page)).toEqual(drawnOrder(real['b2-caterham-vs-ucs'].sections));
+    expect(await groupTitles(site.page)).toEqual(['Official record', 'Academic performance', 'School life and admissions', 'Verdict and sources']);
   });
 });
 
@@ -189,7 +214,7 @@ describe('Branch 3 — area report', () => {
   test('draws every section the backend sent', async () => {
     const site = await answered({ branch: 'prompt_branch_3', name: 'b3-se16-area' });
     try {
-      expect(await headings(site.page)).toEqual(real['b3-se16-area'].sections.map(s => s.heading));
+      expect(await headings(site.page)).toEqual(drawnOrder(real['b3-se16-area'].sections));
       expect(site.pageErrors).toEqual([]);
     } finally { await site.close(); }
   }, SLOW);
@@ -678,8 +703,8 @@ describe('the form', () => {
       await site.page.waitForSelector('#result-card:not([hidden])');
       await ask(site.page, { branch: 'prompt_branch_2', fields: F.b2 });
       await site.page.waitForFunction(() => document.querySelectorAll('#answer-sections .phase-divider').length === 2);
-      expect(await headings(site.page)).toEqual(real['b2-caterham-vs-ucs'].sections.map(s => s.heading));
-      expect(await site.page.$$eval('#answer-sections .part-divider', d => d.length)).toBe(3);
+      expect(await headings(site.page)).toEqual(drawnOrder(real['b2-caterham-vs-ucs'].sections));
+      expect(await groupTitles(site.page)).toEqual(['Official record', 'Academic performance', 'School life and admissions', 'Verdict and sources']);
     } finally { await site.close(); }
   }, SLOW);
 });
@@ -689,24 +714,34 @@ describe('reading a long report', () => {
   beforeAll(async () => { site = await answered({ branch: 'prompt_branch_1', name: 'b1-redriff-primary' }); }, SLOW);
   afterAll(() => site?.close());
 
-  test('"Collapse all" hides every section body and flips to "Expand all", and back', async () => {
+  test('"Collapse all" closes every group (their sections are hidden) and flips to "Expand all", and back', async () => {
     expect(await site.page.textContent('#toggle-all-btn')).toBe('Collapse all');
     await site.page.click('#toggle-all-btn');
-    expect(await site.page.$$eval('.answer-section', a => a.every(x => x.classList.contains('collapsed')))).toBe(true);
-    expect(await site.page.isVisible('.answer-section:first-of-type .answer-section-body')).toBe(false);
+    expect(await site.page.$$eval('.answer-group', g => g.every(x => x.classList.contains('collapsed')))).toBe(true);
+    expect(await site.page.$$eval('.group-toggle', b => b.every(x => x.getAttribute('aria-expanded') === 'false'))).toBe(true);
+    expect(await site.page.isVisible('.answer-section .answer-section-body >> nth=0')).toBe(false);
     expect(await site.page.textContent('#toggle-all-btn')).toBe('Expand all');
     await site.page.click('#toggle-all-btn');
-    expect(await site.page.$$eval('.answer-section.collapsed', a => a.length)).toBe(0);
+    expect(await site.page.$$eval('.answer-group.collapsed', a => a.length)).toBe(0);
     expect(await site.page.isVisible('.answer-section .answer-section-body >> nth=0')).toBe(true);
   });
 
-  test('clicking one heading toggles just that section, and the all-button follows', async () => {
+  test('clicking one group heading closes just that group, and the all-button follows', async () => {
+    await site.page.click('.group-toggle >> nth=1');
+    expect(await site.page.$$eval('.answer-group.collapsed', a => a.length)).toBe(1);
+    expect(await site.page.textContent('#toggle-all-btn')).toBe('Expand all');    // anything closed → offer to expand
+    await site.page.click('.group-toggle >> nth=1');
+    expect(await site.page.$$eval('.answer-group.collapsed', a => a.length)).toBe(0);
+    expect(await site.page.textContent('#toggle-all-btn')).toBe('Collapse all');  // all open again
+  });
+
+  test('clicking a section heading closes just that section (its group stays open and the all-button does not change)', async () => {
     await site.page.click('.answer-section >> nth=1 >> h4');
     expect(await site.page.$$eval('.answer-section.collapsed', a => a.length)).toBe(1);
-    expect(await site.page.textContent('#toggle-all-btn')).toBe('Expand all');    // anything collapsed → offer to expand
+    expect(await site.page.$$eval('.answer-group.collapsed', a => a.length)).toBe(0);
+    expect(await site.page.textContent('#toggle-all-btn')).toBe('Collapse all');
     await site.page.click('.answer-section >> nth=1 >> h4');
     expect(await site.page.$$eval('.answer-section.collapsed', a => a.length)).toBe(0);
-    expect(await site.page.textContent('#toggle-all-btn')).toBe('Collapse all');  // all open again
   });
 
   test('section thumbs send ONE event naming the section and the rating, then thank the reader', async () => {
@@ -788,6 +823,7 @@ describe('on a phone (375 px wide) — the product is mobile-first', () => {
   test('section headings are readable: never squeezed into a few characters or broken mid-word by the thumbs', async () => {
     const site = await answered({ branch: 'prompt_branch_2', name: 'b2-caterham-vs-ucs', viewport: PHONE });
     try {
+      await openAll(site.page);
       const narrow = await site.page.$$eval('#answer-sections .answer-section h4', hs => hs
         .map(h => ({ text: h.textContent, w: Math.round(h.getBoundingClientRect().width), lines: Math.round(h.getBoundingClientRect().height / parseFloat(getComputedStyle(h).lineHeight || '20')) }))
         .filter(h => h.w < 140));
@@ -802,23 +838,22 @@ describe('on a phone (375 px wide) — the product is mobile-first', () => {
     } finally { await site.close(); }
   }, SLOW);
 
-  test('on a phone the sections start closed (a short page), each heading is a real button, and Tab then Enter opens it', async () => {
+  test('on a phone the groups start closed (a short page), their headings are real buttons, Enter opens one and Space closes it; the sections inside start open', async () => {
     const site = await answered({ branch: 'prompt_branch_1', name: 'b1-redriff-primary', viewport: PHONE });
     try {
-      const state = await site.page.$$eval('#answer-sections .answer-section', as => ({ n: as.length, closed: as.filter(a => a.classList.contains('collapsed')).length,
-        expanded: [...new Set(as.map(a => a.querySelector('.section-toggle').getAttribute('aria-expanded')))] }));
-      expect(state.n).toBeGreaterThan(5);
-      expect(state.closed).toBe(state.n);
-      expect(state.expanded).toEqual(['false']);
+      expect(await groupTitles(site.page)).toEqual(['Official record', 'Academic performance', 'School life and admissions', 'Verdict and sources']);
+      expect(await site.page.$$eval('.group-toggle', b => b.map(x => x.getAttribute('aria-expanded')))).toEqual(['false', 'false', 'false', 'false']);
+      expect(await site.page.isVisible('.answer-section .answer-section-body >> nth=0')).toBe(false);
       expect(await site.page.textContent('#toggle-all-btn')).toBe('Expand all');                 // the button says what it will do
-      expect(await site.page.evaluate(() => document.documentElement.scrollHeight)).toBeLessThan(state.n * 140 + 2200);   // a short page, not thirty screens
-      // keyboard: focus the first section's button and press Enter
-      await site.page.focus('#answer-sections .answer-section .section-toggle');
+      expect(await site.page.isVisible('#answer-contents')).toBe(false);                         // on a phone the closed groups ARE the list
+      expect(await site.page.evaluate(() => document.documentElement.scrollHeight)).toBeLessThan(3200);   // a short page, not thirty screens
+      await site.page.focus('#answer-sections .group-toggle');
       await site.page.keyboard.press('Enter');
-      expect(await site.page.$eval('#answer-sections .answer-section .section-toggle', b => b.getAttribute('aria-expanded'))).toBe('true');
-      expect(await site.page.isVisible('#answer-sections .answer-section .answer-section-body')).toBe(true);
+      expect(await site.page.$eval('#answer-sections .group-toggle', b => b.getAttribute('aria-expanded'))).toBe('true');
+      expect(await site.page.isVisible('.answer-section .answer-section-body >> nth=0')).toBe(true);
+      expect(await site.page.$$eval('.answer-group:first-child .answer-section.collapsed', a => a.length)).toBe(0);
       await site.page.keyboard.press('Space');
-      expect(await site.page.$eval('#answer-sections .answer-section .section-toggle', b => b.getAttribute('aria-expanded'))).toBe('false');
+      expect(await site.page.$eval('#answer-sections .group-toggle', b => b.getAttribute('aria-expanded'))).toBe('false');
       expect(await site.page.textContent('#toggle-all-btn')).toBe('Expand all');
     } finally { await site.close(); }
   }, SLOW);
@@ -826,11 +861,12 @@ describe('on a phone (375 px wide) — the product is mobile-first', () => {
   test('on a phone a closed section shows no thumbs; opening it shows them in its heading row, and a click reports the section to analytics without closing it', async () => {
     const site = await answered({ branch: 'prompt_branch_1', name: 'b1-redriff-primary', viewport: PHONE });
     try {
+      await openAll(site.page);
       const shown = (sel) => site.page.$eval(sel, up => { const r = up.getBoundingClientRect(); return r.width > 20 && r.height > 20; });
-      expect(await site.page.$eval('.answer-section >> nth=1', a => a.classList.contains('collapsed'))).toBe(true);
+      expect(await shown('.answer-section >> nth=1 >> .sfm-up')).toBe(true);                    // open: thumbs are there
+      await site.page.click('.answer-section >> nth=1 >> .section-toggle');                      // close this one section
       expect(await site.page.$eval('.answer-section >> nth=1 >> .sfm-up', up => getComputedStyle(up.closest('.section-feedback-mini')).display)).toBe('none');
-      await site.page.click('.answer-section >> nth=1 >> .section-toggle');                      // open it
-      expect(await shown('.answer-section >> nth=1 >> .sfm-up')).toBe(true);
+      await site.page.click('.answer-section >> nth=1 >> .section-toggle');                      // open it again
       expect(await shown('.answer-section >> nth=1 >> .sfm-down')).toBe(true);
       const heading = await site.page.textContent('.answer-section >> nth=1 >> h4');
       await site.page.click('.answer-section >> nth=1 >> .sfm-down');
@@ -839,8 +875,6 @@ describe('on a phone (375 px wide) — the product is mobile-first', () => {
       expect(site.analytics.find(e => e.event === 'section_feedback')).toEqual({ event: 'section_feedback', branch: 'prompt_branch_1', section: heading, rating: 'down' });
     } finally { await site.close(); }
   }, SLOW);
-
-  const openAll = async (page) => { await page.click('#toggle-all-btn'); await page.waitForTimeout(400); };
 
   test('wide tables on a phone: a "Swipe to compare" cue shows, the row label stays in view while the figures scroll, and the cue goes at the end', async () => {
     const site = await answered({ branch: 'prompt_branch_2', name: 'b2-caterham-vs-ucs', viewport: PHONE });
@@ -914,10 +948,11 @@ describe('on a phone (375 px wide) — the product is mobile-first', () => {
     } finally { await site.close(); }
   }, SLOW);
 
-  test('on a wide screen the sections start open and the button offers to collapse them', async () => {
+  test('on a wide screen the groups and their sections start open, the contents list is shown, and the button offers to collapse them', async () => {
     const site = await answered({ branch: 'prompt_branch_1', name: 'b1-redriff-primary' });
     try {
-      expect(await site.page.$$eval('#answer-sections .answer-section.collapsed', a => a.length)).toBe(0);
+      expect(await site.page.$$eval('#answer-sections .answer-group.collapsed, #answer-sections .answer-section.collapsed', a => a.length)).toBe(0);
+      expect(await site.page.isVisible('#answer-contents')).toBe(true);
       expect(await site.page.$$eval('#answer-sections .section-toggle', bs => [...new Set(bs.map(b => b.getAttribute('aria-expanded')))])).toEqual(['true']);
       expect(await site.page.textContent('#toggle-all-btn')).toBe('Collapse all');
     } finally { await site.close(); }
