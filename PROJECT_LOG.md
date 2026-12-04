@@ -740,3 +740,11 @@ docs and stray `tests/async_test.txt`.
 - Live test: one feedback posted to `/api/feedback` created a card in the New list of the feedback board within seconds: title `[Branch 3] ...`, label Branch 3, the text quoted, branch, section and time. The test card was archived.
 - Delivery board: the cards "Feedback form creates Trello cards" and "Turn on feedback tickets" moved to Done. Still open: the Backlog card for separate tokens and rotation (the app and Claude share one never-expiring read+write token).
 
+## 2026-12-04 — Branch 1 and 2: retry when ONE research section is missing (delivery card, Backlog item 2)
+- Seen live 2026-12-03: one of four Eton runs came back without B1, and nothing noticed, because the retry guard (PR #79) only fired when ALL of Part B and C were missing.
+- Fix: each branch has a list of core research sections (`REQUIRED_RESEARCH` in `format-fixes.js`: Branch 1 B1-B4 and C1-C3; Branch 2 B1-B3 and C1-C2; B5 and C4 stay optional). One shared helper `retryMissingResearch` (used by both branches, replacing two copies) asks once more when any is missing and there is time, with a reminder that now NAMES the missing sections; it keeps the better reply (the retry is used unless it is missing more) and a retry that fails (timeout, HTTP error) can no longer cost the reply already in hand (`call2_retry_failed` is logged). If sections are still missing after the retry the answer is kept (status completed) with `_warning: "Some sections are missing from this answer: B1. Ask again if you need them."`; all missing still gives partial (Branch 1) or degraded (Branch 2) as before. Logged: `call2_missing_parts` with `missing`.
+- Cost to watch: a reply missing one section now takes a second call (about 25 s more). Look at how often `call2_missing_parts` attempt 1 appears.
+- Not changed: the page does not show `_warning` text (it is in the API response and the log).
+- Tests: 8 new acceptance and unit cases; existing retry fixtures made complete. 1094 offline, 90 browser.
+- Parked on the owner (card in Waiting on you): how the Branch 3 depth rating should treat the share of schools; options and the Kingston/Hampstead numbers are on the card. The click question was declined, so nothing was changed.
+

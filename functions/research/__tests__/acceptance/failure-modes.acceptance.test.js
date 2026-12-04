@@ -247,7 +247,9 @@ describe('Branch 3: the nearby-areas crime lookup is only an extra', () => {
 
 describe('the research call comes back WITHOUT its Part B and Part C sections (seen live: they arrived as repeated "A2. Observations")', () => {
   const mislabelled = { sections: [{ heading: 'A2. Observations', body: '- Entry points: ...' }, { heading: 'A2. Observations', body: '- Reasons to choose: ...' }, { heading: 'A4. Observations', body: '- Sources: ...' }] };
-  const good = { sections: [{ heading: 'B1. What It\'s Like to Be a Pupil', body: '- Happy.', flag: 'none' }, { heading: 'C1. School Character', body: 'x', flag: 'none' }] };
+  // a complete reply: every research section the branches require (B1-B4, C1-C3)
+  const good = { sections: ['B1. What It\'s Like to Be a Pupil', 'B2. Admissions', 'B3. Extracurricular', 'B4. Community Sentiment', 'C1. School Character', 'C2. Pros and Cons', 'C3. Best Next Moves'].map(heading => ({ heading, body: '- Scripted text for this section.', flag: 'none' })) };
+  const without = (...ids) => ({ sections: good.sections.filter(s => !ids.some(id => s.heading.startsWith(`${id}.`))) });
 
   test('Branch 1: the first reply is mislabelled, the retry is good → completed, with Parts B and C, and the retry is logged', async () => {
     const r = await runScenario('b1-redriff-primary', { model: { analysis: [mislabelled, good] } });
@@ -262,6 +264,45 @@ describe('the research call comes back WITHOUT its Part B and Part C sections (s
     expect(r.modelPayloads.indexOf(withNote[0])).toBe(r.modelPayloads.length - 1);
     expect(r.modelPayloads.some(x => /Always write every section listed below, whatever the question asks for/.test(String(x.instructions)))).toBe(true);
   }, SLOW);
+
+  test('Branch 1: ONE section missing (B1 was skipped in one of four live Eton runs) → asked again, naming it; the retry is complete → completed, no warning', async () => {
+    const r = await runScenario('b1-redriff-primary', { model: { analysis: [without('B1'), good] } });
+    expect(r.body.status).toBe('completed');
+    expect(r.body._warning).toBeUndefined();
+    expect(r.body.sections.some(s => /^B1\./.test(s.heading))).toBe(true);
+    expect(r.modelCalls.filter(c => c === 'call2')).toHaveLength(2);
+    expect(r.logs.filter(l => l.event === 'call2_missing_parts')).toEqual([expect.objectContaining({ attempt: 1, missing: ['B1'] })]);
+    const note = r.modelPayloads.filter(x => /left out these sections: B1\./.test(String(x.input)));
+    expect(note).toHaveLength(1);                                                            // only the retry, and it names the section
+  }, SLOW);
+
+  test('Branch 1: still missing after the retry → the answer is kept (completed) with a warning naming the section', async () => {
+    const r = await runScenario('b1-redriff-primary', { model: { analysis: [without('B1'), without('B1')] } });
+    expect(r.body.status).toBe('completed');
+    expect(r.body._warning).toMatch(/Some sections are missing from this answer: B1\./);
+    expect(r.body.sections.some(s => /^C1\./.test(s.heading))).toBe(true);                    // everything else is there
+    expect(r.modelCalls.filter(c => c === 'call2')).toHaveLength(2);
+    expect(r.logs.filter(l => l.event === 'call2_missing_parts').map(l => [l.attempt, l.missing])).toEqual([[1, ['B1']], [2, ['B1']]]);
+  }, SLOW);
+
+  test('Branch 1: a retry that is WORSE is not used; one that fails (HTTP 500) does not lose the first reply', async () => {
+    const worse = await runScenario('b1-redriff-primary', { model: { analysis: [without('B1'), without('B1', 'B2', 'C2')] } });
+    expect(worse.body.sections.some(s => /^B2\./.test(s.heading))).toBe(true);               // the first reply (missing only B1) was kept
+    expect(worse.body._warning).toMatch(/: B1\./);
+    const failed = await runScenario('b1-redriff-primary', { model: { analysis: [without('B1'), 500] } });
+    expect(failed.body.status).toBe('completed');
+    expect(failed.body._warning).toMatch(/: B1\./);
+    expect(failed.body.sections.some(s => /^C1\./.test(s.heading))).toBe(true);
+  }, SLOW * 2);
+
+  test('Branch 2: one section missing → asked again; still missing → the comparison is kept with a warning', async () => {
+    const fixed = await runScenario('b2-caterham-vs-ucs', { model: { analysis: [without('C2'), good] } });
+    expect(fixed.body.status).toBe('completed'); expect(fixed.body._warning).toBeUndefined();
+    expect(fixed.modelCalls.filter(c => c === 'call2')).toHaveLength(2);
+    const kept = await runScenario('b2-caterham-vs-ucs', { model: { analysis: [without('C2'), without('C2')] } });
+    expect(kept.body.status).toBe('completed');
+    expect(kept.body._warning).toMatch(/Some sections are missing from this comparison: C2\./);
+  }, SLOW * 2);
 
   test('Branch 1: a good first reply is NOT asked twice (the guard costs nothing when nothing is wrong)', async () => {
     const r = await runScenario('b1-redriff-primary', { model: { analysis: good } });

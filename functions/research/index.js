@@ -5,15 +5,20 @@ import { fetchGovDataForPrompt, renderPartA, renderPartAComparison, computeFlags
 import { fetchCrimeSummary, crimeModelBlock } from './police-uk.js';
 import { buildStationRows, stationDestinations, stationsModelBlock } from './stations.js';
 import { originNote, placeLabel } from './area-origin.js';
-import { tidySections, hasResearchParts } from './format-fixes.js';
+import { tidySections, hasResearchParts, missingResearchParts } from './format-fixes.js';
 import { buildVerdict, areaVerdict, verdictToneMismatch } from './verdict.js';
 import { areaAssessmentModelBlock, takeB5, b5Check } from './area-b5.js';
 import { trelloConfig, ticketFor, createFeedbackCard } from './feedback-tickets.js';
 
 // A research call that came back without its Part B / Part C sections is asked once more, but only while enough of the Lambda's time is left.
 const CALL2_RETRY_BUDGET_MS = 70000;
-/** Added to the question on the second attempt when Parts B/C came back missing: the same request again tends to give the same answer. */
-const CALL2_RETRY_NOTE = '[Note: your previous reply left out the Part B and Part C sections. Write every section the instructions list, in full, even if the question above asks for a short answer.]';
+/**
+ * Added to the question on the second attempt when research sections came back missing: the same request again tends to give the same answer.
+ * Names the sections when only some are missing; the plain wording when all of Part B and C are.
+ */
+const call2RetryNote = (missing, allMissing) => (allMissing || !missing?.length
+  ? '[Note: your previous reply left out the Part B and Part C sections. Write every section the instructions list, in full, even if the question above asks for a short answer.]'
+  : `[Note: your previous reply left out these sections: ${missing.join(', ')}. Write every section the instructions list, in full, even if the question above asks for a short answer.]`);
 import { resolveFeatures, isOn, applyPromptFeatures, publicFeatures, BRANCH_FEATURES, featureForEvent } from './features.js';
 import { buildAreaSchoolRows, fetchWalkingBatch, renderAreaSchools, areaSchoolsModelBlock, assessArea, areaScorecard, summaryWithRealityCheck, liftChildFitOut, splitStrengthsWeaknesses, alignC1Ratings, branch3Sources, RADIUS_MILES } from './area-schools.js';
 
@@ -237,6 +242,28 @@ Rules:
 - **Never include a dimension where data is missing for either school.** If KS2 results aren't in the pre-fetched block, don't create a "Primary outcomes" row. If SEN data is missing, skip it. A scorecard with 3 solid data-backed dimensions is far better than 5 with gaps and question marks. Only rate what you can see.
 `;
 
+
+/**
+ * One reminder retry when research sections are missing (all of them, or some the branch must return) and there is time. Keeps the better
+ * reply: the retry is used unless it is missing MORE. `send(note)` makes the request.
+ * @returns {Promise<object>} the Responses API reply to use
+ */
+async function retryMissingResearch({ response, branch, t0, send }) {
+  const sections = parseOpenAIResponse(response).sections ?? [];
+  const missing = missingResearchParts(sections, branch);
+  if (!missing.length || Date.now() - t0 >= CALL2_RETRY_BUDGET_MS) return response;
+  log('call2_missing_parts', { branch, attempt: 1, missing, headings: sections.map(sec => String(sec?.heading ?? '').slice(0, 40)) });
+  try {
+    const again = await send(call2RetryNote(missing, !hasResearchParts(sections)));
+    if (!again?.ok) return response;
+    const next = await again.json();
+    return missingResearchParts(parseOpenAIResponse(next).sections ?? [], branch).length <= missing.length ? next : response;
+  } catch (err) {
+    // the retry failing (timeout, network) must never cost the reply we already have
+    log('call2_retry_failed', { branch, reason: String(err?.name ?? 'error').slice(0, 40) });
+    return response;
+  }
+}
 
 function validatePayload(body) {
   const errors = [];
@@ -1316,12 +1343,9 @@ export const handler = async (event) => {
 
       call2Response = await call2Res.json();
       call2Ms = Date.now() - call2T0;
-      // Parts B and C missing (the model mislabelled them): ask once more if there is time
-      if (!hasResearchParts(parseOpenAIResponse(call2Response).sections) && Date.now() - t0 < CALL2_RETRY_BUDGET_MS) {
-        log('call2_missing_parts', { branch: body.branch, attempt: 1, headings: (parseOpenAIResponse(call2Response).sections ?? []).map(s => String(s?.heading ?? '').slice(0, 40)) });
-        const again = await sendCall2(CALL2_RETRY_NOTE);
-        if (again.ok) { call2Response = await again.json(); call2Ms = Date.now() - call2T0; }
-      }
+      // Research sections missing (all of them, or one the branch must return): ask once more if there is time; keeps the better reply
+      call2Response = await retryMissingResearch({ response: call2Response, branch: body.branch, t0, send: sendCall2 });
+      call2Ms = Date.now() - call2T0;
     } catch (err) {
       const timedOut = err.name === 'TimeoutError' || err.message?.includes('timed out');
       log('research_request', { status: timedOut ? 'timeout' : 'upstream_error', branch: body.branch, model, ms: Date.now() - t0 });
@@ -1351,6 +1375,9 @@ export const handler = async (event) => {
         _warning: 'Part B and Part C came back incomplete. Try the question again.',
       });
     }
+
+    const stillMissing1 = missingResearchParts(bcSections, body.branch);     // some, not all: the answer is kept and says so
+    if (stillMissing1.length) log('call2_missing_parts', { branch: body.branch, attempt: 2, missing: stillMissing1 });
 
     // Collect web search sources from Call 2
     const call2Searches = (call2Response?.output ?? [])
@@ -1443,6 +1470,7 @@ export const handler = async (event) => {
       summary:   qt1Summary,
       scorecard: qt1Scorecard, verdict: qt1Verdict,
       sections:  finalSections,
+      ...(stillMissing1.length ? { _warning: `Some sections are missing from this answer: ${stillMissing1.join(', ')}. Ask again if you need them.` } : {}),
     };
 
     return okResponse(isAdmin ? { ...result1, _trace: trace } : result1);
@@ -1561,6 +1589,7 @@ export const handler = async (event) => {
     let call2Response = null;
     let call2Ms = 0;
     let call2Err = null;
+    let stillMissing2 = [];
     try {
       const call2T0 = Date.now();
       const call2Payload = {
@@ -1589,15 +1618,16 @@ export const handler = async (event) => {
       call2Ms = Date.now() - call2T0;
       if (call2Res.ok) {
         call2Response = await call2Res.json();
-        // Parts B and C missing (the model mislabelled them): ask once more if there is time
-        if (!hasResearchParts(parseOpenAIResponse(call2Response).sections) && Date.now() - t0 < CALL2_RETRY_BUDGET_MS) {
-          log('call2_missing_parts', { branch: 'prompt_branch_2', attempt: 1, headings: (parseOpenAIResponse(call2Response).sections ?? []).map(s => String(s?.heading ?? '').slice(0, 40)) });
-          const again = await sendCall2(CALL2_RETRY_NOTE);
-          if (again.ok) { call2Response = await again.json(); call2Ms = Date.now() - call2T0; }
-        }
-        if (!hasResearchParts(parseOpenAIResponse(call2Response).sections)) {
-          log('call2_missing_parts', { branch: 'prompt_branch_2', attempt: 2, headings: (parseOpenAIResponse(call2Response).sections ?? []).map(s => String(s?.heading ?? '').slice(0, 40)) });
+        // Research sections missing (all of them, or one the branch must return): ask once more if there is time; keeps the better reply
+        call2Response = await retryMissingResearch({ response: call2Response, branch: 'prompt_branch_2', t0, send: sendCall2 });
+        call2Ms = Date.now() - call2T0;
+        const sections2 = parseOpenAIResponse(call2Response).sections ?? [];
+        if (!hasResearchParts(sections2)) {
+          log('call2_missing_parts', { branch: 'prompt_branch_2', attempt: 2, headings: sections2.map(s => String(s?.heading ?? '').slice(0, 40)) });
           call2Err = { status: 200, summary: 'The comparison came back incomplete (the research sections were missing). Try the question again.' };
+        } else {
+          stillMissing2 = missingResearchParts(sections2, 'prompt_branch_2');     // some, not all: the comparison is kept and says so
+          if (stillMissing2.length) log('call2_missing_parts', { branch: 'prompt_branch_2', attempt: 2, missing: stillMissing2 });
         }
       } else {
         const txt = await call2Res.text().catch(() => '');
@@ -1681,6 +1711,7 @@ export const handler = async (event) => {
       summary:   qt2Summary,
       scorecard: qt2Scorecard, verdict: qt2Verdict,
       sections:  finalSections,
+      ...(stillMissing2.length ? { _warning: `Some sections are missing from this comparison: ${stillMissing2.join(', ')}. Ask again if you need them.` } : {}),
     };
 
     const trace2 = {
