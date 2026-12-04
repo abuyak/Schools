@@ -996,10 +996,11 @@ input[type="email"]:focus,
 
 
 
-/* ── Phones: one tidy row per section (title, thumbs, +/−). The thumbs stay visible on a closed section: beta testers rate from the list. ── */
+/* ── Phones: one tidy row per section (title, rate, +/−), and no rating clutter on a closed section ───────────────── */
 @media (max-width: 700px) {
   .answer-section-heading-row { flex-wrap: nowrap; }
   .answer-section-heading-row h4 { flex: 1 1 auto; min-width: 0; }
   .answer-section-heading-row .section-feedback-mini { flex: none; }
   .answer-section-heading-row .sfm-label { display: none; }
+  .answer-section.collapsed .section-feedback-mini { display: none; }
 }
