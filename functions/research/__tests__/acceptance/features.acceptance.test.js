@@ -471,3 +471,39 @@ describe('branch.3.place_lookup: an area NAME instead of a postcode', () => {
     expect(pc.body.status).toBe('completed');
   }, SLOW);
 });
+
+describe('branch.3.further_out: a phase with no state school within a mile is looked for further out', () => {
+  // KT4 8PG (Cheam): primary schools only inside a mile, many secondaries within three
+  flagTest('branch.3.further_out', 'on', 'the nearest secondaries (1 to 3 miles) are listed with bands, the scorecard rates the phase from them (capped at Good), the verdict says so, and the model is told', async () => {
+    const r = await runScenario('b3-primary-only');
+    expect(r.body.status).toBe('completed');
+    const a2 = r.body.sections.find(x => /^A2/.test(x.heading)).body;
+    expect(a2).toContain('**Nearest state secondary schools, 1 to 3 miles away**');
+    expect(a2).toMatch(/\(straight line\)/);
+    const row = r.body.scorecard.find(x => x.dimension === 'State secondary depth');
+    expect(row.rating).not.toBe('unknown');
+    expect(['weak', 'mixed', 'good']).toContain(row.rating);                                   // never Strong: none is within walking reach
+    expect(row.note).toMatch(/Within 3 miles \(straight-line distances/);
+    expect(r.body.verdict.headline).toMatch(/no state secondary within a mile \(\d+ of \d+ within 3 miles/);
+    expect(r.logs.find(l => l.event === 'area_further_out')).toMatchObject({ missing: ['secondary'] });
+    expect(JSON.stringify(r.modelPayloads)).toContain('Nearest state schools of a phase with none within a mile');
+    expect(r.unmatched).toEqual([]);
+  }, SLOW);
+
+  flagTest('branch.3.further_out', 'off', 'switched off, no wider search is made (fewer requests, no second table, no mention to the model) and the missing phase is simply Not rated', async () => {
+    const on = await runScenario('b3-primary-only');
+    const off = await runScenario('b3-primary-only', { env: { FEATURES: 'branch.3.further_out:off' } });
+    const a2 = off.body.sections.find(x => /^A2/.test(x.heading)).body;
+    expect(a2).not.toContain('miles away');
+    expect(off.body.scorecard.find(x => x.dimension === 'State secondary depth')).toMatchObject({ rating: 'unknown', note: 'No state secondary school within a mile.' });
+    expect(off.body.verdict.headline).toMatch(/and no state secondary within a mile$/);
+    expect(off.logs.some(l => l.event === 'area_further_out')).toBe(false);
+    expect(off.requested.length).toBeLessThan(on.requested.length);                               // the further-out schools' lookups were not made
+    expect(JSON.stringify(off.modelPayloads)).not.toContain('Nearest state schools of a phase with none within a mile');
+  }, SLOW);
+
+  test('an area that has both phases inside the mile makes no wider search', async () => {
+    const r = await runScenario('b3-se16-area');
+    expect(r.logs.some(l => l.event === 'area_further_out')).toBe(false);
+  }, SLOW);
+});

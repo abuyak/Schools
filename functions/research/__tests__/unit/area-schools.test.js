@@ -238,19 +238,20 @@ describe('buildAreaSchoolRows: sorting, scoring and what is NOT scored', () => {
       'primary:Near Primary', 'primary:Far Primary', 'secondary:Big Secondary', 'all-through:The All-Through Academy', 'independent:Zed Independent',
     ]);
   });
-  test('independent schools are listed but never SCORED (no bands); their published facts are looked up separately (see area-independents.test.js)', async () => {
+  test('independent schools are banded like any school (see area-independents.test.js) but are not state schools', async () => {
     const { rows } = await buildAreaSchoolRows({ origin: { lat: 51.5, lon: -0.05 }, schools, deps: deps() });
-    expect(rows.find(r => r.urn === '1').bands).toEqual({});
-    expect(rows.find(r => r.urn === '1').group).toBe('independent');
+    const ind = rows.find(r => r.urn === '1');
+    expect(ind.group).toBe('independent');
+    expect(ind.independent).toBe(true);
   });
-  test('an all-through school is looked up for BOTH key stages; a primary only KS2; a secondary only KS4', async () => {
+  test('an all-through school is looked up for ALL its key stages; a primary only KS2; a secondary KS4 (and A-level if it goes to 18)', async () => {
     const urls = [];
     const fetchJson = async (u) => { urls.push(u); return { results: [] }; };
     await buildAreaSchoolRows({ origin: { lat: 51.5, lon: -0.05 }, schools, deps: deps({ fetchJson }) });
     const per = (urn) => urls.filter(u => u.includes(`%7C${urn}`)).length;
-    expect(per('3')).toBe(2);
+    expect(per('3')).toBe(3);                                       // all-through to 18: KS2, KS4 and A-level (the measures follow the key stages taught)
     expect(per('4')).toBe(1);
-    expect(per('5')).toBe(1);
+    expect(per('5')).toBe(2);                                       // a secondary to 18: Attainment 8 and A-level
     expect(per('1')).toBe(0);
   });
   test('a failing Ofsted lookup does not lose the school', async () => {

@@ -76,12 +76,20 @@ const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
 export function areaVerdict(a, question) {
   const p = a.primary.rating, s = a.secondary.rating;
   const pOpen = a.primary.open.length, sOpen = a.secondary.open.length;
-  const secondary = !a.secondary.all.length ? ', and no state secondary within a mile'
+  const pAll = a.primary.all.length, sAll = a.secondary.all.length;
+  // a phase with no school within a mile: say what was found further out (nothing is "weak" for being absent)
+  const further = (ph, label) => {
+    const f = ph.furtherOut ?? { searched: false, all: [], open: [] };
+    if (!f.searched) return `no state ${label} within a mile`;
+    return f.all.length ? `no state ${label} within a mile (${f.open.length} of ${f.all.length} within 3 miles are well-rated and open to any child)` : `no state ${label} within 3 miles`;
+  };
+  const secondary = !sAll ? `, and ${further(a.secondary, 'secondary')}`
     : sOpen === 0 ? ', but no well-rated state secondary open to any child'
     : sOpen === 1 ? ', but only 1 well-rated state secondary open to any child'
     : `, and ${sOpen} well-rated state secondaries`;
-  const base = pOpen === 0
-    ? `No well-rated state primary open to any child within a mile${secondary}`
+  const base = !pAll && !sAll ? `No state primary or secondary school within a mile${(a.primary.furtherOut?.searched || a.secondary.furtherOut?.searched) ? ` (${(a.primary.furtherOut?.all.length ?? 0) + (a.secondary.furtherOut?.all.length ?? 0) ? 'the nearest are listed further out' : 'none found within 3 miles either'})` : ''}`
+    : !pAll ? `${further(a.primary, 'primary')[0].toUpperCase()}${further(a.primary, 'primary').slice(1)}${secondary}`
+    : pOpen === 0 ? `No well-rated state primary open to any child within a mile${secondary}`
     : `${plural(pOpen, 'well-rated state primary', 'well-rated state primaries')} within a mile${secondary}`;
   // strong schools with entry criteria are not "open to any child", but a parent who can qualify wants to know (Kingston's Tiffin School):
   // selective ones are named (they come first), faith ones are counted
@@ -94,8 +102,12 @@ export function areaVerdict(a, question) {
   const headline = !entry.length ? base
     : selective.length ? `${base}; plus ${named}${extra}, strong but entry is by test${others ? `, and ${kinds}` : ''}`
     : `${base}; plus ${kinds} with entry criteria, such as ${entry[0].name} (${entry[0].restrictions.join(', ')})`;
-  const reason = `Of ${a.primary.all.length} state primaries and ${a.secondary.all.length} state secondaries within a mile, ${pOpen} and ${sOpen} are Strong or Good on inspection and results and open to any child.`;
-  const tone = (p === 'weak' || (a.secondary.all.length && s === 'weak')) ? 'caution' : ((p === 'strong' || p === 'good') && (s === 'strong' || s === 'good')) ? 'good' : 'mixed';
+  const reason = pAll || sAll
+    ? `Of ${pAll} state primaries and ${sAll} state secondaries within a mile, ${pOpen} and ${sOpen} are Strong or Good on inspection and results and open to any child.`
+    : 'No state school was found within a mile, so there is nothing to rate close by.';
+  // the colour comes from the phases that can be rated (an absent phase is not a weakness); with none rated there is no colour verdict
+  const rated = [p, s].filter(x => x && x !== 'unknown');
+  const tone = !rated.length ? 'neutral' : rated.includes('weak') ? 'caution' : rated.every(x => x === 'strong' || x === 'good') ? 'good' : 'mixed';
   const matters = mattersFromQuestion(question);
   return { headline, reason, tone, ...(matters ? { matters } : {}) };
 }

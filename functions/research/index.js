@@ -23,7 +23,7 @@ const call2RetryNote = (missing, allMissing) => (allMissing || !missing?.length
   ? '[Note: your previous reply left out the Part B and Part C sections. Write every section the instructions list, in full, even if the question above asks for a short answer.]'
   : `[Note: your previous reply left out these sections: ${missing.join(', ')}. Write every section the instructions list, in full, even if the question above asks for a short answer.]`);
 import { resolveFeatures, isOn, applyPromptFeatures, publicFeatures, BRANCH_FEATURES, featureForEvent } from './features.js';
-import { buildAreaSchoolRows, fetchWalkingBatch, renderAreaSchools, areaSchoolsModelBlock, assessArea, areaScorecard, summaryWithRealityCheck, liftChildFitOut, splitStrengthsWeaknesses, alignC1Ratings, branch3Sources, RADIUS_MILES } from './area-schools.js';
+import { buildAreaSchoolRows, missingPhases, nearestOfPhases, FURTHER_MILES, fetchWalkingBatch, renderAreaSchools, areaSchoolsModelBlock, assessArea, areaScorecard, summaryWithRealityCheck, liftChildFitOut, splitStrengthsWeaknesses, alignC1Ratings, branch3Sources, RADIUS_MILES } from './area-schools.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 
@@ -1861,12 +1861,23 @@ async function handleRequest(event) {
                 origin: { lat, lon }, schools: candidates, walking: await walkingP,
                 deps: { fetchJson: (u) => safeFetchJson(u), getOfsted: (urn) => getOfstedData(urn, { light: true }), isiLookup: isiFor, national: NATIONAL_AVG, log },
               });
-              const a2Section = renderAreaSchools(rows, { where: whereLabel, walkingAvailable, walkingReason, widened, origin });
+              // A phase with no state school inside the mile (often secondary) is looked for further out, straight-line, nearest first (branch.3.further_out)
+              let furtherRows = null;                 // null = no wider search was made
+              const missing = missingPhases(rows);
+              if (missing.length && isOn(features, 'branch.3.further_out')) {
+                try {
+                  const far = nearestOfPhases(fetchSchoolsInArea(lat, lon, FURTHER_MILES, 800).filter(isOpen), missing, rows);
+                  furtherRows = [];
+                  if (far.length) furtherRows = (await buildAreaSchoolRows({ origin: { lat, lon }, schools: far, walking: { map: null, reason: 'not requested' }, deps: { fetchJson: (u) => safeFetchJson(u), getOfsted: (urn) => getOfstedData(urn, { light: true }), isiLookup: isiFor, national: NATIONAL_AVG, log } })).rows;
+                  log('area_further_out', { missing, found: furtherRows.length });
+                } catch (err) { log('area_further_out_error', { error: String(err?.message ?? err).slice(0, 160) }); furtherRows = null; }
+              }
+              const a2Section = renderAreaSchools(rows, { where: whereLabel, walkingAvailable, walkingReason, widened, origin, further: furtherRows ?? [] });
               if (a2Section) {
                 a2Section._partLabel = 'Part A — Official Record';
                 partASections = [a2Section];
-                instructions += areaSchoolsModelBlock(rows, where, NATIONAL_AVG);
-                areaAssessment = assessArea(rows);
+                instructions += areaSchoolsModelBlock(rows, where, NATIONAL_AVG, furtherRows);
+                areaAssessment = assessArea(rows, furtherRows);
                 log('area_schools_ok', { where, candidates: candidates.length, banded: rows.filter(r => r.bands?.overall).length, walkingAvailable, widened });
               }
             } catch (err) {

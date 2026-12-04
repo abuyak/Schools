@@ -14,6 +14,8 @@ export const SCENARIOS = [
   { name: 'b2-redriff-vs-reigate',  branch: 'prompt_branch_2', question: 'Redriff Primary School vs Reigate School' },
   // Branch 3 — an area
   { name: 'b3-se16-area',           branch: 'prompt_branch_3', question: 'What are the schools like near SE16 5LQ?' },
+  // Branch 3 — an area with primary schools only inside a mile (the nearest secondaries are looked for further out)
+  { name: 'b3-primary-only',       branch: 'prompt_branch_3', question: 'What are the schools like near KT4 8PG?' },
   // Branch 4 — admissions strategy
   { name: 'b4-southwark-backup',    branch: 'prompt_branch_4', question: 'Plan backup options for secondary school admissions in Southwark', env: { FEATURES: 'branch.4:on' } }   // Branch 4 is off by default,
 ];

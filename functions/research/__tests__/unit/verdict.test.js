@@ -98,7 +98,10 @@ describe('areaVerdict (Branch 3): computed from the assessment, no model, headli
     expect(areaVerdict(a('mixed', 'good'), 'q').tone).toBe('mixed');
     expect(areaVerdict(a('weak', 'good'), 'q').tone).toBe('caution');
     expect(areaVerdict(a('strong', 'weak'), 'q').tone).toBe('caution');
-    expect(areaVerdict(a('strong', 'weak', { secAll: 0, secOpen: 0 }), 'q').tone).toBe('mixed');      // no secondary is not by itself a caution
+    // an absent phase is NOT RATED (never weak): the colour comes from the phases that exist
+    expect(areaVerdict(a('strong', 'unknown', { secAll: 0, secOpen: 0 }), 'q').tone).toBe('good');
+    expect(areaVerdict(a('weak', 'unknown', { secAll: 0, secOpen: 0 }), 'q').tone).toBe('caution');
+    expect(areaVerdict(a('unknown', 'unknown', { priAll: 0, priOpen: 0, secAll: 0, secOpen: 0 }), 'q').tone).toBe('neutral');      // nothing to rate: no colour
   });
   test('carries the parent\'s note', () => { expect(areaVerdict(a('good', 'good'), 'Q? What matters to me: a short walk.').matters).toBe('a short walk.'); });
 });

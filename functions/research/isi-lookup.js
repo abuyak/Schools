@@ -45,7 +45,7 @@ export function isiFor({ name, postcode, now = Date.now() }, data = load()) {
   if (scored.length > 1 && scored[0].overlap === scored[1].overlap) return null;        // a tie: not sure which school it is
   const j = data.judgments.byId?.[scored[0].id];
   if (!j?.url) return null;
-  return { ...j, text: isiText(j, now) };
+  return { ...j, text: isiText(j, now), stale: !j.compliance && isStale(j.date, now) };
 }
 
 const STALE_YEARS = 6;                       // the same rule as the state-school table: a grade over six years old is shown but marked out of date

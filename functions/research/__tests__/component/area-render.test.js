@@ -51,7 +51,7 @@ describe('the table', () => {
     expect(body).toMatch(/Progress 8 is not published/);
   });
   test('the intro is honest about the crow-flies radius and what is scored', () => {
-    expect(body).toMatch(/^6 schools within a mile of SE16 5LQ as the crow flies \(5 state schools banded/);
+    expect(body).toMatch(/^6 schools within a mile of SE16 5LQ as the crow flies \(5 schools banded/);
   });
 });
 
