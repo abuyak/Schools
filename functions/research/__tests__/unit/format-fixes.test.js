@@ -1,7 +1,7 @@
 /**
  * The small layout repairs for text the model writes (format-fixes.js), each in the shape seen live.
  */
-import { splitRunOnLabels, splitClosingSentence, unpipeProse, tidySections } from '../../format-fixes.js';
+import { splitRunOnLabels, splitClosingSentence, unpipeProse, tidySections, missingResearchParts, REQUIRED_RESEARCH } from '../../format-fixes.js';
 
 describe('splitRunOnLabels: a label run onto the end of the previous line starts its own paragraph', () => {
   const C2 = '**Reasons to choose this school:**\n- Outstanding inspection.\n- Diverse intake and a curriculum that connects to the local community. **Reasons to think twice:**\n- The school\'s finances are in deficit.';
@@ -85,3 +85,24 @@ describe('tidySections', () => {
     expect(tidySections(undefined)).toBeUndefined();
   });
 });
+
+describe('missingResearchParts: which required research sections a reply skipped', () => {
+  const sec = (...ids) => ids.map(id => ({ heading: `${id}. Some title`, body: 'x' }));
+  test('Branch 1 needs B1-B4 and C1-C3; B5 and C4 are optional', () => {
+    expect(REQUIRED_RESEARCH.prompt_branch_1).toEqual(['B1', 'B2', 'B3', 'B4', 'C1', 'C2', 'C3']);
+    expect(missingResearchParts(sec('B1', 'B2', 'B3', 'B4', 'C1', 'C2', 'C3'), 'prompt_branch_1')).toEqual([]);
+    expect(missingResearchParts(sec('B2', 'B3', 'B4', 'C1', 'C2', 'C3'), 'prompt_branch_1')).toEqual(['B1']);                 // the live Eton case
+    expect(missingResearchParts(sec('B1', 'B2', 'B3', 'B4', 'C1', 'C2', 'C3', 'B5', 'C4'), 'prompt_branch_1')).toEqual([]);
+    expect(missingResearchParts([], 'prompt_branch_1')).toEqual(['B1', 'B2', 'B3', 'B4', 'C1', 'C2', 'C3']);
+  });
+  test('Branch 2 needs B1-B3 and C1-C2; A sections and repeated headings do not count', () => {
+    expect(missingResearchParts(sec('B1', 'B2', 'B3', 'C1'), 'prompt_branch_2')).toEqual(['C2']);
+    expect(missingResearchParts([{ heading: 'A2. Observations' }, { heading: 'A2. Observations' }], 'prompt_branch_2')).toEqual(['B1', 'B2', 'B3', 'C1', 'C2']);
+  });
+  test('a branch with no list, and odd input, give nothing', () => {
+    expect(missingResearchParts(sec('B1'), 'prompt_branch_3')).toEqual([]);
+    expect(missingResearchParts(undefined, 'prompt_branch_9')).toEqual([]);
+    expect(missingResearchParts([null, { heading: undefined }], 'prompt_branch_1')).toHaveLength(7);
+  });
+});
+

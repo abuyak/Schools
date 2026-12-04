@@ -72,3 +72,18 @@ export function tidySections(sections) {
 export function hasResearchParts(sections) {
   return (sections ?? []).some(s => /^[BC]\d/.test(String(s?.heading ?? '')));
 }
+
+/**
+ * The research sections each branch's prompt asks for as its core. Missing ALL of them was already caught (hasResearchParts); a reply that
+ * skips ONE (B1 was left out in one of four live Eton runs) passed silently. B5/C4 (destinations, sources) are not required: they can be
+ * legitimately thin or are rebuilt by the server.
+ */
+export const REQUIRED_RESEARCH = {
+  prompt_branch_1: ['B1', 'B2', 'B3', 'B4', 'C1', 'C2', 'C3'],
+  prompt_branch_2: ['B1', 'B2', 'B3', 'C1', 'C2'],
+};
+/** The required section ids (like "B1") this reply does not contain, in order. Empty for a branch with no list. */
+export function missingResearchParts(sections, branch) {
+  const have = new Set((sections ?? []).map(s => /^([BC]\d+)\./.exec(String(s?.heading ?? ''))?.[1]).filter(Boolean));
+  return (REQUIRED_RESEARCH[branch] ?? []).filter(id => !have.has(id));
+}
