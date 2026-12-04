@@ -93,6 +93,38 @@
     formStatus.textContent = message;
   }
 
+  // ── The waiting state: how long it takes, that something is happening, and a way out ──────────────────────────────
+  var waitPanel = document.getElementById("wait-panel");
+  var waitText = document.getElementById("wait-text");
+  var cancelButton = document.getElementById("cancel-button");
+  var waitTimer = null;
+  var requestController = null;
+  // measured answer times (2026-12): one school about 35 s, a comparison about 40 s, an area about 25 s
+  var EXPECTED = { prompt_branch_1: "about 35 seconds", prompt_branch_2: "about 40 seconds", prompt_branch_3: "about 25 seconds", prompt_branch_4: "about 30 seconds" };
+
+  function startWait(branch) {
+    var t0 = Date.now();
+    var expect = EXPECTED[branch] || "about 30 seconds";
+    function tick() {
+      var s = Math.round((Date.now() - t0) / 1000);
+      waitText.textContent = "Researching your answer: " + s + " s. This usually takes " + expect + ". Please keep this page open.";
+    }
+    tick();
+    waitPanel.hidden = false;
+    clearInterval(waitTimer);
+    waitTimer = setInterval(tick, 1000);
+  }
+
+  function stopWait() {
+    clearInterval(waitTimer);
+    waitTimer = null;
+    waitPanel.hidden = true;
+  }
+
+  cancelButton.addEventListener("click", function () {
+    if (requestController) requestController.abort();
+  });
+
   // Fire-and-forget analytics event. Silently swallows all errors.
   // Sends to the local server (relative path) in dev, or to the Lambda
   // Function URL in production, since CloudFront only routes /api/research.
@@ -876,6 +908,9 @@
     submitButton.disabled = true;
     sectionsToolbar.hidden = true;
     setStatus("Researching online sources…");
+    startWait(payload.branch);
+    requestController = typeof AbortController === "function" ? new AbortController() : null;
+    cancelButton.hidden = !requestController;
     trackEvent("question_submitted", { branch: payload.branch });
     const _t0 = Date.now();
 
@@ -886,7 +921,8 @@
           "Accept": "application/json",
           "Content-Type": "application/json"
         },
-        body: JSON.stringify(payload)
+        body: JSON.stringify(payload),
+        signal: requestController ? requestController.signal : undefined
       });
 
       const result = await response.json();
@@ -894,6 +930,12 @@
       renderResult(result, getResponseStatusMessage(response, result));
       trackEvent("result_rendered", { branch: payload.branch, ms: _ms });
     } catch (error) {
+      if (error && error.name === "AbortError") {
+        // the reader cancelled: no error card, nothing to show; they can ask again
+        setStatus("Cancelled. You can change your question and ask again.");
+        trackEvent("question_cancelled", { branch: payload.branch, ms: Date.now() - _t0 });
+        return;
+      }
       renderResult(
         {
           title: "Connection problem",
@@ -913,6 +955,8 @@
         "Server research endpoint unavailable."
       );
     } finally {
+      stopWait();
+      requestController = null;
       submitButton.disabled = false;
     }
   }

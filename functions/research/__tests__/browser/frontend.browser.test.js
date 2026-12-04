@@ -323,6 +323,48 @@ describe('when the backend degrades, the page says so and keeps what it has', ()
     } finally { await site.close(); }
   }, SLOW);
 
+  test('while an answer is on its way the page says how long it takes, shows a running timer and progress bar, and clears them when the answer arrives', async () => {
+    const site = await openSite({ browser, port: server.port, respond: () => ({ status: 200, body: real['b1-redriff-primary'], delayMs: 2500 }) });
+    try {
+      await ask(site.page, { branch: 'prompt_branch_1', fields: F.b1 });
+      await site.page.waitForSelector('#wait-panel:not([hidden])');
+      expect(await site.page.isVisible('#wait-panel progress')).toBe(true);
+      expect(await site.page.textContent('#wait-text')).toMatch(/usually takes about 35 seconds/);
+      expect(await site.page.textContent('#wait-text')).toMatch(/keep this page open/i);
+      expect(await site.page.isDisabled('#submit-button')).toBe(true);
+      expect(await site.page.textContent('#form-status')).toMatch(/Researching/);
+      await site.page.waitForFunction(() => /: [12] s\./.test(document.getElementById('wait-text').textContent));     // the timer is counting
+      await site.page.waitForSelector('#result-card:not([hidden])');
+      expect(await site.page.isHidden('#wait-panel')).toBe(true);
+      expect(await site.page.isDisabled('#submit-button')).toBe(false);
+    } finally { await site.close(); }
+  }, SLOW);
+
+  test('the expected time follows the question type (an area is quicker than a comparison)', async () => {
+    const site = await openSite({ browser, port: server.port, respond: () => ({ status: 200, body: real['b3-se16-area'], delayMs: 1200 }) });
+    try {
+      await ask(site.page, { branch: 'prompt_branch_3', fields: F.b3 });
+      await site.page.waitForSelector('#wait-panel:not([hidden])');
+      expect(await site.page.textContent('#wait-text')).toMatch(/usually takes about 25 seconds/);
+      await site.page.waitForSelector('#result-card:not([hidden])');
+    } finally { await site.close(); }
+  }, SLOW);
+
+  test('Cancel stops the wait: no error card, the form is ready again, and the cancel is counted', async () => {
+    const site = await openSite({ browser, port: server.port, respond: () => ({ status: 200, body: real['b1-redriff-primary'], delayMs: 8000 }) });
+    try {
+      await ask(site.page, { branch: 'prompt_branch_1', fields: F.b1 });
+      await site.page.waitForSelector('#wait-panel:not([hidden])');
+      await site.page.click('#cancel-button');
+      await site.page.waitForSelector('#wait-panel', { state: 'hidden' });
+      expect(await site.page.textContent('#form-status')).toMatch(/Cancelled/);
+      expect(await site.page.isDisabled('#submit-button')).toBe(false);
+      expect(await site.page.isHidden('#result-card')).toBe(true);                    // nothing is drawn, and certainly not a "connection problem"
+      await site.page.waitForTimeout(300);
+      expect(site.analytics.some(e => e.event === 'question_cancelled' && e.branch === 'prompt_branch_1')).toBe(true);
+    } finally { await site.close(); }
+  }, SLOW);
+
   test('a gateway timeout (HTTP 504) tells the user to narrow the question', async () => {
     const site = await openSite({ browser, port: server.port, respond: () => ({ status: 504, body: { status: 'timeout', title: 'Timed out', summary: 'Too slow.' } }) });
     try {
