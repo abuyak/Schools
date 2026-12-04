@@ -7,6 +7,8 @@
  *
  * Settings (environment variables, set by the deploy from GitHub Actions secrets): TRELLO_KEY, TRELLO_TOKEN (needs read+write scope),
  * TRELLO_LIST_ID (the list new cards go to). None of them is ever logged.
+ * APP_VERSION (the deploy sets it to the short commit id it ships) goes on each card and in the feedback log line, so a defect can be
+ * read against the build the visitor was on. It is not secret.
  */
 
 export const MIN_TEXT = 5;
@@ -19,6 +21,13 @@ export function trelloConfig(env = process.env) {
   return key && token && listId ? { key, token, listId } : null;
 }
 
+/** The short commit id the deploy recorded, or '' (not set, or not a plain commit id: never put unchecked text on a card). */
+export function appVersion(env = process.env) {
+  const v = String(env.APP_VERSION ?? '').trim().toLowerCase();
+  return /^[0-9a-f]{7,40}$/.test(v) ? v : '';
+}
+const COMMIT_URL = 'https://github.com/abuyak/Schools/commit/';
+
 const oneLine = (s) => String(s ?? '').replace(/\s+/g, ' ').trim();
 // Trello turns "@name" into a mention that can notify a person: put a zero-width space after the @ in text we do not control
 const noMentions = (s) => String(s ?? '').replace(/@/g, '@​');
@@ -29,8 +38,9 @@ const looksLikeEmail = (s) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(s);
  * The email, if given, goes in the description in a code span (so it is not read as a mention), never in the title.
  * @param {{name?:string, branch?:string, section?:string, rating?:string, text?:string, email?:string}} f  the fields the page sent (already length-capped)
  * @param {Date} [now]
+ * @param {string} [version]  appVersion(): the build that took the feedback
  */
-export function ticketFor(f, now = new Date()) {
+export function ticketFor(f, now = new Date(), version = '') {
   if (f?.name !== 'feedback_submit') return null;                    // the thumbs on a section are counted in the logs, not ticketed
   const text = String(f.text ?? '').trim();
   if (oneLine(text).length < MIN_TEXT) return null;
@@ -48,6 +58,7 @@ export function ticketFor(f, now = new Date()) {
     `- Section: ${oneLine(noMentions(f.section)) || 'not given'}`,
     `- Rating: ${oneLine(f.rating) || 'not given'}`,
     `- Received: ${now.toISOString()}`,
+    `- App version: ${version ? `${version} (${COMMIT_URL}${version})` : 'not recorded'}`,
     ...(email && looksLikeEmail(email) ? [`- Email (optional, given by the visitor): \`${email}\``] : []),
   ];
   return { name, desc: lines.join('\n'), label: m ? tag : null };      // label = the board's "Branch N" label, if the board has one

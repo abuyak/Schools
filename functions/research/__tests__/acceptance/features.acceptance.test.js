@@ -342,6 +342,13 @@ describe('platform.feedback_tickets: a Trello card for written feedback', () => 
     expect(JSON.parse(on.calls[0].init.body)).toMatchObject({ idList: 'LISTID', name: '[Branch 1] The deprivation line confused me.' });
     expect(on.logs.find(l => l.event === 'feedback_ticket')).toMatchObject({ ok: true, status: 200 });
     expect(JSON.stringify(on.logs)).not.toMatch(/KEYVALUE|TOKENVALUE/);                           // credentials never reach a log line
+    // the build that took the feedback (APP_VERSION, set by the deploy) is on the card and in the log line; unset or odd text says "not recorded"
+    const versioned = await post(form, { ...SET, FEATURES: 'platform.feedback_tickets:on', APP_VERSION: '4aa9e82' });
+    expect(JSON.parse(versioned.calls[0].init.body).desc).toContain('- App version: 4aa9e82 (https://github.com/abuyak/Schools/commit/4aa9e82)');
+    expect(versioned.logs.find(l => l.event === 'feedback')).toMatchObject({ version: '4aa9e82' });
+    expect(JSON.parse(on.calls[0].init.body).desc).toContain('- App version: not recorded');
+    const odd = await post(form, { ...SET, FEATURES: 'platform.feedback_tickets:on', APP_VERSION: 'x; rm -rf' });
+    expect(JSON.parse(odd.calls[0].init.body).desc).toContain('- App version: not recorded');
     const thumbs = await post({ event: 'section_feedback', branch: 'prompt_branch_1', section: 'A7', rating: 'up' }, { ...SET, FEATURES: 'platform.feedback_tickets:on' });
     expect(thumbs.calls).toHaveLength(0);
     const short = await post({ ...form, text: 'ok' }, { ...SET, FEATURES: 'platform.feedback_tickets:on' });

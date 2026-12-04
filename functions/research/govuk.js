@@ -1848,6 +1848,47 @@ export async function getLAPerformanceKS4(laCode) {
   return allResults;
 }
 
+/**
+ * The events on an Ofsted provider page's timeline, newest first: {title, date, url}. Since late 2025 the timeline no longer prints the
+ * grade next to an older inspection (only "School inspection: (PDF)"), so the grade has to come from that inspection's report.
+ */
+export function parseOfstedTimeline(html) {
+  const out = [];
+  for (const m of String(html ?? '').matchAll(/<li[^>]*class="[^"]*timeline__day[^"]*"[^>]*>([\s\S]*?)<\/li>/gi)) {
+    const block = m[1];
+    const url = block.match(/href="(https:\/\/files\.ofsted\.gov\.uk\/v1\/file\/\d+)"/i)?.[1] ?? null;
+    const date = block.match(/<time>([^<]+)<\/time>/i)?.[1].trim() ?? null;
+    const title = block.match(/<\/time>\s*:\s*([^:(<]+?)\s*:?\s*\(/i)?.[1].trim() ?? '';
+    if (url && date) out.push({ title, date, url });
+  }
+  return out;
+}
+
+/**
+ * The earlier inspections worth reading for a grade when the latest one is ungraded: full inspections only (not visits, interim
+ * assessments or monitoring), newest first, skipping the latest itself. Capped: each one is a PDF download.
+ */
+export function earlierGradedCandidates(entries, latest, max = 2) {
+  return (entries ?? [])
+    .filter(e => e.url !== latest?.url && e.date !== latest?.date)
+    .filter(e => /\b(school|full|section 5)\s+inspection\b|\binspection of\b/i.test(e.title) && !/visit|interim|monitoring|progress|short|assessment/i.test(e.title))
+    .slice(0, max);
+}
+
+/** "Good", "Requires improvement" ... from a report's parsed grades (null if the report has no overall grade, as with the Nov-2025 report cards). */
+export function overallFromReportGrades(sg) {
+  const raw = String(sg?.['overall effectiveness'] ?? '').trim();
+  if (!raw) return null;
+  const g = raw.charAt(0).toUpperCase() + raw.slice(1).toLowerCase();
+  return /^(Outstanding|Good|Requires improvement|Inadequate|Excellent)$/.test(g) ? g : null;
+}
+
+/** The line that says which grade the school last had when its latest inspection was ungraded ("" if there is none to show). */
+export function lastGradedLine(ofsted) {
+  const g = ofsted?.lastGraded;
+  return g?.overall ? `Latest graded inspection: **${g.overall}**${g.date ? ` (${g.date})` : ''}${g.reportUrl ? ` — [report](${g.reportUrl})` : ''}` : '';
+}
+
 export async function getOfstedData(urn, { light = false } = {}) {
   // light: the inspection grade only (one page, no report PDF). Used for area tables of 20+ schools.
   // Provider 23 is the current Ofsted URL but is increasingly JS-rendered
@@ -2008,12 +2049,26 @@ export async function getOfstedData(urn, { light = false } = {}) {
     gradedPdfSections = await fetchAndParseOfstedPdf(timelineUrl).catch(() => null);
   }
 
+  // The latest inspection has no overall grade (an ungraded visit, or a Nov-2025 report card): look back for the last graded one,
+  // because a parent wants to know what the school was last judged, not only that it was visited.
+  let lastGraded = null;
+  if (finalOverall === 'Ungraded inspection') {
+    const latest = { url: finalReport, date: finalDate };
+    const found = await Promise.all(earlierGradedCandidates(parseOfstedTimeline(html), latest).map(async (c) => {
+      const parsed = await fetchAndParseOfstedPdf(c.url).catch(() => null);
+      const overall = overallFromReportGrades(parsed?.pdfSubGrades);
+      return overall ? { overall, date: c.date, reportUrl: c.url } : null;
+    }));
+    lastGraded = found.find(Boolean) ?? null;
+  }
+
   const pdfSg  = pdfSections?.pdfSubGrades ?? null;
   const gpdfSg = gradedPdfSections?.pdfSubGrades ?? null;
   const bestSg  = gpdfSg ?? pdfSg;  // graded PDF is the better source for sub-grades
 
   const enriched = {
     ...result,
+    lastGraded,
     // Sub-grades: HTML first, graded PDF second, main PDF last
     qualityOfEducation: result.qualityOfEducation ?? bestSg?.qualityOfEducation ?? null,
     behaviour:          result.behaviour          ?? bestSg?.behaviour          ?? null,
@@ -2585,6 +2640,7 @@ function fmtOfsted(ofsted, isIndependent) {
 
   const lines = [
     `- Overall: **${ofsted.overall}**${ofsted.date ? ` (${ofsted.date})` : ''}`,
+    ...(lastGradedLine(ofsted) ? [`- ${lastGradedLine(ofsted)}`] : []),
   ];
   // New Nov-2025 report card format
   if (ofsted.achievement)   lines.push(`- Achievement: ${ofsted.achievement}`);
@@ -3636,6 +3692,7 @@ function fmtOfstedSlim(ofsted, isIndependent) {
   if (!ofsted?.overall) return '- _Not retrieved — search reports.ofsted.gov.uk_';
 
   const lines = [`- Overall: **${ofsted.overall}**${ofsted.date ? ` (${ofsted.date})` : ''}`];
+  if (lastGradedLine(ofsted)) lines.push(`- ${lastGradedLine(ofsted)}`);
 
   // Sub-grades (whichever framework was used)
   const addGrade = (label, val) => { if (val) lines.push(`- ${label}: ${val}`); };
@@ -5521,6 +5578,7 @@ export function renderPartA(school, flags = {}) {
       // ISI data available — render same table format as Ofsted
       const lines = [];
       if (ofsted.date)         lines.push(`Inspection date: ${ofsted.date}`);
+      if (lastGradedLine(ofsted)) lines.push(`\n${lastGradedLine(ofsted)}`);
       if (ofsted.framework)    lines.push(`\nFramework: ${ofsted.framework}`);
       if (ofsted.safeguarding) lines.push(`\nSafeguarding: ${ofsted.safeguarding}`);
       lines.push('');

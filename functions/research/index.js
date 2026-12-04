@@ -8,7 +8,7 @@ import { originNote, placeLabel } from './area-origin.js';
 import { tidySections, hasResearchParts, missingResearchParts } from './format-fixes.js';
 import { buildVerdict, areaVerdict, verdictToneMismatch } from './verdict.js';
 import { areaAssessmentModelBlock, takeB5, b5Check } from './area-b5.js';
-import { trelloConfig, ticketFor, createFeedbackCard } from './feedback-tickets.js';
+import { trelloConfig, ticketFor, createFeedbackCard, appVersion } from './feedback-tickets.js';
 
 // A research call that came back without its Part B / Part C sections is asked once more, but only while enough of the Lambda's time is left.
 const CALL2_RETRY_BUDGET_MS = 70000;
@@ -1068,11 +1068,12 @@ export const handler = async (event) => {
       text: (fbBody.text || '').slice(0, 500),
       email: (fbBody.email || '').slice(0, 120)
     };
-    log('feedback', fb);
+    const version = appVersion();
+    log('feedback', { ...fb, version });
     // A Trello card for written feedback (platform.feedback_tickets). The log line above is the record; the card is a convenience and never changes the answer
     if (isOn(feedbackFlags, 'platform.feedback_tickets')) {
       const cfg = trelloConfig();
-      const ticket = ticketFor(fb);
+      const ticket = ticketFor(fb, new Date(), version);
       if (ticket && !cfg) log('feedback_ticket', { ok: false, reason: 'not_configured' });
       else if (ticket) { const r = await createFeedbackCard(ticket, { config: cfg }); log('feedback_ticket', { ok: r.ok, status: r.status ?? null, reason: r.reason ?? null, labelled: r.labelled ?? false }); }
     }
