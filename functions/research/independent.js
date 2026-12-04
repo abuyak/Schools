@@ -485,6 +485,12 @@ function parseROUReport(text) {
   };
 }
 
+/** The school's own postcode from the front of an ISI report (the first UK postcode in its first part), normalised "NW3 6XH"; null if none. Used to match a report to a GIAS school without relying on its name. */
+export function postcodeIn(text) {
+  const m = /\b([A-Z]{1,2}\d[A-Z\d]?)\s*(\d[A-Z]{2})\b/.exec(String(text ?? '').slice(0, 4000));
+  return m ? `${m[1]} ${m[2]}` : null;
+}
+
 export async function fetchAndParseISIPdf(reportUrl) {
   const t0 = Date.now();
 
@@ -521,6 +527,7 @@ export async function fetchAndParseISIPdf(reportUrl) {
 
     return {
       overall: null,  // ROU reports have no grades
+      postcode: postcodeIn(text),
       date: dateMatch ? dateMatch[0].trim() : null,
       reportUrl,
       framework: 'ISI Regulatory Compliance Inspection',
@@ -615,6 +622,7 @@ export async function fetchAndParseISIPdf(reportUrl) {
 
     // ISI-specific fields
     isIndependent:           true,
+    postcode:                postcodeIn(text),
     keyFindings,
     recommendations,
     academicJudgment,

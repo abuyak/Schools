@@ -34,6 +34,7 @@ export const FEATURES = {
   'branch.3.web_admissions': { label: 'Branch 3: web research into the admissions rules of each shortlisted school', parent: 'branch.3', default: false, kind: 'lookup', note: 'off: no web-search tool in the request and no instruction to search, so no search tokens; Access comes from the register only' },
 
   'branch.3.place_lookup': { label: 'Branch 3: find the place when an area NAME (not a postcode) is given', parent: 'branch.3', default: true, kind: 'lookup', note: 'off: no place-name lookup (postcodes.io places, OpenStreetMap); a question with no postcode gets a plain request for one, with no model call' },
+  'branch.3.further_out': { label: 'Branch 3: when a phase (primary or secondary) has no state school within a mile, look for the nearest ones up to 3 miles away', parent: 'branch.3', default: true, kind: 'lookup', note: 'off: no wider search; a missing phase is simply Not rated' },
   'branch.3.area_assessment': { label: 'Branch 3: B5, a critical AI reading of the area figures in B1 to B4 (safety, prices, who lives there, getting around)', parent: 'branch.3', default: true, kind: 'section', note: 'off: B1-B4 facts are not handed to the model, the prompt has no B5 instruction, and a B5 the model returns anyway is dropped' },
 
   'platform.analytics': { label: 'Usage analytics (branch chosen, question sent, result shown)', parent: null, default: true, kind: 'platform' },

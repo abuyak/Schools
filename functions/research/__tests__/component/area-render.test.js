@@ -47,11 +47,11 @@ describe('the table', () => {
   test('the criteria are printed under the table, the same every time', () => {
     for (const l of CRITERIA_TEXT) expect(body).toContain(l);
     expect(body).toMatch(/Strong = well above, Good = at or above, Mixed = a little below, Weak = well below/);
-    expect(CRITERIA_TEXT.join('\n').length).toBeLessThan(800);           // it was a wall of text: keep it short
+    expect(CRITERIA_TEXT.join('\n').length).toBeLessThan(1400);          // it was a wall of text: keep it short (the independent-schools note added about 450 characters)
     expect(body).toMatch(/Progress 8 is not published/);
   });
   test('the intro is honest about the crow-flies radius and what is scored', () => {
-    expect(body).toMatch(/^6 schools within a mile of SE16 5LQ as the crow flies \(5 state schools banded/);
+    expect(body).toMatch(/^6 schools within a mile of SE16 5LQ as the crow flies \(5 schools banded/);
   });
 });
 

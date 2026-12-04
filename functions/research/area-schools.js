@@ -20,10 +20,15 @@ import { eesQueryUrl, buildNamespace, loadEesMap } from './ees-school.js';
 import { splitRunOnLabels } from './format-fixes.js';
 
 export const RADIUS_MILES = 1;
+/** When a phase has no state school within RADIUS_MILES, the nearest ones are looked for this far out (straight-line distance; they need a bus or a bike). */
+export const FURTHER_MILES = 3;
+export const FURTHER_MAX = 5;                 // at most this many are listed and rated, nearest first
 export const WALK_URL = 'https://routing.openstreetmap.de/routed-foot/table/v1/driving';
 
 // ── Fixed criteria ───────────────────────────────────────────────────────────────────────────────────────────────
-export const BANDS = ['weak', 'mixed', 'good', 'strong'];           // index = score 0..3
+export const BANDS = ['weak', 'mixed', 'good', 'strong'];
+/** Which schools get bands in the table: the state schools, and independent schools (whose depth/access/evidence do not feed the area assessment). */
+export const isBanded = (r) => !!(GROUPS[r.group]?.scored || GROUPS[r.group]?.banded);           // index = score 0..3
 const OFSTED_BAND = { outstanding: 'strong', good: 'good', 'requires improvement': 'mixed', inadequate: 'weak' };
 
 /** Primary results: % meeting the expected standard in reading, writing and maths, in points vs the national figure. */
@@ -32,6 +37,15 @@ export function bandPrimaryResults(rwmPct, national) {
   const d = rwmPct - national;
   return d >= 10 ? 'strong' : d >= 0 ? 'good' : d >= -10 ? 'mixed' : 'weak';
 }
+/** Sixth-form results: the A-level average points per entry (A* = 60 ... E = 10) vs England; five points is half a grade. */
+export function bandAlevelResults(pts, national) {
+  if (pts == null || national == null) return null;
+  const d = pts - national;
+  return d >= 5 ? 'strong' : d >= 0 ? 'good' : d >= -5 ? 'mixed' : 'weak';
+}
+/** ISI's four judgments on the same four bands (its scale is not Ofsted's: about three in four ISI schools are Excellent, which the table says). */
+const ISI_BAND = { excellent: 'strong', good: 'good', sound: 'mixed', unsatisfactory: 'weak' };
+export const bandIsi = (j) => ISI_BAND[String(j ?? '').trim().toLowerCase()] ?? null;
 /** Secondary results: Attainment 8 vs the national average (Progress 8 is not published for recent cohorts). */
 export function bandSecondaryResults(att8, national) {
   if (att8 == null || national == null) return null;
@@ -100,7 +114,7 @@ export const GROUPS = {
   'all-through': { order: 3, label: 'All-through', scored: true },
   'sixth-form':  { order: 4, label: 'Sixth form',  scored: false },
   special:       { order: 5, label: 'Special',     scored: false },
-  independent:   { order: 6, label: 'Independent', scored: false },
+  independent:   { order: 6, label: 'Independent', scored: false, banded: true },     // not part of the state-school assessment (depth, access, evidence), but banded like any other school
   nursery:       { order: 7, label: 'Nursery',     scored: false },
   other:         { order: 8, label: 'Other',       scored: false },
 };
@@ -213,7 +227,26 @@ async function headline(urn, key, fetchJson) {
   if (!data.results.length) return {};
   const vars = Object.fromEntries(buildNamespace(spec, data.results).map(r => [r.variable, r.value]));
   const num = (v) => (v == null ? null : Number(String(v).replace('%', '')));
-  return key === 'KS2' ? { rwm: num(vars.PTRWM_EXP) } : { att8: num(vars.ATT8SCR) };
+  if (key === 'KS2') return { rwm: num(vars.PTRWM_EXP) };
+  if (key === 'KS5') return { alevelGrade: vars.TALLPPEGRD_ALEV_1618 && vars.TALLPPEGRD_ALEV_1618 !== 'x' ? String(vars.TALLPPEGRD_ALEV_1618) : null, alevelPts: num(vars.TALLPPE_ALEV_1618) };
+  return { att8: num(vars.ATT8SCR) };
+}
+
+/**
+ * An independent school's inspection, as the same {band, text, basis} signal a state school has: the ISI result (matched by postcode in the bundled
+ * index; its academic judgment sets the band, a report over six years old or a compliance-only report is shown but not banded), else the school's Ofsted
+ * page. GCSE is deliberately NOT looked up for an independent school: most sit IGCSEs, which the DfE's Attainment 8 leaves out, so the published number is
+ * absurdly low (University College School 15.9, Fine Arts College 11.3). A-level is regulated and counted, so that is the one results measure.
+ */
+async function independentInspection(s, urn, deps) {
+  let isi = null;
+  try { isi = deps.isiLookup?.({ name: s.EstablishmentName, postcode: s.Postcode, now: deps.now }) ?? null; } catch { isi = null; }
+  if (isi) {
+    const graded = !isi.compliance && !isi.stale ? bandIsi(isi.academic ?? isi.personal) : null;
+    return { band: graded, text: `${isi.text} · [report](${isi.url})`, basis: isi.compliance ? 'compliance' : isi.stale ? 'stale' : graded ? 'overall' : 'ungraded' };
+  }
+  const ofsted = await deps.getOfsted(urn).catch(() => null);
+  return ofsted ? inspectionSignal(ofsted, deps.now ?? Date.now()) : null;
 }
 
 /** Runs `fn` over `items`, at most `n` at a time, keeping order. */
@@ -266,23 +299,30 @@ export async function buildAreaSchoolRows({ origin, schools, deps, walking: give
     };
     row.detour = isDetour(row.straightMi, row.walk?.miles);
     row.restrictions = restrictionsOf(row);
-    if (!GROUPS[group].scored) return row;                    // listed, not scored
-
-    const wantKs2 = group === 'primary' || group === 'all-through';
-    const wantKs4 = group === 'secondary' || group === 'all-through';
-    const [ofsted, ks2, ks4] = await Promise.all([
-      getOfsted(urn).catch(() => null),
+    if (!isBanded(row)) return row;                            // listed, not banded
+    row.independent = group === 'independent';
+    const hi = Number(s.StatutoryHighAge);
+    // The results measures follow the key stages the school TEACHES: primary KS2 (reading, writing, maths); to 16 or beyond, Attainment 8 (state schools
+    // only); to 18, A-level. An independent school has A-level only (see independentInspection).
+    const wantKs2 = !row.independent && (group === 'primary' || group === 'all-through');
+    const wantKs4 = !row.independent && (group === 'secondary' || group === 'all-through');
+    const wantKs5 = (group === 'secondary' || group === 'all-through' || group === 'independent') && hi >= 18;
+    const [insp, ks2, ks4, ks5] = await Promise.all([
+      row.independent ? independentInspection(s, urn, deps) : getOfsted(urn).catch(() => null).then(o => inspectionSignal(o, deps.now ?? Date.now())),
       wantKs2 ? headline(urn, 'KS2', fetchJson) : null,
       wantKs4 ? headline(urn, 'KS4', fetchJson) : null,
+      wantKs5 ? headline(urn, 'KS5', fetchJson).catch(() => ({ failed: true })) : null,
     ]);
-    const insp = inspectionSignal(ofsted, deps.now ?? Date.now());
     row.ofsted = insp;                                        // { band, text, basis } | null
-    row.ks2 = ks2; row.ks4 = ks4;
+    row.ks2 = ks2; row.ks4 = ks4; row.ks5 = ks5;
     row.bands.inspection = insp?.band ?? null;
     row.bands.ks2 = bandPrimaryResults(ks2?.rwm, national.KS2.PTRWM_EXP);
     row.bands.ks4 = bandSecondaryResults(ks4?.att8, national.KS4.ATT8SCR);
-    row.bands.results = overallBand([row.bands.ks2, row.bands.ks4]);
-    row.bands.overall = overallBand([row.bands.inspection, row.bands.ks2, row.bands.ks4]);
+    row.bands.ks5 = bandAlevelResults(ks5?.alevelPts, national.KS5?.AVG_PTS);
+    // THE shared rule: each measure is banded against England, the results band is the average of the measures this school has, and the overall
+    // band is the average of the inspection band and the results band.
+    row.bands.results = overallBand([row.bands.ks2, row.bands.ks4, row.bands.ks5]);
+    row.bands.overall = overallBand([row.bands.inspection, row.bands.results]);
     // an overall that rests on one measure says so, rather than looking as solid as one with both
     row.bands.basis = row.bands.inspection && row.bands.results ? 'both' : row.bands.inspection ? 'inspection only' : row.bands.results ? 'results only' : null;
     return row;
@@ -292,6 +332,29 @@ export async function buildAreaSchoolRows({ origin, schools, deps, walking: give
     || (a.walk?.miles ?? a.straightMi) - (b.walk?.miles ?? b.straightMi)
     || a.name.localeCompare(b.name));
   return { rows, walkingAvailable: !!walking, walkingReason: walking ? undefined : reason };
+}
+
+// ── A phase with no state school within the mile: the nearest ones further out ────────────────────────────────────
+const PHASE_GROUPS = { primary: ['primary', 'all-through'], secondary: ['secondary', 'all-through'] };
+/** Which phases have no state school in the main (one-mile) table. ['primary'], ['secondary'], both, or none. */
+export function missingPhases(rows) {
+  return Object.keys(PHASE_GROUPS).filter(ph => !rows.some(r => PHASE_GROUPS[ph].includes(r.group) && GROUPS[r.group].scored));
+}
+/**
+ * From a wider search (GIAS index records with distanceMiles), the nearest open state schools of each MISSING phase, at most FURTHER_MAX per phase,
+ * nearest first, each school once. Schools already in the main table are skipped.
+ */
+export function nearestOfPhases(candidates, missing, rows = []) {
+  const have = new Set(rows.map(r => String(r.urn)));
+  const chosen = new Map();
+  for (const ph of missing) {
+    candidates
+      .filter(c => !have.has(String(c.urn)) && PHASE_GROUPS[ph].includes(classifySchool(c)))
+      .sort((a, b) => a.distanceMiles - b.distanceMiles)
+      .slice(0, FURTHER_MAX)
+      .forEach(c => chosen.set(String(c.urn), c));
+  }
+  return [...chosen.values()].sort((a, b) => a.distanceMiles - b.distanceMiles);
 }
 
 // ── A critical reading of the whole table ──────────────────────────────────────────────────────────────────────────
@@ -305,7 +368,9 @@ const minutesOf = (r) => r.walk?.minutes ?? (r.straightMi != null ? r.straightMi
 const byDepth = (n) => (n >= 3 ? 'strong' : n === 2 ? 'good' : n === 1 ? 'mixed' : 'weak');
 const names = (rs) => rs.map(r => r.name).join(', ');
 
-export function assessArea(rows) {
+export function assessArea(rows, further = null) {
+  const searched = Array.isArray(further);          // null = the wider search was not made (switched off, or no phase was missing)
+  further = further ?? [];
   const state = rows.filter(r => GROUPS[r.group].scored);
   const phase = (groups) => {
     const all = state.filter(r => groups.includes(r.group));
@@ -315,14 +380,22 @@ export function assessArea(rows) {
     const open = solid.filter(r => !r.restrictions?.length);
     const restricted = good.filter(r => r.restrictions?.length);
     const weak = near.filter(r => r.bands?.overall === 'weak' || r.bands?.overall === 'mixed');
-    return { all, near, good, solid, open, restricted, weak, rating: byDepth(open.length) };
+    // A phase with no state school inside the mile is looked for further out (FURTHER_MILES, straight-line, nearest first). Those schools need a bus or a
+    // bike, so they can show depth but never "Strong": the rating from them is capped at Good, and with none at all the phase is NOT RATED, never Weak.
+    const far = further.filter(r => groups.includes(r.group) && GROUPS[r.group].scored);
+    const farGood = far.filter(goodPlus);
+    const farOpen = farGood.filter(r => r.bands.basis === 'both' && !r.restrictions?.length);
+    const furtherOut = { searched, all: far, good: farGood, open: farOpen, restricted: farGood.filter(r => r.restrictions?.length), rating: far.length ? (byDepth(farOpen.length) === 'strong' ? 'good' : byDepth(farOpen.length)) : 'unknown' };
+    return { all, near, good, solid, open, restricted, weak, furtherOut, rating: all.length ? byDepth(open.length) : furtherOut.rating };
   };
   const primary = phase(['primary', 'all-through']);
   const secondary = phase(['secondary', 'all-through']);
   const openShare = secondary.good.length ? secondary.good.filter(r => !r.restrictions?.length).length / secondary.good.length : 0;
-  const access = openShare >= 0.8 ? 'strong' : openShare >= 0.6 ? 'good' : openShare >= 0.4 ? 'mixed' : 'weak';
+  const farShare = secondary.furtherOut.good.length ? secondary.furtherOut.good.filter(r => !r.restrictions?.length).length / secondary.furtherOut.good.length : 0;
+  const accessOf = (share) => (share >= 0.8 ? 'strong' : share >= 0.6 ? 'good' : share >= 0.4 ? 'mixed' : 'weak');
+  const access = secondary.all.length ? accessOf(openShare) : secondary.furtherOut.good.length ? accessOf(farShare) : 'unknown';
   const evidenceShare = state.length ? state.filter(current).length / state.length : 0;
-  const evidence = evidenceShare >= 0.75 ? 'good' : evidenceShare >= 0.5 ? 'mixed' : 'weak';
+  const evidence = !state.length ? 'unknown' : evidenceShare >= 0.75 ? 'good' : evidenceShare >= 0.5 ? 'mixed' : 'weak';
   const independents = rows.filter(r => r.group === 'independent');
   const private_ = independents.length >= 4 ? 'good' : independents.length >= 2 ? 'mixed' : 'weak';
   // Strong or Good state schools that have entry criteria (selective, faith, single-sex), either phase, once each: the "open to any child" depth
@@ -335,6 +408,14 @@ export function assessArea(rows) {
 }
 
 /** The area scorecard, computed. Same shape as the model's scorecard so the page draws it unchanged. */
+/** What the scorecard says for a phase with no state school within a mile: what was found further out (or that nothing was), and how it was rated. */
+function furtherNote(p, label) {
+  const f = p.furtherOut;
+  if (!f.searched) return `No state ${label} within a mile.`;
+  if (!f.all.length) return `No state ${label} within a mile, and none found within ${FURTHER_MILES} miles: this is not rated.`;
+  return `No state ${label} within a mile. Within ${FURTHER_MILES} miles (straight-line distances; getting there takes a bus or a bike): ${f.open.length} of ${f.all.length} are Strong or Good on both inspection and results and open to any child${f.open.length ? ` (${names(f.open)})` : ''}. Rated from these, and never above Good, because none is within walking reach.`;
+}
+
 export function areaScorecard(a) {
   const pct = (x) => `${Math.round(x * 100)}%`;
   // Only when there is something to report: a row that said "Weak" because every good school is open to all would be a false alarm
@@ -344,31 +425,41 @@ export function areaScorecard(a) {
     note: `${entry.length} Strong or Good state school${entry.length === 1 ? '' : 's'} within a ${REACHABLE_MINUTES}-minute walk ${entry.length === 1 ? 'has' : 'have'} entry criteria (${shown}). They are not counted as open to any child above, and this row is not rated: whether a child can get in depends on the test, the faith criteria or the child's sex.` }] : [];
   return [
     { dimension: 'State primary depth', rating: a.primary.rating,
-      note: `${a.primary.open.length} state primaries within a ${REACHABLE_MINUTES}-minute walk are Strong or Good on both inspection and results and open to any child (of ${a.primary.all.length} within a mile).` },
+      note: a.primary.all.length
+        ? `${a.primary.open.length} state primaries within a ${REACHABLE_MINUTES}-minute walk are Strong or Good on both inspection and results and open to any child (of ${a.primary.all.length} within a mile).`
+        : furtherNote(a.primary, 'primary school') },
     { dimension: 'State secondary depth', rating: a.secondary.rating,
       note: a.secondary.all.length
         ? `Only ${a.secondary.open.length} of ${a.secondary.all.length} state secondary schools within a mile is Strong or Good on both inspection and results and open to any child within a ${REACHABLE_MINUTES}-minute walk${a.secondary.restricted.length ? `; the others that look strong are restricted (${a.secondary.restricted.map(r => `${r.name}: ${r.restrictions.join(', ')}`).join('; ')})` : ''}.`
-        : 'No state secondary school within a mile.' },
+        : furtherNote(a.secondary, 'secondary school') },
     ...entryRow,
     { dimension: 'Access realism (secondary)', rating: a.access,
-      note: a.secondary.good.length ? `${pct(a.openShare)} of the Strong or Good secondary schools within reach are open to any child (not faith-limited, single-sex or selective). Admissions rules and oversubscription were not checked.` : 'No Strong or Good secondary school within reach to assess.' },
+      note: a.secondary.good.length ? `${pct(a.openShare)} of the Strong or Good secondary schools within reach are open to any child (not faith-limited, single-sex or selective). Admissions rules and oversubscription were not checked.`
+        : !a.secondary.all.length && a.secondary.furtherOut.good.length ? `${pct(a.secondary.furtherOut.good.filter(r => !r.restrictions?.length).length / a.secondary.furtherOut.good.length)} of the Strong or Good secondary schools within ${FURTHER_MILES} miles are open to any child (not faith-limited, single-sex or selective). Admissions rules and oversubscription were not checked.`
+        : !a.secondary.all.length ? 'No state secondary school to assess within a mile.' : 'No Strong or Good secondary school within reach to assess.' },
     { dimension: 'Evidence quality', rating: a.evidence,
-      note: `${a.currentCount} of ${a.stateCount} state schools have a graded Ofsted inspection from the last six years; the others have only an ungraded visit, an older grade, or no inspection evidence. Results are one year of attainment, not progress.` },
+      note: !a.stateCount ? 'No state school within a mile to assess.' : `${a.currentCount} of ${a.stateCount} state schools have a graded Ofsted inspection from the last six years; the others have only an ungraded visit, an older grade, or no inspection evidence. Results are one year of attainment, not progress.` },
     { dimension: 'Private options', rating: a.private,
-      note: a.independents.length ? `${a.independents.length} independent school${a.independents.length === 1 ? '' : 's'} within a mile (listed, not scored).` : 'No independent school within a mile.' },
+      note: a.independents.length ? `${a.independents.length} independent school${a.independents.length === 1 ? '' : 's'} within a mile (inspection and A-level results in the table; not part of the state-school ratings above).` : 'No independent school within a mile.' },
   ];
 }
+
+const furtherSentence = (p) => (!p.furtherOut.searched ? '' : p.furtherOut.all.length
+  ? ` Within ${FURTHER_MILES} miles (straight-line distances, so a bus or a bike), ${p.furtherOut.open.length} of ${p.furtherOut.all.length} are Strong or Good on both inspection and results and open to any child${p.furtherOut.open.length ? ` (${names(p.furtherOut.open)})` : ''}.`
+  : ` None was found within ${FURTHER_MILES} miles either.`);
 
 /** A plain-English reality check, added to the headline so an optimistic summary cannot stand alone. */
 export function realityCheckLines(a) {
   const parts = [];
   const resultsOnly = a.primary.good.filter(r => r.bands.basis !== 'both' && !r.restrictions?.length).length;
-  parts.push(`${a.primary.open.length} of ${a.primary.all.length} state primaries within a mile are Strong or Good on both inspection and results, open to any child and within a ${REACHABLE_MINUTES}-minute walk${resultsOnly ? ` (${resultsOnly} more look good on results alone, without a current graded inspection)` : ''}.`);
+  parts.push(a.primary.all.length
+    ? `${a.primary.open.length} of ${a.primary.all.length} state primaries within a mile are Strong or Good on both inspection and results, open to any child and within a ${REACHABLE_MINUTES}-minute walk${resultsOnly ? ` (${resultsOnly} more look good on results alone, without a current graded inspection)` : ''}.`
+    : `There is no state primary school within a mile.${furtherSentence(a.primary)}`);
   if (a.secondary.all.length) {
     const restricted = a.secondary.restricted.map(r => `${r.name} (${r.restrictions.join(', ')})`);
     const secResultsOnly = a.secondary.good.filter(r => r.bands.basis !== 'both' && !r.restrictions?.length);
     parts.push(`For secondary the picture is thinner: ${a.secondary.open.length} of ${a.secondary.all.length} state secondaries within a mile${a.secondary.open.length ? ` (${names(a.secondary.open)})` : ''} meet the same test${secResultsOnly.length ? `; ${names(secResultsOnly)} look${secResultsOnly.length === 1 ? 's' : ''} good on results alone, without a current graded inspection` : ''}${restricted.length ? `; the strongest-looking others are restricted: ${restricted.join('; ')}` : ''}${a.secondary.weak.length ? `; ${names(a.secondary.weak)} ${a.secondary.weak.length === 1 ? 'is' : 'are'} banded Mixed or Weak` : ''}.`);
-  } else parts.push('There is no state secondary school within a mile.');
+  } else parts.push(`There is no state secondary school within a mile.${furtherSentence(a.secondary)}`);
   parts.push(`Only ${a.currentCount} of ${a.stateCount} state schools have a graded Ofsted inspection from the last six years, and results are attainment, not progress (Progress 8 is not published), so they partly reflect who each school admits. Check admissions rules and visit before relying on any of this.`);
   return parts;
 }
@@ -387,22 +478,24 @@ const cap = (b) => (b ? b[0].toUpperCase() + b.slice(1) : '');
 const BAND_FOR_WORD = { strong: 'Strong', good: 'Good', mixed: 'Mixed', weak: 'Weak' };
 
 export const CRITERIA_TEXT = [
-  '**How the bands work** (Strong, Good, Mixed or Weak; the same rules for every state school):',
-  '- **Inspection**: the latest Ofsted grade (Outstanding = Strong, Good = Good, Requires improvement = Mixed, Inadequate = Weak). Grades over six years old are shown but not banded.',
-  '- **Results**: compared with England (primary: reading, writing and maths; secondary: Attainment 8). Strong = well above, Good = at or above, Mixed = a little below, Weak = well below. This is attainment, not progress (Progress 8 is not published), so it partly reflects who the school admits.',
-  '- **Overall**: the average of the two. Independent, special and nursery schools are listed, not scored.',
+  '**How the bands work** (Strong, Good, Mixed or Weak; the same rules for every school):',
+  '- **Inspection**: the latest Ofsted grade (Outstanding = Strong, Good = Good, Requires improvement = Mixed, Inadequate = Weak). For independent schools the ISI judgment on pupils\' academic achievement (Excellent = Strong, Good = Good, Sound = Mixed, Unsatisfactory = Weak) or, if ISI does not inspect the school, Ofsted\'s. Grades over six years old are shown but not banded. About three in four ISI schools are rated Excellent, so read the report.',
+  '- **Results**: each key stage the school teaches is compared with England: primary reading, writing and maths; secondary Attainment 8; sixth-form A-level average points. Strong = well above, Good = at or above, Mixed = a little below, Weak = well below; a school\'s results band is the average of its measures. This is attainment, not progress (Progress 8 is not published), so it partly reflects who the school admits. Independent schools are banded on A-level only: most sit IGCSEs, which the DfE\'s GCSE figure leaves out, so it comes out misleadingly low.',
+  '- **Overall**: the average of the inspection band and the results band. Special and nursery schools are listed, not scored.',
 ];
 
 function resultsCell(r) {
   const parts = [];
-  if (r.ks2?.rwm != null) parts.push(`reading, writing & maths ${r.ks2.rwm}%`);
-  if (r.ks4?.att8 != null) parts.push(`Attainment 8 ${r.ks4.att8}`);
+  if (!r.independent && r.ks2?.rwm != null) parts.push(`reading, writing & maths ${r.ks2.rwm}%`);
+  if (!r.independent && r.ks4?.att8 != null) parts.push(`Attainment 8 ${r.ks4.att8}`);       // never a GCSE figure for an independent school (IGCSEs)
+  if (r.ks5?.alevelGrade) parts.push(`A-level average grade ${r.ks5.alevelGrade}`);
   if (!parts.length) {
-    if (r.ks2?.failed || r.ks4?.failed) return '—';
+    if (r.ks2?.failed || r.ks4?.failed || r.ks5?.failed) return '—';
     const hi = Number(String(r.ages ?? '').split('–')[1]);
+    if (r.independent) return hi >= 18 ? 'no published A-level results' : '—';      // a school that stops before 18 has no A-level results; its GCSE figure is not used (see independentInspection)
     return hi && hi <= 8 ? 'n/a (infant school)' : 'no results yet';        // infants sit no KS2 tests
   }
-  return `${cap(r.bands.results)} (${parts.join(' · ')})`;
+  return r.bands.results ? `${cap(r.bands.results)} (${parts.join(' · ')})` : parts.join(' · ');
 }
 function inspectionCell(r) { return r.ofsted?.text ?? '—'; }
 function walkCell(r, walkingAvailable) {
@@ -415,23 +508,35 @@ function schoolCell(r) {
 }
 
 /** The A2 section: intro, one sorted table, criteria and distance notes. */
-export function renderAreaSchools(rows, { where, walkingAvailable, walkingReason, widened = false, origin = '' }) {
+export function renderAreaSchools(rows, { where, walkingAvailable, walkingReason, widened = false, origin = '', further = [] }) {
   if (!rows.length) return null;
   const lines = [];
-  const scored = rows.filter(r => GROUPS[r.group].scored).length;
+  const scored = rows.filter(isBanded).length;
   if (origin) lines.push(`_${origin}_\n`);
-  lines.push(`${rows.length} schools within ${widened ? '2 miles' : 'a mile'} of ${where} as the crow flies (${scored} state schools banded; the rest are listed, not scored). Sorted by phase, then by walking distance, which is the number that matters.\n`);
+  lines.push(`${rows.length} schools within ${widened ? '2 miles' : 'a mile'} of ${where} as the crow flies (${scored} schools banded; the rest are listed, not scored). Sorted by phase, then by walking distance, which is the number that matters.\n`);
   lines.push('| School | Phase · ages | Walk | Inspection | Results | Overall |');
   lines.push('|---|---|---:|---|---|---|');
+  const cellsOf = (r) => {
+    const sc = isBanded(r);
+    return `${sc ? inspectionCell(r) : '—'} | ${sc ? resultsCell(r) : '—'} | ${sc ? (r.bands.overall ? `${cap(r.bands.overall)}${r.bands.basis === 'both' ? '' : ` (${r.bands.basis})`}` : '—') : 'not scored'}`;
+  };
   for (const r of rows) {
     const phase = `${r.label}${r.ages ? ` · ${r.ages}` : ''}`;
-    const sc = GROUPS[r.group].scored;
-    lines.push(`| ${schoolCell(r)} | ${phase} | ${walkCell(r, walkingAvailable)} | ${sc ? inspectionCell(r) : '—'} | ${sc ? resultsCell(r) : '—'} | ${sc ? (r.bands.overall ? `${cap(r.bands.overall)}${r.bands.basis === 'both' ? '' : ` (${r.bands.basis})`}` : '—') : 'not scored'} |`);
+    lines.push(`| ${schoolCell(r)} | ${phase} | ${walkCell(r, walkingAvailable)} | ${cellsOf(r)} |`);
   }
   lines.push('');
   if (rows.some(r => r.detour)) lines.push('⚠ The walk is at least 1.5 times the straight-line distance (a river, railway or tunnel is in the way), so it is further than it looks on a map.\n');
   const nSecondary = rows.filter(r => r.group === 'secondary' || r.group === 'all-through').length;
   if (nSecondary < 3) lines.push(`_Only ${nSecondary === 0 ? 'no' : nSecondary} secondary or all-through school${nSecondary === 1 ? ' is' : 's are'} within a mile. Secondary schools often draw from much further away, so check the wider area before deciding._\n`);
+  if (further.length) {
+    const phases = [...new Set(further.map(r => (/^(primary)$/.test(r.group) ? 'primary' : 'secondary')))];
+    lines.push(`**Nearest state ${phases.join(' and ')} schools, ${RADIUS_MILES} to ${FURTHER_MILES} miles away**`);
+    lines.push(`_There is no state ${phases.join(' or ')} school within a mile, so the nearest are listed here, with the same bands. Distances are straight-line, not walking routes: the real journey is longer and takes a bus or a bike. These are used for the area ratings, which are capped at Good because they are not within walking reach._\n`);
+    lines.push('| School | Phase · ages | Distance | Inspection | Results | Overall |');
+    lines.push('|---|---|---:|---|---|---|');
+    for (const r of further) lines.push(`| ${schoolCell(r)} | ${r.label}${r.ages ? ` · ${r.ages}` : ''} | ${r.straightMi} mi (straight line) | ${cellsOf(r)} |`);
+    lines.push('');
+  }
   lines.push(walkingAvailable
     ? '_Walking distances use OpenStreetMap routes from the postcode centre; check the route and crossings yourself._'
     : `_*Straight-line distances (the walking-route service did not answer${walkingReason ? `: ${walkingReason}` : ''}). Rivers, railways and tunnels can make the real walk much longer._`);
@@ -441,22 +546,25 @@ export function renderAreaSchools(rows, { where, walkingAvailable, walkingReason
 }
 
 /** Compact text for the model: the same facts the reader sees, so its shortlist cannot contradict the table. */
-export function areaSchoolsModelBlock(rows, where, national) {
-  const lines = rows.map(r => {
+export function areaSchoolsModelBlock(rows, where, national, further = null) {
+  const describe = (r) => {
     const bits = [`${r.name} (URN ${r.urn})`, `${r.label}${r.ages ? ` ${r.ages}` : ''}`];
     bits.push(r.walk ? `walk ${r.walk.miles.toFixed(1)} mi/${Math.round(r.walk.minutes)} min${r.detour ? ' (LONG DETOUR vs straight line)' : ''}` : `${r.straightMi} mi straight line`);
     if (r.restrictions?.length) bits.push(`RESTRICTED: ${r.restrictions.join(', ')}`);
-    if (GROUPS[r.group].scored) {
-      bits.push(`Ofsted: ${r.ofsted?.text ?? 'none'}`);
+    if (isBanded(r)) {
+      bits.push(`${r.independent ? 'Inspection' : 'Ofsted'}: ${(r.ofsted?.text ?? 'none').replace(/ · \[report\]\([^)]*\)/, '')}`);
       if (r.ks2?.rwm != null) bits.push(`KS2 RWM expected ${r.ks2.rwm}% (national ${national.KS2.PTRWM_EXP}%)`);
       if (r.ks4?.att8 != null) bits.push(`Attainment 8 ${r.ks4.att8} (national ${national.KS4.ATT8SCR})`);
+      if (r.ks5?.alevelGrade) bits.push(`A-level average grade ${r.ks5.alevelGrade}${r.ks5.alevelPts != null ? ` (${r.ks5.alevelPts} points; England ${national.KS5?.AVG_PTS})` : ''}`);
       bits.push(`overall band: ${r.bands.overall ?? 'unscored'}`);
     } else bits.push('not scored');
     return `- ${bits.join(' | ')}`;
-  });
-  const a = assessArea(rows);
+  };
+  const lines = rows.map(describe);
+  const farLines = (further ?? []).map(describe);
+  const a = assessArea(rows, further);
   const facts = areaScorecard(a).map(x => `- ${x.dimension}: ${x.rating.toUpperCase()}. ${x.note}`).join('\n');
-  return `\n\n---\n## Pre-fetched school table for ${where} (already shown to the user as section A2; do NOT repeat or re-derive it)\n${lines.join('\n')}\n\n## Computed area assessment (fixed rules; your summary, A1, A4 and C1 MUST agree with these ratings; never call an area good where they say mixed or weak)\n${facts}\n---\n`;
+  return `\n\n---\n## Pre-fetched school table for ${where} (already shown to the user as section A2; do NOT repeat or re-derive it)\n${lines.join('\n')}${farLines.length ? `\n\n## Nearest state schools of a phase with none within a mile (1 to ${FURTHER_MILES} miles, straight-line; need a bus or a bike; also shown in A2)\n${farLines.join('\n')}` : ''}\n\n## Computed area assessment (fixed rules; your summary, A1, A4 and C1 MUST agree with these ratings; never call an area good where they say mixed or weak)\n${facts}\n---\n`;
 }
 
 /**
