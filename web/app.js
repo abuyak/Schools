@@ -748,6 +748,8 @@
     }
 
     if (response.status === 429) {
+      // our own daily limit says so in words the visitor can use; any other 429 is the research provider
+      if (result && result.status === "rate_limited" && result.message) return result.message;
       return "Research provider is rate-limiting requests. Please retry shortly.";
     }
 

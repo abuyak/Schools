@@ -9,6 +9,7 @@ import { tidySections, hasResearchParts, missingResearchParts } from './format-f
 import { buildVerdict, areaVerdict, verdictToneMismatch } from './verdict.js';
 import { areaAssessmentModelBlock, takeB5, b5Check } from './area-b5.js';
 import { trelloConfig, ticketFor, createFeedbackCard, appVersion } from './feedback-tickets.js';
+import { rateLimitConfig, checkLimits, limitMessage } from './rate-limit.js';
 
 // A research call that came back without its Part B / Part C sections is asked once more, but only while enough of the Lambda's time is left.
 const CALL2_RETRY_BUDGET_MS = 70000;
@@ -1127,6 +1128,21 @@ export const handler = async (event) => {
   if (branchFeature && !isOn(features, branchFeature)) {
     log('research_request', { status: 'feature_off', httpStatus: 404, branch: body.branch, feature: branchFeature });
     return errorResponse(404, { error: 'This question path is not available right now.', feature: branchFeature });
+  }
+
+  // ── Daily limit on answers (rate-limit.js): counted before any lookup or model call, so a refused request costs nothing ────────────
+  // Not applied to the admin key. Any failure of the counter lets the request through (we never block a visitor for our own fault).
+  if (!isAdmin && isOn(features, 'platform.rate_limit')) {
+    const limitCfg = rateLimitConfig();
+    if (limitCfg) {
+      const verdict = await checkLimits({ ip: event.requestContext?.http?.sourceIp ?? null, config: limitCfg });
+      if (verdict.error) log('rate_limit_error', { error: verdict.error });
+      if (!verdict.allowed) {
+        log('research_request', { status: 'rate_limited', httpStatus: 429, branch: body.branch, scope: verdict.scope, limit: verdict.limit });
+        const message = limitMessage(verdict.scope, verdict.limit);
+        return errorResponse(429, { status: 'rate_limited', httpStatus: 429, scope: verdict.scope, limit: verdict.limit, message, title: 'Daily limit reached', summary: message });
+      }
+    }
   }
 
   const baseUrl = (process.env.OPENAI_BASE_URL ?? 'https://api.openai.com/v1').replace(/\/$/, '');

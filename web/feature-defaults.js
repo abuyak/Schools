@@ -13,5 +13,6 @@ window.SS_FEATURE_DEFAULTS = {
   "platform.feedback_tickets": false,
   "platform.section_feedback": true,
   "platform.verdict_block": true,
+  "platform.rate_limit": true,
   "platform.paywall": false
 };

@@ -302,6 +302,17 @@ describe('when the backend degrades, the page says so and keeps what it has', ()
     } finally { await site.close(); }
   }, SLOW);
 
+  test('our own daily limit (HTTP 429, status rate_limited) says so in plain words, not "the research provider"', async () => {
+    const body = { status: 'rate_limited', httpStatus: 429, scope: 'visitor', limit: 10, message: "You have used today's 10 answers. Please come back tomorrow.", title: 'Daily limit reached', summary: "You have used today's 10 answers. Please come back tomorrow." };
+    const site = await answered({ branch: 'prompt_branch_1', name: 'unused', status: 429, body });
+    try {
+      expect(await site.page.textContent('#result-title')).toBe('Daily limit reached');
+      expect(await site.page.textContent('#result-summary')).toContain("today's 10 answers");
+      expect(await site.page.textContent('#form-status')).toBe("You have used today's 10 answers. Please come back tomorrow.");
+      expect(await site.page.textContent('#form-status')).not.toMatch(/provider/i);
+    } finally { await site.close(); }
+  }, SLOW);
+
   test('a gateway timeout (HTTP 504) tells the user to narrow the question', async () => {
     const site = await openSite({ browser, port: server.port, respond: () => ({ status: 504, body: { status: 'timeout', title: 'Timed out', summary: 'Too slow.' } }) });
     try {
