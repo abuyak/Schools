@@ -116,18 +116,27 @@ describe('verdictToneMismatch: an upbeat headline on a caution bar (or the rever
 
 describe('areaVerdict: strong schools with entry criteria are mentioned (Kingston)', () => {
   const base = { primary: { rating: 'mixed', open: { length: 1 }, all: { length: 10 } }, secondary: { rating: 'weak', open: { length: 0 }, all: { length: 2 } } };
-  test('one such school is named, with its criteria, after the open-school counts', () => {
-    const v = areaVerdict({ ...base, restrictedAll: [{ name: 'Tiffin School', restrictions: ['boys only', 'selective'] }] }, 'q');
-    expect(v.headline).toBe('1 well-rated state primary within a mile, but no well-rated state secondary open to any child; plus Tiffin School (boys only, selective), strong but entry is by its criteria');
+  const head = '1 well-rated state primary within a mile, but no well-rated state secondary open to any child';
+  const tiffin = { name: 'Tiffin School', restrictions: ['boys only', 'selective'] };
+  const faith = (n) => ({ name: `Faith School ${n}`, restrictions: ['faith'] });
+  test('a selective school is named with its criteria; faith schools are only counted', () => {
+    expect(areaVerdict({ ...base, restrictedAll: [tiffin] }, 'q').headline).toBe(`${head}; plus Tiffin School (boys only, selective), strong but entry is by test`);
+    expect(areaVerdict({ ...base, restrictedAll: [tiffin, faith(1), faith(2), faith(3), faith(4)] }, 'q').headline)
+      .toBe(`${head}; plus Tiffin School (boys only, selective), strong but entry is by test, and 4 faith or single-sex schools`);
+    expect(areaVerdict({ ...base, restrictedAll: [tiffin, faith(1)] }, 'q').headline).toMatch(/, and 1 faith or single-sex school$/);
   });
-  test('several are counted and one is named; none leaves the headline as it was', () => {
-    const many = areaVerdict({ ...base, restrictedAll: [{ name: 'Tiffin School', restrictions: ['selective'] }, { name: "Tiffin Girls'", restrictions: ['selective'] }] }, 'q');
-    expect(many.headline).toMatch(/; plus 2 strong schools with entry criteria, such as Tiffin School \(selective\)$/);
-    expect(areaVerdict({ ...base, restrictedAll: [] }, 'q').headline).toBe('1 well-rated state primary within a mile, but no well-rated state secondary open to any child');
-    expect(areaVerdict(base, 'q').headline).not.toMatch(/plus/);                                  // old callers without the field
+  test('two selective schools are both named; more are counted', () => {
+    const girls = { name: "Tiffin Girls'", restrictions: ['girls only', 'selective'] };
+    expect(areaVerdict({ ...base, restrictedAll: [tiffin, girls] }, 'q').headline).toMatch(/; plus Tiffin School \(boys only, selective\) and Tiffin Girls' \(girls only, selective\), strong but entry is by test$/);
+    const third = { name: 'Grammar Three', restrictions: ['selective'] };
+    expect(areaVerdict({ ...base, restrictedAll: [tiffin, girls, third] }, 'q').headline).toMatch(/ and 1 more selective, strong but entry is by test$/);
+  });
+  test('faith schools only: counted, with one example; none leaves the headline as it was', () => {
+    expect(areaVerdict({ ...base, restrictedAll: [faith(1), faith(2)] }, 'q').headline).toBe(`${head}; plus 2 faith or single-sex schools with entry criteria, such as Faith School 1 (faith)`);
+    expect(areaVerdict({ ...base, restrictedAll: [] }, 'q').headline).toBe(head);
+    expect(areaVerdict(base, 'q').headline).not.toMatch(/plus/);                                   // old callers without the field
   });
   test('the colour is unchanged by them (it still follows the open-school depth)', () => {
-    expect(areaVerdict({ ...base, restrictedAll: [{ name: 'T', restrictions: ['selective'] }] }, 'q').tone).toBe('caution');
+    expect(areaVerdict({ ...base, restrictedAll: [tiffin] }, 'q').tone).toBe('caution');
   });
 });
-

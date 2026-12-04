@@ -755,3 +755,8 @@ docs and stray `tests/async_test.txt`.
 - Tests: area-assessment and verdict unit cases for Kingston-style data; the three tests that pinned the five-row scorecard now expect the sixth row when such schools exist. 1100 offline, 90 browser.
 - Also live: PR #92 (retry when one research section is missing) deployed green (run 47323694982). It cannot be forced live; watch the log for `call2_missing_parts`.
 
+## 2026-12-04 — Kingston follow-up: selective schools lead, the entry-criteria row is unrated
+- PR #93 deployed (run 47326651851, green) and was checked live on Kingston KT1, Hampstead NW3 and Manchester M20 2RA. It worked mechanically but read wrongly: the five "strong schools with entry criteria" in Kingston were mostly FAITH primaries, so the headline named "St John's C of E Primary School (faith)" and buried Tiffin School (selective, the grammar school the owner meant), and the new scorecard row said "Strong", which over-claims (a faith or selective school is only an option if the child qualifies).
+- Fix: selective schools sort first (`restrictedAll`); the headline names up to two selective schools with their criteria and only COUNTS the faith or single-sex ones ("...; plus Tiffin School (boys only, selective), strong but entry is by test, and 4 faith or single-sex schools"); with faith only it counts them and gives one example; the scorecard row is `unknown` (not rated) and its note names three schools at most (selective first) and says why it is not rated. C1 will show "Unknown" for that row. The depth rating rule is still unchanged.
+- Tests: new headline cases (one, two, many selective; faith only; none), ordering and name-cap cases; 1103 offline, 90 browser.
+

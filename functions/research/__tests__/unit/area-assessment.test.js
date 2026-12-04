@@ -81,7 +81,7 @@ describe('the pasted SE16 case: what a critical reader sees', () => {
   test('the scorecard is computed: same shape the page draws, notes carry the numbers, secondary is not rated good', () => {
     const sc = areaScorecard(a);
     expect(sc.map(x => x.dimension)).toEqual(['State primary depth', 'State secondary depth', 'Schools with entry criteria', 'Access realism (secondary)', 'Evidence quality', 'Private options']);
-    expect(sc.every(x => ['strong', 'good', 'mixed', 'weak'].includes(x.rating) && x.note.length > 20)).toBe(true);
+    expect(sc.every(x => (x.dimension === 'Schools with entry criteria' ? ['unknown'] : ['strong', 'good', 'mixed', 'weak']).includes(x.rating) && x.note.length > 20)).toBe(true);
     const sec = sc.find(x => x.dimension === 'State secondary depth');
     expect(sec.rating).toBe('mixed');
     expect(sec.note).toMatch(/Only 1 of 6 state secondary schools/);
@@ -208,12 +208,28 @@ describe('schools with entry criteria are not invisible (Kingston: Tiffin School
     expect(sc.map(x => x.dimension)).toEqual(['State primary depth', 'State secondary depth', 'Schools with entry criteria', 'Access realism (secondary)', 'Evidence quality', 'Private options']);
     const row_ = sc.find(x => x.dimension === 'Schools with entry criteria');
     expect(row_.note).toMatch(/^1 Strong or Good state school within a 25-minute walk has entry criteria \(Tiffin School: /);
-    expect(row_.note).toMatch(/not counted as open to any child/);
+    expect(row_.rating).toBe('unknown');                                                          // not rated: it depends on the child
+    expect(row_.note).toMatch(/not counted as open to any child above, and this row is not rated/);
     expect(sc.find(x => x.dimension === 'State secondary depth').rating).toBe('weak');          // the rule is NOT changed: 0 of 2 open
   });
   test('no such schools: no row at all (a red "Weak" for "every good school is open" would be a false alarm)', () => {
     const open = [row('A Primary', 'primary', 8, 'strong'), row('A Secondary', 'secondary', 12, 'good')];
     expect(areaScorecard(assessArea(open)).map(x => x.dimension)).not.toContain('Schools with entry criteria');
+  });
+});
+
+describe('entry-criteria schools: selective first, and a long list is cut', () => {
+  const faith = (i) => row(`Faith School ${i}`, 'primary', 8 + i, 'strong', { admissions: 'Non-selective', gender: 'Mixed' });
+  test('selective schools come first in restrictedAll, whatever the order of the table', () => {
+    const rows = [row('Faith One', 'primary', 6, 'strong'), row('Tiffin', 'secondary', 13, 'strong', { admissions: 'Selective' })];
+    rows[0].restrictions = ['faith'];
+    const a = assessArea(rows);
+    expect(a.restrictedAll.map(r => r.name)).toEqual(['Tiffin', 'Faith One']);
+  });
+  test('the scorecard note names three at most and counts the rest', () => {
+    const rows = [1, 2, 3, 4, 5].map(i => { const r = faith(i); r.restrictions = ['faith']; return r; });
+    const note = areaScorecard(assessArea(rows)).find(x => x.dimension === 'Schools with entry criteria').note;
+    expect(note).toMatch(/^5 Strong or Good state schools .* have entry criteria \(Faith School 1: faith; Faith School 2: faith; Faith School 3: faith and 2 more\)/);
   });
 });
 

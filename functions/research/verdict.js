@@ -83,12 +83,17 @@ export function areaVerdict(a, question) {
   const base = pOpen === 0
     ? `No well-rated state primary open to any child within a mile${secondary}`
     : `${plural(pOpen, 'well-rated state primary', 'well-rated state primaries')} within a mile${secondary}`;
-  // strong schools with entry criteria are not "open to any child", but a parent who can qualify wants to know (Kingston's Tiffin School)
+  // strong schools with entry criteria are not "open to any child", but a parent who can qualify wants to know (Kingston's Tiffin School):
+  // selective ones are named (they come first), faith ones are counted
   const entry = a.restrictedAll ?? [];
-  const first = entry[0];
-  const headline = first
-    ? `${base}; plus ${entry.length === 1 ? `${first.name} (${first.restrictions.join(', ')}), strong but entry is by its criteria` : `${entry.length} strong schools with entry criteria, such as ${first.name} (${first.restrictions.join(', ')})`}`
-    : base;
+  const selective = entry.filter(r => (r.restrictions ?? []).some(x => /selective/i.test(x)));
+  const others = entry.length - selective.length;
+  const kinds = (others === 1 ? '1 faith or single-sex school' : `${others} faith or single-sex schools`);
+  const named = selective.slice(0, 2).map(r => `${r.name} (${r.restrictions.join(', ')})`).join(' and ');
+  const extra = selective.length > 2 ? ` and ${selective.length - 2} more selective` : '';
+  const headline = !entry.length ? base
+    : selective.length ? `${base}; plus ${named}${extra}, strong but entry is by test${others ? `, and ${kinds}` : ''}`
+    : `${base}; plus ${kinds} with entry criteria, such as ${entry[0].name} (${entry[0].restrictions.join(', ')})`;
   const reason = `Of ${a.primary.all.length} state primaries and ${a.secondary.all.length} state secondaries within a mile, ${pOpen} and ${sOpen} are Strong or Good on inspection and results and open to any child.`;
   const tone = (p === 'weak' || (a.secondary.all.length && s === 'weak')) ? 'caution' : ((p === 'strong' || p === 'good') && (s === 'strong' || s === 'good')) ? 'good' : 'mixed';
   const matters = mattersFromQuestion(question);
