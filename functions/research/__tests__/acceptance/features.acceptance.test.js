@@ -9,6 +9,7 @@ import { runScenario } from '../support/run-scenario.js';
 import { flagTest } from '../support/flag-test.js';
 import { FEATURES, resolveFeatures } from '../../features.js';
 import { setRateLimitStore } from '../../rate-limit.js';
+import { DEFAULT_STUBS } from '../support/http-replay.js';
 
 const SLOW = 120_000;
 const ADMIN = { ADMIN_KEY: 'test-admin-key' };
@@ -413,5 +414,49 @@ describe('platform.rate_limit: a daily limit on answers', () => {
     expect(st.calls).toBe(0);
     for (let i = 0; i < 3; i++) expect((await runScenario('b3-se16-area', { env: { RATE_LIMIT_TABLE: undefined }, sourceIp: IP })).statusCode).toBe(200);
     expect(st.calls).toBe(0);
+  }, SLOW);
+});
+
+describe('branch.3.place_lookup: an area NAME instead of a postcode', () => {
+  // The recorded scenario is SE16 5LQ. Only the place lookup is stubbed: the name is "found" at a point, the nearest postcode there is SE16 5LQ,
+  // and everything after that replays the recorded government data, exactly as if the postcode had been typed.
+  const json = (body) => JSON.stringify(body);
+  const FOUND = [...DEFAULT_STUBS,
+    { host: 'api.postcodes.io', match: '/places?q=', status: 200, type: 'application/json', body: json({ result: [] }) },
+    { host: 'nominatim.openstreetmap.org', status: 200, type: 'application/json', body: json([{ lat: '51.4975', lon: '-0.0536' }]) },
+    { host: 'api.postcodes.io', match: '/postcodes?lon=', status: 200, type: 'application/json', body: json({ result: [{ postcode: 'SE16 5LQ' }] }) }];
+  const LOST = [...DEFAULT_STUBS,
+    { host: 'api.postcodes.io', match: '/places?q=', status: 200, type: 'application/json', body: json({ result: [] }) },
+    { host: 'nominatim.openstreetmap.org', status: 200, type: 'application/json', body: json([]) }];
+  const ASK = { question: 'What are the schools like near Surrey Quays?' };
+
+  flagTest('branch.3.place_lookup', 'on', 'an area name is found, the official data is used (schools table, Part B, computed scorecard), and the page says which postcode it measured from', async () => {
+    const r = await runScenario('b3-se16-area', { stubs: FOUND, bodyExtras: ASK });
+    expect(r.body.status).toBe('completed');
+    const headings = r.body.sections.map(x => x.heading);
+    expect(headings.some(h => /^A2\./.test(h))).toBe(true);                                    // the schools table
+    for (const b of ['B1.', 'B2.', 'B3.', 'B4.']) expect(headings.some(h => h.startsWith(b))).toBe(true);     // Part B
+    expect(r.body.scorecard.map(x => x.dimension)).toContain('State primary depth');            // computed from the table
+    expect(JSON.stringify(r.body)).toMatch(/postcode nearest the middle of SURREY QUAYS/i);      // the page says what it did
+    expect(r.logs.find(l => l.event === 'place_lookup')).toMatchObject({ found: true, source: 'openstreetmap' });
+  }, SLOW);
+
+  flagTest('branch.3.place_lookup', 'on', 'a name nobody can find gets a plain request for a postcode and NO model call', async () => {
+    const r = await runScenario('b3-se16-area', { stubs: LOST, bodyExtras: { question: 'What are the schools like near Bellsize Park?' } });
+    expect(r.statusCode).toBe(200);
+    expect(r.body).toMatchObject({ status: 'needs_postcode', title: 'I could not find that place', sections: [], scorecard: [] });
+    expect(r.body.summary).toMatch(/give a postcode/i);
+    expect(r.modelCalls).toHaveLength(0);
+    expect(r.logs.find(l => l.event === 'place_lookup')).toMatchObject({ found: false });
+  }, SLOW);
+
+  flagTest('branch.3.place_lookup', 'off', 'switched off, no place lookup is made (no call to postcodes.io places or OpenStreetMap); a name with no postcode gets the same plain request, with no model call', async () => {
+    const r = await runScenario('b3-se16-area', { stubs: FOUND, bodyExtras: ASK, env: { FEATURES: 'branch.3.place_lookup:off' } });
+    expect(r.requested.some(u => /nominatim|\/places\?q=/.test(u))).toBe(false);
+    expect(r.body.status).toBe('needs_postcode');
+    expect(r.modelCalls).toHaveLength(0);
+    // a postcode is unaffected either way
+    const pc = await runScenario('b3-se16-area', { env: { FEATURES: 'branch.3.place_lookup:off' } });
+    expect(pc.body.status).toBe('completed');
   }, SLOW);
 });

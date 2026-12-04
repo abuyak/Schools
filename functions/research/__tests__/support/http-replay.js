@@ -42,7 +42,7 @@ export function loadCassette(name) {
  * @param {'replay'|'record'} opts.mode
  * @param {string} opts.name          cassette name
  * @param {(payload:object, url:string, init:object)=>Response|Promise<Response>} opts.model  answers calls to /responses
- * @param {object[]} [opts.stubs]
+ * @param {object[]} [opts.stubs]   each {host, status, type, body, match?}; `match` (a substring of the URL) limits it to some requests on that host
  * @param {(entry)=>object|null} [opts.override]  replay only: replace a recorded response (failure-mode tests)
  */
 export function installHttp({ mode, name, model, stubs = DEFAULT_STUBS, override }) {
@@ -64,7 +64,7 @@ export function installHttp({ mode, name, model, stubs = DEFAULT_STUBS, override
     }
 
     const host = new URL(url).host;
-    const stub = stubs.find(s => host.includes(s.host));
+    const stub = stubs.find(s => host.includes(s.host) && (!s.match || url.includes(s.match)));       // `match` narrows a stub to one kind of request on a host the cassette also covers
     if (stub) return new Response(stub.body ?? '', { status: stub.status, headers: { 'content-type': stub.type ?? 'text/plain' } });
 
     if (mode === 'replay') {

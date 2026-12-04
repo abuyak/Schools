@@ -10,6 +10,7 @@ import { buildVerdict, areaVerdict, verdictToneMismatch } from './verdict.js';
 import { areaAssessmentModelBlock, takeB5, b5Check } from './area-b5.js';
 import { trelloConfig, ticketFor, createFeedbackCard, appVersion } from './feedback-tickets.js';
 import { rateLimitConfig, checkLimits, limitMessage } from './rate-limit.js';
+import { placePhrase, resolvePlace, nearestPostcode, NEEDS_POSTCODE } from './place-lookup.js';
 
 // A research call that came back without its Part B / Part C sections is asked once more, but only while enough of the Lambda's time is left.
 const CALL2_RETRY_BUDGET_MS = 70000;
@@ -1784,6 +1785,20 @@ export const handler = async (event) => {
           postcode = outMatch[1];
         }
       }
+      // What the reader typed, when it is a place NAME and not a postcode ("Belsize Park"): the origin note then says the postcode used is the
+      // one nearest the middle of it. A name that cannot be found gets a plain request for a postcode and NO model call (nothing is invented).
+      let askedPlace = null;
+      if (!postcode && isOn(features, 'branch.3.place_lookup')) {
+        const phrase = placePhrase(body.question);
+        const place = phrase ? await resolvePlace(phrase, safeFetchJson) : null;
+        const pc = place ? await nearestPostcode(place.lat, place.lon, safeFetchJson) : null;
+        log('place_lookup', { found: !!pc, source: place?.source ?? null, phraseChars: phrase.length });
+        if (pc) { postcode = pc; askedPlace = phrase; }
+      }
+      if (!postcode) {
+        log('research_request', { status: 'needs_postcode', httpStatus: 200, branch: body.branch });
+        return okResponse({ status: 'needs_postcode', httpStatus: 200, ...NEEDS_POSTCODE, scorecard: [], sections: [] });
+      }
       if (postcode) {
         // Resolve outward-only codes to a real postcode first
         let lookupPc = postcode;
@@ -1793,14 +1808,8 @@ export const handler = async (event) => {
             if (ocRes.ok) {
               const ocJson = await ocRes.json();
               const r = ocJson?.result;
-              if (r?.latitude != null && r?.longitude != null) {
-                const nearRes = await fetch(`https://api.postcodes.io/postcodes?lon=${r.longitude}&lat=${r.latitude}&limit=1&radius=2000`);
-                if (nearRes.ok) {
-                  const nearJson = await nearRes.json();
-                  const nearest = nearJson?.result?.[0]?.postcode;
-                  if (nearest) lookupPc = nearest;
-                }
-              }
+              const nearest = await nearestPostcode(r?.latitude, r?.longitude, safeFetchJson);
+              if (nearest) lookupPc = nearest;
             }
           } catch (_) {}
         }
@@ -1808,8 +1817,8 @@ export const handler = async (event) => {
         const area = await getAreaData(lookupPc);
         // Every distance on the page is measured from ONE postcode: say which (the one typed, or the one nearest the middle of the area typed)
         const usedPc = String(area?.postcode ?? lookupPc).toUpperCase();
-        const origin = originNote({ asked: postcode, used: usedPc });
-        const whereLabel = placeLabel({ asked: postcode, used: usedPc });      // what the section intros say: plain postcode, or "…(approximate centre of SE16)"
+        const origin = originNote({ asked: askedPlace ?? postcode, used: usedPc });
+        const whereLabel = placeLabel({ asked: askedPlace ?? postcode, used: usedPc });      // what the section intros say: plain postcode, or "…(approximate centre of SE16)"
         partBSections = renderPartBArea(area);
         govukMs = Date.now() - govukT0;
 
