@@ -45,6 +45,18 @@ describe('isiFor', () => {
   });
 });
 
+describe('old reports are marked out of date (over six years), like the state-school table', () => {
+  const NOW = Date.parse('2026-12-04');
+  test('a 2016 report is, a 2021 one is not', () => {
+    expect(isiText({ academic: 'Excellent', personal: 'Excellent', date: 'November 2016' }, NOW)).toBe('ISI: Excellent (November 2016, out of date)');
+    expect(isiText({ academic: 'Excellent', personal: 'Excellent', date: 'November 2021' }, NOW)).toBe('ISI: Excellent (November 2021)');
+    expect(isiText({ academic: 'Excellent', personal: 'Excellent', date: 'January 2021' }, NOW)).toBe('ISI: Excellent (January 2021)');
+  });
+  test('it reaches the lookup result', () => {
+    expect(isiFor({ name: 'University College School', postcode: 'NW3 6XH', now: Date.parse('2030-01-01') }).text).toContain('out of date');
+  });
+});
+
 describe('isiText', () => {
   test('the wording for each kind of report', () => {
     expect(isiText({ academic: 'Good', personal: 'Good', date: 'May 2023' })).toBe('ISI: Good (May 2023)');

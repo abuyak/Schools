@@ -32,10 +32,10 @@ const STOP = new Set(['the', 'school', 'schools', 'college', 'academy', 'and', '
 const words = (s) => String(s ?? '').toLowerCase().replace(/[''`’]/g, '').split(/[^a-z0-9]+/).filter(w => w.length > 2 && !STOP.has(w));
 
 /**
- * @param {{name:string, postcode:string}} school  (GIAS name and postcode)
+ * @param {{name:string, postcode:string, now?:number}} school  (GIAS name and postcode; now = for the "out of date" test)
  * @returns {{text:string, url:string, date:string|null, academic:string|null, personal:string|null, compliance:boolean}|null}
  */
-export function isiFor({ name, postcode }, data = load()) {
+export function isiFor({ name, postcode, now = Date.now() }, data = load()) {
   const ids = data?.judgments?.byPostcode?.[normPostcode(postcode)] ?? [];
   if (!ids.length) return null;
   const mine = new Set(words(name));
@@ -45,12 +45,15 @@ export function isiFor({ name, postcode }, data = load()) {
   if (scored.length > 1 && scored[0].overlap === scored[1].overlap) return null;        // a tie: not sure which school it is
   const j = data.judgments.byId?.[scored[0].id];
   if (!j?.url) return null;
-  return { ...j, text: isiText(j) };
+  return { ...j, text: isiText(j, now) };
 }
 
-/** "ISI: Excellent (November 2021)", "ISI: academic Good, personal Excellent (April 2022)", or the compliance-only wording. */
-export function isiText(j) {
-  const when = j.date ? ` (${j.date})` : '';
+const STALE_YEARS = 6;                       // the same rule as the state-school table: a grade over six years old is shown but marked out of date
+const isStale = (date, now) => { const t = Date.parse(`1 ${date ?? ''}`); return Number.isFinite(t) && now - t > STALE_YEARS * 365.25 * 86400000; };
+
+/** "ISI: Excellent (November 2021)", "ISI: academic Good, personal Excellent (April 2022)", or the compliance-only wording; "out of date" when the report is over six years old. */
+export function isiText(j, now = Date.now()) {
+  const when = j.date ? ` (${j.date}${isStale(j.date, now) ? ', out of date' : ''})` : '';
   if (j.compliance) return `ISI compliance inspection${when}, no graded judgment`;
   if (j.academic && j.personal) return j.academic === j.personal ? `ISI: ${j.academic}${when}` : `ISI: academic ${j.academic}, personal ${j.personal}${when}`;
   if (j.academic || j.personal) return `ISI: ${j.academic ?? j.personal}${when}`;

@@ -227,14 +227,16 @@ async function independentFacts(s, urn, deps) {
   const { fetchJson, getOfsted, isiLookup } = deps;
   const hi = Number(s.StatutoryHighAge);
   let isi = null;
-  try { isi = isiLookup?.({ name: s.EstablishmentName, postcode: s.Postcode }) ?? null; } catch { isi = null; }
-  const [ofsted, ks4, ks5] = await Promise.all([
+  try { isi = isiLookup?.({ name: s.EstablishmentName, postcode: s.Postcode, now: deps.now }) ?? null; } catch { isi = null; }
+  // GCSE (Attainment 8) is deliberately NOT looked up for an independent school: most sit IGCSEs, which the DfE's figure leaves out, so the published
+  // number is absurdly low (University College School shows 15.9, Fine Arts College 11.3) and would sit beside "ISI: Excellent". A-level is regulated
+  // and counted, so that one is shown.
+  const [ofsted, ks5] = await Promise.all([
     isi ? null : getOfsted(urn).catch(() => null),                 // only for a school ISI does not cover
-    hi >= 16 ? headline(urn, 'KS4', fetchJson).catch(() => ({ failed: true })) : null,
     hi >= 18 ? headline(urn, 'KS5', fetchJson).catch(() => ({ failed: true })) : null,
   ]);
   const insp = ofsted ? inspectionSignal(ofsted, deps.now ?? Date.now()) : null;
-  return { isi, ofsted: insp, ks4, ks5, hi };
+  return { isi, ofsted: insp, ks5, hi };
 }
 
 /** Runs `fn` over `items`, at most `n` at a time, keeping order. */
@@ -413,7 +415,7 @@ export const CRITERIA_TEXT = [
   '- **Inspection**: the latest Ofsted grade (Outstanding = Strong, Good = Good, Requires improvement = Mixed, Inadequate = Weak). Grades over six years old are shown but not banded.',
   '- **Results**: compared with England (primary: reading, writing and maths; secondary: Attainment 8). Strong = well above, Good = at or above, Mixed = a little below, Weak = well below. This is attainment, not progress (Progress 8 is not published), so it partly reflects who the school admits.',
   '- **Overall**: the average of the two. Independent, special and nursery schools are listed, not scored.',
-  '- **Independent schools** show their ISI or Ofsted inspection result and the DfE\'s GCSE and A-level headlines where published, as plain facts, not bands. ISI and Ofsted use different scales, and independent schools\' GCSE figures leave out IGCSEs and other qualifications the DfE does not count, so they can understate results. About three in four ISI-inspected schools are rated Excellent, so the label alone does not separate them: read the report.',
+  '- **Independent schools** show their ISI or Ofsted inspection result and the DfE\'s A-level headline where published, as plain facts, not bands. ISI and Ofsted use different scales. GCSE figures are not shown for them: most sit IGCSEs, which the DfE\'s figure leaves out, so it comes out misleadingly low. About three in four ISI-inspected schools are rated Excellent, so the label alone does not separate them: read the report.',
 ];
 
 function resultsCell(r) {
@@ -435,15 +437,12 @@ function indInspectionCell(r) {
   if (i?.ofsted?.text) return `Ofsted: ${i.ofsted.text}`;
   return '—';
 }
-/** An independent school's published GCSE and A-level headlines, as plain numbers (no band). */
+/** An independent school's published A-level headline, as a plain fact (no band). */
 function indResultsCell(r) {
   const i = r.ind;
-  const parts = [];
-  if (i?.ks4?.att8 != null) parts.push(`GCSE: Attainment 8 ${i.ks4.att8}`);
-  if (i?.ks5?.alevelGrade) parts.push(`A-level: average grade ${i.ks5.alevelGrade}`);
-  if (parts.length) return parts.join(' · ');
-  if (i?.ks4?.failed || i?.ks5?.failed) return '—';
-  return i?.hi >= 16 ? 'no published results' : '—';        // a prep school has no GCSE or A-level results to publish
+  if (i?.ks5?.alevelGrade) return `A-level: average grade ${i.ks5.alevelGrade}`;
+  if (i?.ks5?.failed) return '—';
+  return i?.hi >= 18 ? 'no published A-level results' : '—';       // a school that stops at 16 or earlier has no A-level results; its GCSE figure is not shown (see independentFacts)
 }
 function walkCell(r, walkingAvailable) {
   if (r.walk) return `${r.walk.miles.toFixed(1)} mi · ${Math.round(r.walk.minutes)} min${r.detour ? ' ⚠' : ''}`;

@@ -28,16 +28,14 @@ describe('buildAreaSchoolRows: independent schools', () => {
     expect(rows[0].ind.ofsted?.text).toMatch(/Good/);
   });
 
-  test('GCSE results are asked for only when the school goes to 16, A-level only when it goes to 18', async () => {
+  test('A-level is asked for only when the school goes to 18; GCSE (Attainment 8) is NEVER asked for an independent school (IGCSEs make it meaningless)', async () => {
     const asked = [];
     const fetchJson = async (u) => { asked.push(u); return { results: [] }; };
-    await buildAreaSchoolRows({ origin: { lat: 51.5, lon: -0.17 }, schools: [indep({ urn: 1, StatutoryHighAge: 11 })], walking, deps: baseDeps({ fetchJson }) });
-    expect(asked).toEqual([]);                                                          // a prep school: no results lookup at all
-    await buildAreaSchoolRows({ origin: { lat: 51.5, lon: -0.17 }, schools: [indep({ urn: 2, StatutoryHighAge: 16 })], walking, deps: baseDeps({ fetchJson }) });
-    expect(asked).toHaveLength(1);                                                      // KS4 only
-    asked.length = 0;
-    await buildAreaSchoolRows({ origin: { lat: 51.5, lon: -0.17 }, schools: [indep({ urn: 3, StatutoryHighAge: 18 })], walking, deps: baseDeps({ fetchJson }) });
-    expect(asked).toHaveLength(2);                                                      // KS4 and KS5
+    for (const [urn, hi] of [[1, 11], [2, 16], [3, 18]]) {
+      asked.length = 0;
+      await buildAreaSchoolRows({ origin: { lat: 51.5, lon: -0.17 }, schools: [indep({ urn, StatutoryHighAge: hi })], walking, deps: baseDeps({ fetchJson }) });
+      expect(asked).toHaveLength(hi >= 18 ? 1 : 0);
+    }
   });
 
   test('a lookup that throws never loses the school', async () => {
@@ -53,34 +51,38 @@ describe('the A2 table for independent schools', () => {
   const table = (r) => renderAreaSchools([r], { where: 'NW3 6XH', walkingAvailable: true }).body;
   const cells = (r) => table(r).split('\n').find(l => l.startsWith('| **Example')).split('|').map(c => c.trim());
 
-  test('inspection (with the report link) and results are shown as plain facts; the overall stays "not scored"', () => {
-    const c = cells(row({ isi, ks4: { att8: 71.2 }, ks5: { alevelGrade: 'A', alevelPts: 48.9 }, hi: 18 }));
+  test('inspection (with the report link) and the A-level result are shown as plain facts; the overall stays "not scored"', () => {
+    const c = cells(row({ isi, ks5: { alevelGrade: 'A', alevelPts: 48.9 }, hi: 18 }));
     expect(c[4]).toBe('ISI: Excellent (November 2021) · [report](https://reports.isi.net/ucs.pdf)');
-    expect(c[5]).toBe('GCSE: Attainment 8 71.2 · A-level: average grade A');
+    expect(c[5]).toBe('A-level: average grade A');
     expect(c[6]).toBe('not scored');
   });
-  test('Ofsted for a school ISI does not cover; "—" when there is nothing', () => {
-    expect(cells(row({ isi: null, ofsted: { text: 'Good (January 2024)' }, ks4: {}, ks5: {}, hi: 11 }))[4]).toBe('Ofsted: Good (January 2024)');
-    expect(cells(row({ isi: null, ofsted: null, ks4: {}, ks5: {}, hi: 11 }))[4]).toBe('—');
+  test('a GCSE figure is never printed for an independent school, even if one were present in the data', () => {
+    expect(cells(row({ isi, ks4: { att8: 15.9 }, ks5: { alevelGrade: 'B' }, hi: 18 }))[5]).not.toMatch(/Attainment 8|GCSE/);
+    expect(cells(row({ isi, ks4: { att8: 15.9 }, hi: 16 }))[5]).toBe('—');
   });
-  test('results: "no published results" for a school that goes to 16 or more and has none; "—" for a prep school or a failed lookup', () => {
-    expect(cells(row({ isi: null, ks4: {}, ks5: {}, hi: 18 }))[5]).toBe('no published results');
-    expect(cells(row({ isi: null, ks4: null, ks5: null, hi: 11 }))[5]).toBe('—');
-    expect(cells(row({ isi: null, ks4: { failed: true }, ks5: null, hi: 16 }))[5]).toBe('—');
+  test('Ofsted for a school ISI does not cover; "—" when there is nothing', () => {
+    expect(cells(row({ isi: null, ofsted: { text: 'Good (January 2024)' }, ks5: null, hi: 11 }))[4]).toBe('Ofsted: Good (January 2024)');
+    expect(cells(row({ isi: null, ofsted: null, ks5: null, hi: 11 }))[4]).toBe('—');
+  });
+  test('results: "no published A-level results" for a school that goes to 18 and has none; "—" for a school that stops earlier or a failed lookup', () => {
+    expect(cells(row({ isi: null, ks5: {}, hi: 18 }))[5]).toBe('no published A-level results');
+    expect(cells(row({ isi: null, ks5: null, hi: 11 }))[5]).toBe('—');
+    expect(cells(row({ isi: null, ks5: { failed: true }, hi: 18 }))[5]).toBe('—');
   });
   test('the notes say these are facts, not bands, and why the GCSE figure can understate', () => {
-    const t = table(row({ isi: null, ks4: {}, ks5: {}, hi: 18 }));
+    const t = table(row({ isi: null, ks5: {}, hi: 18 }));
     expect(t).toMatch(/Independent schools\*\* show their ISI or Ofsted inspection result/);
-    expect(t).toMatch(/leave out IGCSEs/);
+    expect(t).toMatch(/GCSE figures are not shown for them: most sit IGCSEs/);
     expect(t).toMatch(/three in four ISI-inspected schools are rated Excellent/);
   });
   test('the model sees the same facts, without the link, and still "not scored"', () => {
-    const block = areaSchoolsModelBlock([row({ isi, ks4: { att8: 71.2 }, ks5: null, hi: 16 })], 'NW3 6XH', national);
-    expect(block).toContain('not scored | inspection: ISI: Excellent (November 2021) | results: GCSE: Attainment 8 71.2');
+    const block = areaSchoolsModelBlock([row({ isi, ks5: { alevelGrade: 'A' }, hi: 18 })], 'NW3 6XH', national);
+    expect(block).toContain('not scored | inspection: ISI: Excellent (November 2021) | results: A-level: average grade A');
     expect(block).not.toContain('reports.isi.net');
   });
   test('independents are still counted for the area scorecard exactly as before', () => {
-    expect(assessArea([row({ isi, ks4: {}, ks5: {}, hi: 18 })]).independents).toHaveLength(1);
+    expect(assessArea([row({ isi, ks5: {}, hi: 18 })]).independents).toHaveLength(1);
   });
 });
 const isi = ISI;
