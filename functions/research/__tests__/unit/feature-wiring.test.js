@@ -62,4 +62,17 @@ describe('FEATURES: repository variable -> deploy -> Lambda -> smoke test', () =
     expect(/\n  AppVersion:\n([^]*?)\n  TrelloKey:/.exec(template)?.[1]).not.toContain('NoEcho');   // a commit id is not secret: it stays visible in the console
     expect(template).toContain('APP_VERSION: !Ref AppVersion');
   });
+
+  test('the daily limit: a pay-per-request table that expires its rows, an UpdateItem-only permission on that table, and the settings reach the Lambda', () => {
+    const template = read('template.yaml');
+    expect(template).toMatch(/\n  RateLimitTable:\n    Type: AWS::DynamoDB::Table\n    Properties:\n      BillingMode: PAY_PER_REQUEST/);
+    expect(template).toMatch(/TimeToLiveSpecification:\n        AttributeName: ttl\n        Enabled: true/);
+    expect(template).toMatch(/Action: dynamodb:UpdateItem\n\s+Resource: !GetAtt RateLimitTable\.Arn/);
+    expect(template.match(/dynamodb:/g)).toHaveLength(1);                                       // that one action, nothing wider
+    expect(template).toContain('RATE_LIMIT_TABLE: !Ref RateLimitTable');
+    expect(template).toMatch(/RateLimitPerVisitor:\n    Type: String\n    Default: '10'/);
+    expect(template).toMatch(/RateLimitPerDay:\n    Type: String\n    Default: '500'/);
+    expect(template).toContain('RATE_LIMIT_PER_VISITOR: !Ref RateLimitPerVisitor');
+    expect(template).toContain('RATE_LIMIT_PER_DAY: !Ref RateLimitPerDay');
+  });
 });

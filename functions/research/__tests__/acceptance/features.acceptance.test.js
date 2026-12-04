@@ -8,6 +8,7 @@
 import { runScenario } from '../support/run-scenario.js';
 import { flagTest } from '../support/flag-test.js';
 import { FEATURES, resolveFeatures } from '../../features.js';
+import { setRateLimitStore } from '../../rate-limit.js';
 
 const SLOW = 120_000;
 const ADMIN = { ADMIN_KEY: 'test-admin-key' };
@@ -384,3 +385,33 @@ describe('platform.feedback_tickets: a Trello card for written feedback', () => 
   }, SLOW);
 });
 
+describe('platform.rate_limit: a daily limit on answers', () => {
+  const store = () => { const n = new Map(); return { calls: 0, n, async increment(k) { this.calls++; n.set(k, (n.get(k) ?? 0) + 1); return n.get(k); } }; };
+  const ENVV = { RATE_LIMIT_TABLE: 'T', RATE_LIMIT_PER_VISITOR: '2', RATE_LIMIT_PER_DAY: '1000' };
+  const IP = '203.0.113.7';
+  afterEach(() => setRateLimitStore(null));
+
+  flagTest('platform.rate_limit', 'on', 'a visitor over the limit gets a plain 429 BEFORE any lookup or model call; the address is never stored; others and the admin key are not affected', async () => {
+    const st = store(); setRateLimitStore(st);
+    const a = await runScenario('b3-se16-area', { env: ENVV, sourceIp: IP });
+    const b = await runScenario('b3-se16-area', { env: ENVV, sourceIp: IP });
+    expect([a.statusCode, b.statusCode]).toEqual([200, 200]);
+    const c = await runScenario('b3-se16-area', { env: ENVV, sourceIp: IP });
+    expect(c.statusCode).toBe(429);
+    expect(c.body).toMatchObject({ status: 'rate_limited', httpStatus: 429, scope: 'visitor', limit: 2, message: "You have used today's 2 answers. Please come back tomorrow." });
+    expect(c.logs.find(l => l.event === 'research_request')).toMatchObject({ status: 'rate_limited', httpStatus: 429 });
+    expect(c.modelCalls).toHaveLength(0);                                                       // no model call
+    expect(c.requested).toHaveLength(0);                                                        // no government lookup either
+    expect(JSON.stringify([...st.n.keys()])).not.toContain(IP);                                 // the address is never stored
+    expect((await runScenario('b3-se16-area', { env: ENVV, sourceIp: '198.51.100.9' })).statusCode).toBe(200);          // another visitor
+    expect((await runScenario('b3-se16-area', { env: { ...ENVV, ...ADMIN }, sourceIp: IP, bodyExtras: { _adminKey: 'test-admin-key' } })).statusCode).toBe(200);   // the admin key is not limited
+  }, SLOW);
+
+  flagTest('platform.rate_limit', 'off', 'switched off, nothing is counted and nothing is refused even with a table configured; with no table it does nothing either way', async () => {
+    const st = store(); setRateLimitStore(st);
+    for (let i = 0; i < 3; i++) expect((await runScenario('b3-se16-area', { env: { ...ENVV, FEATURES: 'platform.rate_limit:off' }, sourceIp: IP })).statusCode).toBe(200);
+    expect(st.calls).toBe(0);
+    for (let i = 0; i < 3; i++) expect((await runScenario('b3-se16-area', { env: { RATE_LIMIT_TABLE: undefined }, sourceIp: IP })).statusCode).toBe(200);
+    expect(st.calls).toBe(0);
+  }, SLOW);
+});

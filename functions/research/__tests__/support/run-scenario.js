@@ -13,8 +13,9 @@ import { resetEesLookupCache } from '../../ees-school.js';
  * @param {object} [o]
  * @param {Record<string,string|undefined>} [o.env]   environment variables for THIS run only (e.g. { FEATURES: 'branch.3:off' }); restored afterwards
  * @param {object} [o.bodyExtras]                     extra request-body fields (e.g. { _adminKey, _features })
+ * @param {string} [o.sourceIp]                       the caller's address as the Function URL reports it (requestContext.http.sourceIp)
  */
-export async function runScenario(name, { model: modelOpts = {}, override, stubs, env = {}, bodyExtras = {} } = {}) {
+export async function runScenario(name, { model: modelOpts = {}, override, stubs, env = {}, bodyExtras = {}, sourceIp } = {}) {
   const s = SCENARIOS.find(x => x.name === name);
   if (!s) throw new Error(`unknown scenario ${name}`);
   Object.assign(process.env, ENV);
@@ -28,7 +29,7 @@ export async function runScenario(name, { model: modelOpts = {}, override, stubs
   const realLog = console.log;
   console.log = (line) => { try { logs.push(JSON.parse(line)); } catch { /* not a structured log line */ } };
   let res;
-  try { res = await handler(eventFor(s, bodyExtras)); } finally {
+  try { res = await handler(sourceIp ? { ...eventFor(s, bodyExtras), requestContext: { http: { method: 'POST', path: '/api/research', sourceIp } } } : eventFor(s, bodyExtras)); } finally {
     console.log = realLog; http.restore();
     for (const [k, v] of Object.entries(saved)) { if (v === undefined) delete process.env[k]; else process.env[k] = v; }
   }
