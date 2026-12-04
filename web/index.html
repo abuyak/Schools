@@ -31,6 +31,11 @@
           <button id="submit-button" class="primary-cta" type="submit">Get my answer</button>
         </div>
         <p id="form-status" class="form-status" role="status" aria-live="polite"></p>
+        <div id="wait-panel" class="wait-panel" hidden>
+          <progress class="wait-progress" aria-label="Researching your answer"></progress>
+          <p id="wait-text" class="wait-text"></p>
+          <button id="cancel-button" class="cancel-link" type="button">Cancel</button>
+        </div>
         <p class="privacy-notice">Your question and approximate location are logged anonymously to help us improve the service. No personal information is collected.</p>
       </form>
     </section>
@@ -49,6 +54,7 @@
           <p id="summary-label" class="summary-label" hidden>The short version</p>
           <div id="result-summary" class="result-summary"></div>
           <div id="scorecard" class="scorecard" hidden></div>
+          <nav id="answer-contents" class="answer-contents" aria-label="Jump to a part of the answer" hidden></nav>
           <div id="sections-toolbar" class="sections-toolbar" hidden>
             <button id="toggle-all-btn" class="toggle-all-btn" type="button">Collapse all</button>
           </div>

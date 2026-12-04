@@ -1065,3 +1065,94 @@ input[type="email"]:focus,
   }
   .md-table.cols-2 td:last-child { width: 100%; margin-top: 0.15rem; font-size: 1rem; }
 }
+
+
+/* ── The waiting state ───────────────────────────────────────────────────────────────────────────────────────────── */
+.wait-panel {
+  display: grid;
+  gap: 0.5rem;
+  margin: 0.75rem 0 0;
+}
+.wait-panel[hidden] { display: none; }
+.wait-progress {
+  width: 100%;
+  height: 0.5rem;
+  accent-color: var(--accent);
+}
+.wait-text {
+  margin: 0;
+  font-family: var(--sans);
+  font-size: 0.9rem;
+  color: var(--muted);
+}
+.cancel-link {
+  justify-self: start;
+  font-family: var(--sans);
+  font-size: 0.95rem;
+  font-weight: 700;
+  color: var(--accent-deep);
+  background: none;
+  border: 0;
+  padding: 0.6rem 0;                  /* a comfortable tap target */
+  min-height: 2.75rem;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+.cancel-link[hidden] { display: none; }
+.cancel-link:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; border-radius: 4px; }
+
+
+/* ── Grouped sections: a few accordions, then the sections inside them ───────────────────────────────────────────── */
+.answer-sections { gap: 0; }
+.answer-group { border-top: 1px solid var(--line); min-width: 0; max-width: 100%; }      /* min-width 0: wide tables scroll inside their own box instead of widening the page */
+.answer-group:first-child { border-top: none; }
+.answer-group-heading { margin: 0; }
+.group-toggle {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  width: 100%;
+  min-height: 3.25rem;
+  padding: 0.7rem 0;
+  font-family: var(--sans);
+  font-size: 1.2rem;
+  font-weight: 700;
+  color: var(--ink);
+  background: none;
+  border: 0;
+  text-align: left;
+  cursor: pointer;
+}
+.group-toggle:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; border-radius: 6px; }
+.group-title { flex: 1 1 auto; }
+.group-count { flex: none; font-size: 0.85rem; font-weight: 400; color: var(--muted); }
+.group-toggle::after {
+  content: "\2212";
+  flex: none;
+  width: 1.5rem;
+  text-align: center;
+  font-size: 1.5rem;
+  line-height: 1;
+  color: var(--accent-deep);
+}
+.answer-group.collapsed .group-toggle::after { content: "+"; }
+.answer-group.collapsed .answer-group-body { display: none; }
+.answer-group-body { padding-bottom: 0.5rem; min-width: 0; }
+
+/* contents list: on wider screens, where the groups are open and the page is long; on a phone the closed groups are the list */
+.answer-contents {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.35rem 1rem;
+  margin: 0.25rem 0 1rem;
+  font-family: var(--sans);
+  font-size: 0.92rem;
+}
+.answer-contents[hidden] { display: none; }
+.answer-contents .contents-label { font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: 0.08em; font-size: 0.72rem; }
+.answer-contents a { color: var(--accent-deep); text-underline-offset: 3px; font-weight: 600; }
+@media (max-width: 700px) {
+  .answer-contents { display: none; }
+}

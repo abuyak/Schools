@@ -50,7 +50,22 @@
     if (btn) btn.setAttribute("aria-expanded", article.classList.contains("collapsed") ? "false" : "true");
   }
 
+  function groupsOf() { return answerSections.querySelectorAll(".answer-group"); }
+
+  function setGroupOpen(group, open) {
+    group.classList.toggle("collapsed", !open);
+    var btn = group.querySelector(".group-toggle");
+    if (btn) btn.setAttribute("aria-expanded", open ? "true" : "false");
+    if (open) scheduleTableCues();
+  }
+
+  // With grouped sections the toolbar button opens or closes the GROUPS; with a flat list (an error, a short answer) it acts on the sections.
   function setAllSections(collapsed) {
+    var groups = groupsOf();
+    if (groups.length) {
+      groups.forEach(function (g) { setGroupOpen(g, !collapsed); });
+      return;
+    }
     var articles = answerSections.querySelectorAll(".answer-section");
     articles.forEach(function (a) {
       if (collapsed) a.classList.add("collapsed");
@@ -79,12 +94,24 @@
     syncExpanded(article);
     scheduleTableCues();
 
-    // Sync the "all" button: if any section is collapsed, we're not in "all expanded"
-    var anyCollapsed = answerSections.querySelector(".answer-section.collapsed");
-    allExpanded = !anyCollapsed;
+    syncToggleAll();
+  }
+
+  // "Collapse all" while everything is open, "Expand all" as soon as anything is closed (groups, or sections in a flat list)
+  function syncToggleAll() {
+    var groups = groupsOf();
+    var anyClosed = groups.length ? answerSections.querySelector(".answer-group.collapsed") : answerSections.querySelector(".answer-section.collapsed");
+    allExpanded = !anyClosed;
     updateToggleButton();
   }
   answerSections.addEventListener("click", function (e) {
+    var gbtn = e.target.closest(".group-toggle");
+    if (gbtn) {
+      var group = gbtn.closest(".answer-group");
+      setGroupOpen(group, group.classList.contains("collapsed"));
+      syncToggleAll();
+      return;
+    }
     var row = e.target.closest(".answer-section-heading-row");
     if (row && !e.target.closest(".section-feedback-mini")) toggleSection(row);
   });
@@ -92,6 +119,38 @@
   function setStatus(message) {
     formStatus.textContent = message;
   }
+
+  // ── The waiting state: how long it takes, that something is happening, and a way out ──────────────────────────────
+  var waitPanel = document.getElementById("wait-panel");
+  var waitText = document.getElementById("wait-text");
+  var cancelButton = document.getElementById("cancel-button");
+  var waitTimer = null;
+  var requestController = null;
+  // measured answer times (2026-12): one school about 35 s, a comparison about 40 s, an area about 25 s
+  var EXPECTED = { prompt_branch_1: "about 35 seconds", prompt_branch_2: "about 40 seconds", prompt_branch_3: "about 25 seconds", prompt_branch_4: "about 30 seconds" };
+
+  function startWait(branch) {
+    var t0 = Date.now();
+    var expect = EXPECTED[branch] || "about 30 seconds";
+    function tick() {
+      var s = Math.round((Date.now() - t0) / 1000);
+      waitText.textContent = "Researching your answer: " + s + " s. This usually takes " + expect + ". Please keep this page open.";
+    }
+    tick();
+    waitPanel.hidden = false;
+    clearInterval(waitTimer);
+    waitTimer = setInterval(tick, 1000);
+  }
+
+  function stopWait() {
+    clearInterval(waitTimer);
+    waitTimer = null;
+    waitPanel.hidden = true;
+  }
+
+  cancelButton.addEventListener("click", function () {
+    if (requestController) requestController.abort();
+  });
 
   // Fire-and-forget analytics event. Silently swallows all errors.
   // Sends to the local server (relative path) in dev, or to the Lambda
@@ -697,20 +756,84 @@
     if (inTable) flushTable();
   }
 
+  // ── Grouping: the long list of sections becomes a few accordions (the design on the delivery card) ─────────────────
+  var GROUPS = {
+    official: { id: "official-record", title: "Official record" },
+    academic: { id: "academic-performance", title: "Academic performance" },
+    life:     { id: "school-life-and-admissions", title: "School life and admissions" },
+    verdict:  { id: "verdict-and-sources", title: "Verdict and sources" },
+    schools:  { id: "schools-nearby", title: "Schools nearby" },
+    area:     { id: "area-data", title: "Area data" }
+  };
+
+  // One group per section, from the Part label the server puts on the first section of each part (A official record, B research or area data,
+  // C verdict). The school-results sections (A3) get their own group; an area report (Branch 3) has its own names. null = do not group.
+  function groupKeys(sections) {
+    if (!sections.some(function (x) { return x && x._partLabel; })) return null;
+    var area = sections.some(function (x) { return x && /Part B\s*[\u2014-]\s*Area Data/i.test(x._partLabel || ""); });
+    var part = "A";
+    return sections.map(function (x) {
+      var m = /^Part\s+([ABC])\b/i.exec((x && x._partLabel) || "");
+      if (m) part = m[1].toUpperCase();
+      if (part === "A") return area ? "schools" : (/^A3\b/.test((x && x.heading) || "") ? "academic" : "official");
+      if (part === "B") return area ? "area" : "life";
+      return "verdict";
+    });
+  }
+
   function renderSections(sections) {
     answerSections.replaceChildren();
-    var collapsedAtStart = startsCollapsed();
-    allExpanded = !collapsedAtStart;
+    sections = sections || [];
+    var keys = groupKeys(sections);
+    var grouped = !!keys;
+    var opened = {};          // group key -> {el, body, count}
+    var collapsedAtStart = grouped ? false : startsCollapsed();      // grouped: the GROUPS start closed on a phone; flat: the sections do
+    allExpanded = !startsCollapsed();
     updateToggleButton();
-    (sections || []).forEach(function (section) {
-      const flag = section.flag || "none";
 
-      // Part label (A/B/C) — render glued immediately above this section
-      if (section._partLabel) {
+    function targetFor(i) {
+      if (!grouped) return answerSections;
+      var key = keys[i];
+      if (!opened[key]) {
+        var g = GROUPS[key];
+        var el = document.createElement("section");
+        el.className = "answer-group";
+        el.id = "grp-" + g.id;
+        var h = document.createElement("h3");
+        h.className = "answer-group-heading";
+        var btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "group-toggle";
+        btn.setAttribute("aria-controls", "grp-body-" + g.id);
+        var title = document.createElement("span");
+        title.className = "group-title";
+        title.textContent = g.title;
+        var count = document.createElement("span");
+        count.className = "group-count";
+        btn.appendChild(title);
+        btn.appendChild(count);
+        h.appendChild(btn);
+        var body = document.createElement("div");
+        body.className = "answer-group-body";
+        body.id = "grp-body-" + g.id;
+        el.appendChild(h);
+        el.appendChild(body);
+        answerSections.appendChild(el);
+        opened[key] = { el: el, body: body, count: count, n: 0, order: Object.keys(opened).length };
+      }
+      return opened[key].body;
+    }
+
+    sections.forEach(function (section, si) {
+      const flag = section.flag || "none";
+      var target = targetFor(si);
+
+      // Part label (A/B/C): flat lists only; in grouped answers the group title says it
+      if (section._partLabel && !grouped) {
         const div = document.createElement("div");
         div.className = "part-divider";
         div.textContent = section._partLabel;
-        answerSections.appendChild(div);
+        target.appendChild(div);
       }
 
       // Phase label (KS2 / KS4 / KS5 inside A3) — a lighter divider than the Part labels
@@ -718,7 +841,7 @@
         const pdiv = document.createElement("div");
         pdiv.className = "phase-divider";
         pdiv.textContent = section._phaseLabel;
-        answerSections.appendChild(pdiv);
+        target.appendChild(pdiv);
       }
 
       const article = document.createElement("article");
@@ -785,9 +908,56 @@
       article.appendChild(headingRow);
       article.appendChild(body);
       if (collapsedAtStart) article.classList.add("collapsed");
-      answerSections.appendChild(article);
+      target.appendChild(article);
+      if (grouped && !section._empty) opened[keys[si]].n++;
     });
+    if (grouped) {
+      var order = Object.keys(opened);
+      order.forEach(function (k) {
+        var g = opened[k];
+        g.count.textContent = g.n === 1 ? "1 section" : g.n + " sections";
+        setGroupOpen(g.el, !startsCollapsed());
+      });
+      renderContents(order.map(function (k) { return { id: "grp-" + GROUPS[k].id, title: GROUPS[k].title }; }));
+    } else {
+      renderContents([]);
+    }
     scheduleTableCues();
+  }
+
+  // A contents list above the answer (wider screens: on a phone the closed groups ARE the list): a link opens its group, scrolls to it and
+  // moves focus to its heading button.
+  function renderContents(items) {
+    var nav = document.getElementById("answer-contents");
+    if (!nav) return;
+    nav.replaceChildren();
+    nav.hidden = items.length < 2;
+    if (items.length < 2) return;
+    var label = document.createElement("span");
+    label.className = "contents-label";
+    label.textContent = "Jump to";
+    nav.appendChild(label);
+    items.forEach(function (it) {
+      var a = document.createElement("a");
+      a.href = "#" + it.id;
+      a.textContent = it.title;
+      nav.appendChild(a);
+    });
+  }
+  var contentsNav = document.getElementById("answer-contents");
+  if (contentsNav) {
+    contentsNav.addEventListener("click", function (e) {
+      var a = e.target.closest("a");
+      if (!a) return;
+      var group = document.getElementById(a.getAttribute("href").slice(1));
+      if (!group) return;
+      e.preventDefault();
+      setGroupOpen(group, true);
+      syncToggleAll();
+      group.scrollIntoView({ behavior: "smooth", block: "start" });
+      var btn = group.querySelector(".group-toggle");
+      if (btn) btn.focus({ preventScroll: true });
+    });
   }
 
   function renderResult(result, modeLabel) {
@@ -876,6 +1046,9 @@
     submitButton.disabled = true;
     sectionsToolbar.hidden = true;
     setStatus("Researching online sources…");
+    startWait(payload.branch);
+    requestController = typeof AbortController === "function" ? new AbortController() : null;
+    cancelButton.hidden = !requestController;
     trackEvent("question_submitted", { branch: payload.branch });
     const _t0 = Date.now();
 
@@ -886,7 +1059,8 @@
           "Accept": "application/json",
           "Content-Type": "application/json"
         },
-        body: JSON.stringify(payload)
+        body: JSON.stringify(payload),
+        signal: requestController ? requestController.signal : undefined
       });
 
       const result = await response.json();
@@ -894,6 +1068,12 @@
       renderResult(result, getResponseStatusMessage(response, result));
       trackEvent("result_rendered", { branch: payload.branch, ms: _ms });
     } catch (error) {
+      if (error && error.name === "AbortError") {
+        // the reader cancelled: no error card, nothing to show; they can ask again
+        setStatus("Cancelled. You can change your question and ask again.");
+        trackEvent("question_cancelled", { branch: payload.branch, ms: Date.now() - _t0 });
+        return;
+      }
       renderResult(
         {
           title: "Connection problem",
@@ -913,6 +1093,8 @@
         "Server research endpoint unavailable."
       );
     } finally {
+      stopWait();
+      requestController = null;
       submitButton.disabled = false;
     }
   }
