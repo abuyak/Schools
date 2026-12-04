@@ -32,15 +32,15 @@ describe('keys: no address is ever stored', () => {
 describe('checkLimits', () => {
   test('a visitor gets the limit, then a refusal that names the visitor limit', async () => {
     setRateLimitStore(memoryStore());
-    for (let i = 0; i < 3; i++) expect((await checkLimits({ ip: '1.1.1.1', config: CFG, now: NOW })).allowed).toBe(true);
-    expect(await checkLimits({ ip: '1.1.1.1', config: CFG, now: NOW })).toEqual({ allowed: false, scope: 'visitor', limit: 3 });
+    for (let i = 0; i < 3; i++) expect(await checkLimits({ ip: '1.1.1.1', config: CFG, now: NOW })).toEqual({ allowed: true, used: i + 1 });
+    expect(await checkLimits({ ip: '1.1.1.1', config: CFG, now: NOW })).toEqual({ allowed: false, scope: 'visitor', limit: 3, used: 4 });
     expect((await checkLimits({ ip: '2.2.2.2', config: CFG, now: NOW })).allowed).toBe(true);     // someone else is not affected
   });
 
   test('the whole site has a limit too', async () => {
     setRateLimitStore(memoryStore());
     for (const ip of ['a', 'b', 'c', 'd', 'e']) expect((await checkLimits({ ip, config: CFG, now: NOW })).allowed).toBe(true);
-    expect(await checkLimits({ ip: 'f', config: CFG, now: NOW })).toEqual({ allowed: false, scope: 'site', limit: 5 });
+    expect(await checkLimits({ ip: 'f', config: CFG, now: NOW })).toEqual({ allowed: false, scope: 'site', limit: 5, used: 1 });
   });
 
   test('a visitor over their own limit does not use up the site count', async () => {

@@ -397,8 +397,10 @@ describe('platform.rate_limit: a daily limit on answers', () => {
     const a = await runScenario('b3-se16-area', { env: ENVV, sourceIp: IP });
     const b = await runScenario('b3-se16-area', { env: ENVV, sourceIp: IP });
     expect([a.statusCode, b.statusCode]).toEqual([200, 200]);
+    expect([a.headers['X-Answers-Used'], b.headers['X-Answers-Used']]).toEqual(['1/2', '2/2']);     // the count is visible from outside, so a counter that silently fails open can be told from one that works
     const c = await runScenario('b3-se16-area', { env: ENVV, sourceIp: IP });
     expect(c.statusCode).toBe(429);
+    expect(c.headers['X-Answers-Used']).toBe('3/2');
     expect(c.body).toMatchObject({ status: 'rate_limited', httpStatus: 429, scope: 'visitor', limit: 2, message: "You have used today's 2 answers. Please come back tomorrow." });
     expect(c.logs.find(l => l.event === 'research_request')).toMatchObject({ status: 'rate_limited', httpStatus: 429 });
     expect(c.modelCalls).toHaveLength(0);                                                       // no model call
@@ -408,10 +410,19 @@ describe('platform.rate_limit: a daily limit on answers', () => {
     expect((await runScenario('b3-se16-area', { env: { ...ENVV, ...ADMIN }, sourceIp: IP, bodyExtras: { _adminKey: 'test-admin-key' } })).statusCode).toBe(200);   // the admin key is not limited
   }, SLOW);
 
+  flagTest('platform.rate_limit', 'on', 'a failing counter lets the request through and the header says "unavailable" (so it is visible, not silent)', async () => {
+    setRateLimitStore({ increment: async () => { throw new Error('AccessDenied'); } });
+    const r = await runScenario('b3-se16-area', { env: ENVV, sourceIp: IP });
+    expect(r.statusCode).toBe(200);
+    expect(r.headers['X-Answers-Used']).toBe('unavailable');
+    expect(r.logs.find(l => l.event === 'rate_limit_error')).toMatchObject({ error: 'AccessDenied' });
+  }, SLOW);
+
   flagTest('platform.rate_limit', 'off', 'switched off, nothing is counted and nothing is refused even with a table configured; with no table it does nothing either way', async () => {
     const st = store(); setRateLimitStore(st);
     for (let i = 0; i < 3; i++) expect((await runScenario('b3-se16-area', { env: { ...ENVV, FEATURES: 'platform.rate_limit:off' }, sourceIp: IP })).statusCode).toBe(200);
     expect(st.calls).toBe(0);
+    expect((await runScenario('b3-se16-area', { env: { ...ENVV, FEATURES: 'platform.rate_limit:off' }, sourceIp: IP })).headers['X-Answers-Used']).toBeUndefined();   // off: no header either
     for (let i = 0; i < 3; i++) expect((await runScenario('b3-se16-area', { env: { RATE_LIMIT_TABLE: undefined }, sourceIp: IP })).statusCode).toBe(200);
     expect(st.calls).toBe(0);
   }, SLOW);

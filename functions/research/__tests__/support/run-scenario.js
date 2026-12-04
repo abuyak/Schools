@@ -36,6 +36,7 @@ export async function runScenario(name, { model: modelOpts = {}, override, stubs
   return {
     scenario: s,
     statusCode: res.statusCode,
+    headers: res.headers ?? {},
     body: JSON.parse(res.body),
     logs,
     manifests: logs.filter(l => l.event === 'govuk_manifest'),

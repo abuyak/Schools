@@ -58,20 +58,21 @@ async function realStore(table) {
 /**
  * Counts this request and says whether it may go on.
  * @param {{ip?:string|null, config:{table:string,perVisitor:number,perDay:number}, now?:Date}} o
- * @returns {Promise<{allowed:boolean, scope?:'visitor'|'site', limit?:number, error?:string}>}
+ * @returns {Promise<{allowed:boolean, scope?:'visitor'|'site', limit?:number, used?:number, error?:string}>}  `used` = this visitor's count today (after this request)
  */
 export async function checkLimits({ ip, config, now = new Date() }) {
   try {
     const store = await realStore(config.table);
     const day = dayOf(now);
     const ttl = Math.floor(now.getTime() / 1000) + 3 * 86400;
+    let used;
     if (ip) {                                                   // no address (not behind the Function URL): only the site count applies
-      const mine = await store.increment(visitorKey(ip, day), ttl);
-      if (mine > config.perVisitor) return { allowed: false, scope: 'visitor', limit: config.perVisitor };
+      used = await store.increment(visitorKey(ip, day), ttl);
+      if (used > config.perVisitor) return { allowed: false, scope: 'visitor', limit: config.perVisitor, used };
     }
     const all = await store.increment(siteKey(day), ttl);
-    if (all > config.perDay) return { allowed: false, scope: 'site', limit: config.perDay };
-    return { allowed: true };
+    if (all > config.perDay) return { allowed: false, scope: 'site', limit: config.perDay, used };
+    return { allowed: true, used };
   } catch (err) {
     return { allowed: true, error: String(err?.message ?? err).slice(0, 120) };
   }

@@ -1023,7 +1023,18 @@ async function processCall2(job, event, body, t0) {
   return okResponse(isAdmin ? { ...result, _trace: { totalMs: ms, call2: { ms: call2Ms, model, inputTokens: usage.input_tokens ?? null, outputTokens: usage.output_tokens ?? null, webSearches: call2Searches.length }, output: { title: qt2Title, sections: finalSections.length } } } : result);
 }
 
+// What the daily limit made of THIS request, for the X-Answers-Used header ("3/10" = this visitor's count today; "unavailable" = the counter failed and the
+// request went through). A Lambda container handles one request at a time, so a module variable is safe. It lets the owner check from outside
+// that the counter really counts, since a counter that fails open would otherwise look exactly like one that works.
+let rateNote = null;
 export const handler = async (event) => {
+  rateNote = null;
+  const res = await handleRequest(event);
+  if (rateNote && res && typeof res === 'object') res.headers = { ...(res.headers ?? {}), 'X-Answers-Used': rateNote };
+  return res;
+};
+
+async function handleRequest(event) {
   const t0 = Date.now();
 
   // ── GET: job status polling ────────────────────────────────────────────────
@@ -1138,6 +1149,7 @@ export const handler = async (event) => {
     if (limitCfg) {
       const verdict = await checkLimits({ ip: event.requestContext?.http?.sourceIp ?? null, config: limitCfg });
       if (verdict.error) log('rate_limit_error', { error: verdict.error });
+      rateNote = verdict.error ? 'unavailable' : (verdict.used != null ? `${verdict.used}/${limitCfg.perVisitor}` : null);
       if (!verdict.allowed) {
         log('research_request', { status: 'rate_limited', httpStatus: 429, branch: body.branch, scope: verdict.scope, limit: verdict.limit });
         const message = limitMessage(verdict.scope, verdict.limit);
@@ -2026,4 +2038,4 @@ export const handler = async (event) => {
   });
 
   return okResponse(isAdmin ? { ...result, _trace: trace } : result);
-};
+}
