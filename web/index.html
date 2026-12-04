@@ -72,8 +72,9 @@
           <input id="feedback-email" class="feedback-email" type="email" placeholder="Email (optional — if you'd like a reply)" maxlength="120">
           <button id="feedback-submit" class="feedback-submit" type="button">Send feedback</button>
         </div>
-        <div class="feedback-thanks" id="feedback-thanks" hidden>
-          <span class="thanks-icon">✓</span> Thank you — every report is read.
+        <div class="feedback-thanks" id="feedback-thanks" role="status" aria-live="polite" hidden>
+          <span class="thanks-icon" id="feedback-thanks-icon" aria-hidden="true">✓</span>
+          <span id="feedback-thanks-text">Thank you, sent. Every report is read. You can send another.</span>
         </div>
       </div>
 

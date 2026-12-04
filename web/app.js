@@ -871,10 +871,12 @@
   });
 
   // ── Bottom feedback form ─────────────────────────────────────────────
+  // The form stays open after a send so a person can send several; a short confirmation appears and fades. An empty box sends nothing.
+  var FEEDBACK_NOTICE_MS = 5000;
+  var FEEDBACK_PAUSE_MS = 1200;       // the button rests briefly after a send, so a double click does not send twice
+  var feedbackNoticeTimer = null;
 
-  var feedbackSubmitted = false;
-
-  // Init feedback panel visibility (CSS flex overrides HTML hidden attribute)
+  // Init (CSS flex overrides the HTML hidden attribute, so visibility is set with display)
   (function () {
     var fr = document.getElementById("feedback-form-row");
     var th = document.getElementById("feedback-thanks");
@@ -882,16 +884,28 @@
     if (th) th.style.display = "none";
   })();
 
+  function showFeedbackNotice(message, ok) {
+    var thanks = document.getElementById("feedback-thanks");
+    var text = document.getElementById("feedback-thanks-text");
+    var icon = document.getElementById("feedback-thanks-icon");
+    if (!thanks || !text) return;
+    text.textContent = message;
+    if (icon) icon.style.display = ok ? "" : "none";
+    thanks.style.display = "";
+    clearTimeout(feedbackNoticeTimer);
+    feedbackNoticeTimer = setTimeout(function () { thanks.style.display = "none"; }, FEEDBACK_NOTICE_MS);
+  }
+
   function resetFeedbackForm() {
-    feedbackSubmitted = false;
-    var formRow = document.getElementById("feedback-form-row");
     var thanks = document.getElementById("feedback-thanks");
     var textEl = document.getElementById("feedback-text");
     var emailEl = document.getElementById("feedback-email");
-    if (formRow) formRow.style.display = "";
+    var btn = document.getElementById("feedback-submit");
+    clearTimeout(feedbackNoticeTimer);
     if (thanks) thanks.style.display = "none";
     if (textEl) textEl.value = "";
     if (emailEl) emailEl.value = "";
+    if (btn) btn.disabled = false;
   }
 
   // Delegated on document — same reliable pattern as per-section thumbs.
@@ -900,10 +914,17 @@
     if (!btn) return;
 
     e.preventDefault();
+    if (btn.disabled) return;
     var textEl = document.getElementById("feedback-text");
     var emailEl = document.getElementById("feedback-email");
     var text = (textEl ? textEl.value : "").trim().slice(0, 1000);
     var email = (emailEl ? emailEl.value : "").trim().slice(0, 120);
+
+    if (!text) {
+      showFeedbackNotice("Please write a few words first.", false);
+      if (textEl) textEl.focus();
+      return;
+    }
 
     trackEvent("feedback_submit", {
       branch: branchInput.value || "",
@@ -911,10 +932,11 @@
       email: email
     });
 
-    var formRow = document.getElementById("feedback-form-row");
-    var thanks = document.getElementById("feedback-thanks");
-    if (formRow) formRow.style.display = "none";
-    if (thanks) thanks.style.display = "";
+    // Keep the form: clear what was sent (the email stays, so the next one needs no retyping), confirm, and rest the button for a moment
+    if (textEl) textEl.value = "";
+    showFeedbackNotice("Thank you, sent. Every report is read. You can send another.", true);
+    btn.disabled = true;
+    setTimeout(function () { btn.disabled = false; }, FEEDBACK_PAUSE_MS);
   });
 
   form.addEventListener("submit", submitQuestion);
