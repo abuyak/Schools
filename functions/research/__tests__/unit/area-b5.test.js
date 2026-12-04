@@ -2,7 +2,7 @@
  * Branch 3's B5 (branch.3.area_assessment): the model reads B1-B4. It is handed the text the parent sees, the IMD decile in words,
  * and its section is taken out of the model's list so the server can place it after B4 under a fixed "AI reading" line.
  */
-import { areaAssessmentModelBlock, takeB5, B5_HEADING, B5_INTRO } from '../../area-b5.js';
+import { areaAssessmentModelBlock, takeB5, numbersIn, b5Check, B5_HEADING, B5_INTRO } from '../../area-b5.js';
 
 const secs = [
   { heading: 'B1. Area Profile', body: '| Deprivation | decile |\n|---|---:|\n| Overall | 10 (less deprived) |' },
@@ -54,3 +54,34 @@ describe('takeB5', () => {
     expect(takeB5(undefined)).toEqual({ b5: null, rest: [] });
   });
 });
+
+describe('numbersIn: the numbers a sentence rests on', () => {
+  test('commas, pound signs, percentages and trailing zeros are normalised; single digits are ignored', () => {
+    expect([...numbersIn('£555,000 on 99 sales, 49.7% aged 25-44, 2,952 crimes, 9.50 and 10.0, 3 of 4 areas, a 5 minute walk, 0.2 miles')].sort())
+      .toEqual(['0.2', '10', '25', '44', '49.7', '555000', '9.5', '99', '2952'].sort());
+    expect(numbersIn(undefined).size).toBe(0);
+  });
+});
+
+describe('b5Check: what the model wrote, checked against what it was given (logged, never used to change the page)', () => {
+  const facts = areaAssessmentModelBlock([
+    { heading: 'B2. Crime & Safety', body: '2,952 recorded crimes. Blackwall 2,827. Counts, not rates.' },
+    { heading: 'B3. Housing', body: '| All sales | £555,000 | 99 |' },
+  ], { imd: { imdDecile: 5 } });
+  const good = `${B5_INTRO}\n\n- **Safety and crime:** 2,952 recorded crimes against 2,827 nearby; counts, not rates, so this is not a claim that the area is safe.\n- **Housing and prices:** The median is £555,000 on 99 sales.\n- **Bottom line:** The median of £555,000 rests on 99 sales, so check the street itself. Visit at school-run time.`;
+  test('every number the model used is in the facts: nothing ungrounded, no market words', () => {
+    expect(b5Check(good, facts)).toEqual({ numbers: 4, ungrounded: [], bannedInBottomLine: [] });
+  });
+  test('a number that is not in the facts is named (a figure from memory, or a sum the model made up)', () => {
+    const r = b5Check(good.replace('99 sales.', '99 sales, up 12% on last year.'), facts);
+    expect(r.ungrounded).toEqual(['12']);
+  });
+  test('market words are caught in the Bottom line only; "safe" in the safety bullet is fine', () => {
+    const bad = good.replace('so check the street itself.', 'and there is strong local housing demand in this popular, sought-after area.');
+    expect(b5Check(bad, facts).bannedInBottomLine.sort()).toEqual(['demand', 'popular', 'sought-after']);
+    expect(b5Check(good, facts).bannedInBottomLine).toEqual([]);
+    expect(b5Check(good.replace('- **Safety and crime:**', '- **Safety and crime:** popular demand,'), facts).bannedInBottomLine).toEqual([]);   // not the bottom line
+  });
+  test('empty input is harmless', () => { expect(b5Check('', '')).toEqual({ numbers: 0, ungrounded: [], bannedInBottomLine: [] }); });
+});
+

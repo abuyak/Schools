@@ -45,3 +45,32 @@ export function takeB5(sections) {
   if (!found || text.length < 40) return { b5: null, rest };
   return { b5: { heading: B5_HEADING, body: `${B5_INTRO}\n\n${text}`, flag: 'none' }, rest };
 }
+
+// ── A check on what the model wrote (logged, never used to change the page) ─────────────────────────────────────────────────────────
+const NUMBER = /\d[\d,]*(?:\.\d+)?/g;
+const norm = (n) => n.replace(/,/g, '').replace(/(\.\d*?)0+$/, '$1').replace(/\.$/, '');
+/** Numbers of two or more digits (or with a decimal), commas and trailing zeros removed. Single digits are words like "3-month" and "1 of 4". */
+export function numbersIn(text) {
+  const out = new Set();
+  for (const raw of String(text ?? '').match(NUMBER) ?? []) { const n = norm(raw); if (n.replace('.', '').length >= 2) out.add(n); }
+  return out;
+}
+/** Words that sound like a market claim no figure supports; only checked in the "Bottom line" bullet (the other bullets may say "not safe to conclude"). */
+export const BOTTOM_LINE_BANNED = /\b(demand|popular(?:ity)?|sought[- ]after|desirable|vibrant|thriving|up-and-coming|booming)\b/gi;
+/**
+ * @param {string} b5Text  the model's B5 body (the fixed AI-reading line is ignored)
+ * @param {string} factsText  what the model was given (areaAssessmentModelBlock)
+ * @returns {{numbers:number, ungrounded:string[], bannedInBottomLine:string[]}}
+ */
+export function b5Check(b5Text, factsText) {
+  const text = String(b5Text ?? '').replace(B5_INTRO, '');
+  const facts = numbersIn(factsText);
+  const mine = [...numbersIn(text)];
+  const bottom = /^[-*]\s*\*\*Bottom line:?\*\*:?\s*(.*)$/im.exec(text)?.[1] ?? '';
+  return {
+    numbers: mine.length,
+    ungrounded: mine.filter(n => !facts.has(n)),
+    bannedInBottomLine: [...new Set((bottom.match(BOTTOM_LINE_BANNED) ?? []).map(w => w.toLowerCase()))],
+  };
+}
+

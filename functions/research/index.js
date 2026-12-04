@@ -7,7 +7,7 @@ import { buildStationRows, stationDestinations, stationsModelBlock } from './sta
 import { originNote, placeLabel } from './area-origin.js';
 import { tidySections, hasResearchParts } from './format-fixes.js';
 import { buildVerdict, areaVerdict, verdictToneMismatch } from './verdict.js';
-import { areaAssessmentModelBlock, takeB5 } from './area-b5.js';
+import { areaAssessmentModelBlock, takeB5, b5Check } from './area-b5.js';
 import { trelloConfig, ticketFor, createFeedbackCard } from './feedback-tickets.js';
 
 // A research call that came back without its Part B / Part C sections is asked once more, but only while enough of the Lambda's time is left.
@@ -1704,6 +1704,7 @@ export const handler = async (event) => {
   let govukFlags = {};
   let govukMs    = 0;
   let partBSections = [];   // Branch 3 server-rendered area sections
+  let b5Facts = '';         // the facts text handed to the model for B5 (to check what it wrote against)
   let partASections = null;  // Branch 3 server-rendered A2 school list
   let areaAssessment = null; // Branch 3: the computed critical reading of that table (area-schools.js assessArea)
   let areaSourcesUsed = null; // Branch 3: which government sources actually fed the tables (for the C4 sources list)
@@ -1814,7 +1815,7 @@ export const handler = async (event) => {
           areaSourcesUsed = { crime: crime?.status === 'ok', census: !!area?.census, imd: !!area?.imd, income: !!area?.income, pricePaid: !!area?.pricePaid, stations: !!stations?.rows?.length };
         }
         // B5 (branch.3.area_assessment): the model reads what B1-B4 say. Handed the text the parent sees, and only when the feature is on
-        if (isOn(features, 'branch.3.area_assessment') && partBSections.length) instructions += areaAssessmentModelBlock(partBSections, area);
+        if (isOn(features, 'branch.3.area_assessment') && partBSections.length) { b5Facts = areaAssessmentModelBlock(partBSections, area); instructions += b5Facts; }
       }
     } catch (err) {
       log('govuk_inject_error', { branch: body.branch, error: err.message });
@@ -1922,7 +1923,12 @@ export const handler = async (event) => {
     const taken = takeB5(result.sections ?? []);
     result.sections = taken.rest;
     const featureOn = isOn(features, 'branch.3.area_assessment');
-    if (taken.b5 && featureOn && partBSections.length) b5 = taken.b5;
+    if (taken.b5 && featureOn && partBSections.length) {
+      b5 = taken.b5;
+      // logged, never changes the page: how many numbers B5 uses, which of them are NOT in the figures the model was given, and market words in the bottom line
+      const check = b5Check(b5.body, b5Facts);
+      log('b5_check', { numbers: check.numbers, ungrounded: check.ungrounded.slice(0, 10), ungroundedCount: check.ungrounded.length, bannedInBottomLine: check.bannedInBottomLine });
+    }
     else if (taken.b5) log('b5_dropped', { reason: featureOn ? 'no_area_figures' : 'feature_off' });
     else if (featureOn && partBSections.length) log('b5_missing', { branch: body.branch });
   }
