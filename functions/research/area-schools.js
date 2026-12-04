@@ -328,7 +328,9 @@ export function assessArea(rows) {
   // Strong or Good state schools that have entry criteria (selective, faith, single-sex), either phase, once each: the "open to any child" depth
   // rows leave them out by design, so they are counted here (Kingston's Tiffin School read as Weak secondary depth)
   const seen = new Set();
-  const restrictedAll = [...primary.restricted, ...secondary.restricted].filter(r => !seen.has(r.urn ?? r.name) && seen.add(r.urn ?? r.name));
+  const isSelective = (r) => (r.restrictions ?? []).some(x => /selective/i.test(x));
+  const restrictedAll = [...primary.restricted, ...secondary.restricted].filter(r => !seen.has(r.urn ?? r.name) && seen.add(r.urn ?? r.name))
+    .sort((x, y) => Number(isSelective(y)) - Number(isSelective(x)));                    // selective schools first: they are what a parent asks about (grammar schools)
   return { primary, secondary, access, openShare, evidence, evidenceShare, stateCount: state.length, currentCount: state.filter(current).length, independents, private: private_, restrictedAll };
 }
 
@@ -336,8 +338,10 @@ export function assessArea(rows) {
 export function areaScorecard(a) {
   const pct = (x) => `${Math.round(x * 100)}%`;
   // Only when there is something to report: a row that said "Weak" because every good school is open to all would be a false alarm
-  const entryRow = a.restrictedAll?.length ? [{ dimension: 'Schools with entry criteria', rating: byDepth(a.restrictedAll.length),
-    note: `${a.restrictedAll.length} Strong or Good state school${a.restrictedAll.length === 1 ? '' : 's'} within a ${REACHABLE_MINUTES}-minute walk ${a.restrictedAll.length === 1 ? 'has' : 'have'} entry criteria (${a.restrictedAll.map(r => `${r.name}: ${r.restrictions.join(', ')}`).join('; ')}). They are not counted as open to any child above; whether a child can get in depends on the test, the faith criteria or the child's sex.` }] : [];
+  const entry = a.restrictedAll ?? [];
+  const shown = entry.slice(0, 3).map(r => `${r.name}: ${r.restrictions.join(', ')}`).join('; ') + (entry.length > 3 ? ` and ${entry.length - 3} more` : '');
+  const entryRow = entry.length ? [{ dimension: 'Schools with entry criteria', rating: 'unknown',        // not rated: whether they are options depends on the child (test, faith, sex)
+    note: `${entry.length} Strong or Good state school${entry.length === 1 ? '' : 's'} within a ${REACHABLE_MINUTES}-minute walk ${entry.length === 1 ? 'has' : 'have'} entry criteria (${shown}). They are not counted as open to any child above, and this row is not rated: whether a child can get in depends on the test, the faith criteria or the child's sex.` }] : [];
   return [
     { dimension: 'State primary depth', rating: a.primary.rating,
       note: `${a.primary.open.length} state primaries within a ${REACHABLE_MINUTES}-minute walk are Strong or Good on both inspection and results and open to any child (of ${a.primary.all.length} within a mile).` },
