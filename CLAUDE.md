@@ -15,6 +15,11 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 **Commit often:**
 - Commit working changes at least every few hours. Don't let uncommitted fixes pile up — a single bad revert can wipe everything.
 
+**Merging (user's standing decision, 2026-12-04):**
+- Claude merges a PR itself once CI is green on its current head and it is mergeable, then watches the deploy, checks the live site and reports what happened. The user does not have to type "merge".
+- Claude stops and asks first, as a one-click question (not a typed command), if CI is red or a check was skipped, or the change touches secrets, deploy settings (`template.yaml`, `.github/workflows/deploy.yml`) or production data.
+- Decisions for the user are asked as clickable questions. After each change Claude explains in plain language what was done and updates `PROJECT_LOG.md`.
+
 **Keep the project log current:**
 - Append an entry to `PROJECT_LOG.md` after each working session or change set: date, what changed, why, commit hashes.
 

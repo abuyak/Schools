@@ -704,3 +704,16 @@ docs and stray `tests/async_test.txt`.
 - Off = no facts block, no prompt instruction, any B5 returned is dropped. Not yet seen with the real model: check the wording live after deploy.
 - Tests: 9 unit (area-b5), flag on/off acceptance (on: prompt, facts, order, intro line; off: nothing sent, a rogue B5 dropped and logged). Wiremock spec for Branch 3 lists B5. 1062 offline, 85 browser.
 
+## 2026-12-04 — Feedback tickets on Trello (built, off)
+- User asked to connect the feedback form to a Trello board through the Lambda. Built `feedback-tickets.js` and wired it into `/api/feedback` behind `platform.feedback_tickets` (default off, child of `platform.feedback_form`). Settings come from three GitHub Actions secrets (TRELLO_KEY, TRELLO_TOKEN, TRELLO_LIST_ID) -> `sam deploy` parameters (key and token NoEcho) -> Lambda env; the deploy passes them only if all three are set. Credentials go in the Authorization header, never in the address or a log line. Details and limits: TD-037.
+- Trello access for me (reading the board) works through the environment's network secret for api.trello.com (HTTP 200, one board "My Trello board" with Trello's starter cards). It is read-only, so renaming or cleaning the board is waiting on a read+write token or on the user doing it from the plan (board "School Scanner feedback"; lists New, Triage, Needs info, Backlog, In progress, In review, Done, Won't fix / duplicate).
+- Tests: 12 unit (feedback-tickets), flag on/off and failure-mode acceptance, wiring test for the deploy step and template. 1077 offline, 85 browser.
+
+## 2026-12-04 — Trello board set up; cards get a branch label
+- With a read+write Trello token saved as the environment's network secret for api.trello.com, I set up the board (only that board): renamed to "School Scanner feedback"; archived the six starter cards (reversible); lists New, Triage, Needs info, Backlog, In progress, In review, Done, Won't fix / duplicate; labels Bug, Wrong data, UX, Idea, Praise, Question (the six default colours, renamed) and Branch 1, 2, 3; a board description explaining each list. The "New" list id (for the secret TRELLO_LIST_ID) is `6a099235aaac282271316989`.
+- PR #87 now also puts the branch label on each card: `feedback-tickets.js` finds the label named "Branch N" on the list's own board (two small GETs, once per Lambda container, cached; a failed lookup is retried next time and never blocks the card). Tests: 4 new unit cases; 1081 offline.
+- Process change (user): I no longer ask the user to type "merge" or other commands; decisions are asked as clickable questions, and I keep explaining what was done and keep this log current.
+
+## 2026-12-04 — Decisions by click: merge policy and open questions
+- User decisions (answered as clicks): (1) Claude merges when CI is green, then verifies live and reports; it stops and asks first for red or skipped CI, secrets, deploy settings or production data. Recorded in CLAUDE.md. (2) No prompt rule for sensitive notes in "What matters to you" (stays as is). (3) Tighten Branch 3's B5 "Bottom line" and add a log-only check for numbers not on the page: to do. (4) Trello cards for the main feedback form only (as built).
+

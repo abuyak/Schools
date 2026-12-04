@@ -37,6 +37,7 @@ export const FEATURES = {
 
   'platform.analytics': { label: 'Usage analytics (branch chosen, question sent, result shown)', parent: null, default: true, kind: 'platform' },
   'platform.feedback_form': { label: 'The feedback form at the bottom of an answer', parent: null, default: true, kind: 'platform' },
+  'platform.feedback_tickets': { label: 'A Trello card for each piece of written feedback (needs the feedback form and the TRELLO_* settings)', parent: 'platform.feedback_form', default: false, kind: 'platform', note: 'off by default until the Trello secrets are set; off: no call to Trello, the feedback is only logged' },
   'platform.section_feedback': { label: 'Thumbs up and down on each section', parent: null, default: true, kind: 'platform' },
   'platform.verdict_block': { label: 'The verdict block at the top of an answer (headline, reason, colour bar)', parent: null, default: true, kind: 'platform', note: 'off: the model is not asked for a verdict (schema and prompt), no verdict is sent and the page shows the plain header' },
   'platform.paywall': { label: 'The "what unlocks behind the paywall" panel', parent: null, default: false, kind: 'platform', note: 'switched off until the paywall is built' },
