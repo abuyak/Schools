@@ -59,7 +59,7 @@ describe.each(MATRIX)('$name', (m) => {
     if (m.name === 'b3-se16-area') {
       // Branch 3: the scorecard is COMPUTED from the school table and a Reality check follows the model's headline
       expect(r.body.summary).toMatch(/^Scripted summary\.\n\n\*\*Reality check\*\*\n- /);
-      expect(r.body.scorecard.map(x => x.dimension)).toEqual(['State primary depth', 'State secondary depth', 'Access realism (secondary)', 'Evidence quality', 'Private options']);
+      expect(r.body.scorecard.map(x => x.dimension)).toEqual(['State primary depth', 'State secondary depth', 'Schools with entry criteria', 'Access realism (secondary)', 'Evidence quality', 'Private options']);
     } else {
       expect(r.body.summary).toBe('Scripted summary.');
       expect(r.body.scorecard).toHaveLength(2);
@@ -351,7 +351,7 @@ describe('Branch 3: a critical headline and a computed scorecard (the model\'s o
 
   test('the scorecard is the COMPUTED one, whatever the model wrote', async () => {
     const r = await runScenario('b3-se16-area', { model: { analysis: { title: 'T', summary: 'SE16 is a good hunting ground for schools.', scorecard: [{ dimension: 'State secondary depth', rating: 'good', note: 'decent' }], sections: [{ heading: 'A1. Direct Answer', body: 'x', flag: 'none' }] } } });
-    expect(r.body.scorecard.map(x => x.dimension)).toEqual(['State primary depth', 'State secondary depth', 'Access realism (secondary)', 'Evidence quality', 'Private options']);
+    expect(r.body.scorecard.map(x => x.dimension)).toEqual(['State primary depth', 'State secondary depth', 'Schools with entry criteria', 'Access realism (secondary)', 'Evidence quality', 'Private options']);
     expect(r.body.scorecard.find(x => x.dimension === 'State secondary depth').rating).toBe('mixed');      // 1 of 2 secondaries here is open-access, Good and evidenced
     expect(r.body.scorecard.every(x => /\d/.test(x.note) || /No /.test(x.note))).toBe(true);                // notes carry numbers
   }, SLOW);

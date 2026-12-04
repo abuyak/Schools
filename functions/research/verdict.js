@@ -80,9 +80,15 @@ export function areaVerdict(a, question) {
     : sOpen === 0 ? ', but no well-rated state secondary open to any child'
     : sOpen === 1 ? ', but only 1 well-rated state secondary open to any child'
     : `, and ${sOpen} well-rated state secondaries`;
-  const headline = pOpen === 0
+  const base = pOpen === 0
     ? `No well-rated state primary open to any child within a mile${secondary}`
     : `${plural(pOpen, 'well-rated state primary', 'well-rated state primaries')} within a mile${secondary}`;
+  // strong schools with entry criteria are not "open to any child", but a parent who can qualify wants to know (Kingston's Tiffin School)
+  const entry = a.restrictedAll ?? [];
+  const first = entry[0];
+  const headline = first
+    ? `${base}; plus ${entry.length === 1 ? `${first.name} (${first.restrictions.join(', ')}), strong but entry is by its criteria` : `${entry.length} strong schools with entry criteria, such as ${first.name} (${first.restrictions.join(', ')})`}`
+    : base;
   const reason = `Of ${a.primary.all.length} state primaries and ${a.secondary.all.length} state secondaries within a mile, ${pOpen} and ${sOpen} are Strong or Good on inspection and results and open to any child.`;
   const tone = (p === 'weak' || (a.secondary.all.length && s === 'weak')) ? 'caution' : ((p === 'strong' || p === 'good') && (s === 'strong' || s === 'good')) ? 'good' : 'mixed';
   const matters = mattersFromQuestion(question);

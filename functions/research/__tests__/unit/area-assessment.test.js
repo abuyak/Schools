@@ -80,7 +80,7 @@ describe('the pasted SE16 case: what a critical reader sees', () => {
 
   test('the scorecard is computed: same shape the page draws, notes carry the numbers, secondary is not rated good', () => {
     const sc = areaScorecard(a);
-    expect(sc.map(x => x.dimension)).toEqual(['State primary depth', 'State secondary depth', 'Access realism (secondary)', 'Evidence quality', 'Private options']);
+    expect(sc.map(x => x.dimension)).toEqual(['State primary depth', 'State secondary depth', 'Schools with entry criteria', 'Access realism (secondary)', 'Evidence quality', 'Private options']);
     expect(sc.every(x => ['strong', 'good', 'mixed', 'weak'].includes(x.rating) && x.note.length > 20)).toBe(true);
     const sec = sc.find(x => x.dimension === 'State secondary depth');
     expect(sec.rating).toBe('mixed');
@@ -189,3 +189,31 @@ describe('A4: "Weaknesses:" starts its own line', () => {
     expect(splitStrengthsWeaknesses(s)).toBe(s);
   });
 });
+
+describe('schools with entry criteria are not invisible (Kingston: Tiffin School, selective, read as "Weak" secondary depth)', () => {
+  const kingston = [
+    row('King Athelstan Primary', 'primary', 10, 'strong'),
+    row('Hollyfield', 'secondary', 21, 'mixed'),
+    row('Tiffin School', 'secondary', 13, 'strong', { gender: 'Boys', admissions: 'Selective' }),
+  ];
+  test('assessArea lists the Strong or Good schools that have entry criteria, once each', () => {
+    const a = assessArea(kingston);
+    expect(a.restrictedAll.map(r => r.name)).toEqual(['Tiffin School']);
+    expect(a.restrictedAll[0].restrictions.length).toBeGreaterThan(0);
+    const allThrough = [row('Both Phases', 'all-through', 8, 'good', { admissions: 'Selective' })];
+    expect(assessArea(allThrough).restrictedAll.map(r => r.name)).toEqual(['Both Phases']);        // in both phases, listed once
+  });
+  test('the scorecard gets a row for them, next to the "open to any child" depth rows, which are unchanged', () => {
+    const sc = areaScorecard(assessArea(kingston));
+    expect(sc.map(x => x.dimension)).toEqual(['State primary depth', 'State secondary depth', 'Schools with entry criteria', 'Access realism (secondary)', 'Evidence quality', 'Private options']);
+    const row_ = sc.find(x => x.dimension === 'Schools with entry criteria');
+    expect(row_.note).toMatch(/^1 Strong or Good state school within a 25-minute walk has entry criteria \(Tiffin School: /);
+    expect(row_.note).toMatch(/not counted as open to any child/);
+    expect(sc.find(x => x.dimension === 'State secondary depth').rating).toBe('weak');          // the rule is NOT changed: 0 of 2 open
+  });
+  test('no such schools: no row at all (a red "Weak" for "every good school is open" would be a false alarm)', () => {
+    const open = [row('A Primary', 'primary', 8, 'strong'), row('A Secondary', 'secondary', 12, 'good')];
+    expect(areaScorecard(assessArea(open)).map(x => x.dimension)).not.toContain('Schools with entry criteria');
+  });
+});
+
