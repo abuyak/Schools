@@ -25,6 +25,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 - Lanes: Backlog (the one intake lane), Waiting on you (needs the owner), In progress, In review, Done, Parked / won't do. **Backlog order is the priority: higher = closer to delivery.** Pick the next piece of work from the top, and place new cards by priority.
 - Technical debt goes on that board too (label Tech debt). `TECH_DEBT.md` is history: do not add new items to it.
 - The delivery board is separate from the visitor-feedback board. Never mix them.
+- A delivery card raised from a visitor-feedback ticket is linked both ways: attach the feedback card's address to the delivery card and the delivery card's address to the feedback card (user's standing decision, 2026-12-04).
 
 **Keep the project log current:**
 - Append an entry to `PROJECT_LOG.md` after each working session or change set: date, what changed, why, commit hashes.
