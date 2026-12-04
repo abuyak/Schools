@@ -10,6 +10,7 @@ import { buildVerdict, areaVerdict, verdictToneMismatch } from './verdict.js';
 import { areaAssessmentModelBlock, takeB5, b5Check } from './area-b5.js';
 import { trelloConfig, ticketFor, createFeedbackCard, appVersion } from './feedback-tickets.js';
 import { rateLimitConfig, checkLimits, limitMessage } from './rate-limit.js';
+import { placePhrase, resolvePlace, nearestPostcode, NEEDS_POSTCODE } from './place-lookup.js';
 
 // A research call that came back without its Part B / Part C sections is asked once more, but only while enough of the Lambda's time is left.
 const CALL2_RETRY_BUDGET_MS = 70000;
@@ -1022,7 +1023,18 @@ async function processCall2(job, event, body, t0) {
   return okResponse(isAdmin ? { ...result, _trace: { totalMs: ms, call2: { ms: call2Ms, model, inputTokens: usage.input_tokens ?? null, outputTokens: usage.output_tokens ?? null, webSearches: call2Searches.length }, output: { title: qt2Title, sections: finalSections.length } } } : result);
 }
 
+// What the daily limit made of THIS request, for the X-Answers-Used header ("3/10" = this visitor's count today; "unavailable" = the counter failed and the
+// request went through). A Lambda container handles one request at a time, so a module variable is safe. It lets the owner check from outside
+// that the counter really counts, since a counter that fails open would otherwise look exactly like one that works.
+let rateNote = null;
 export const handler = async (event) => {
+  rateNote = null;
+  const res = await handleRequest(event);
+  if (rateNote && res && typeof res === 'object') res.headers = { ...(res.headers ?? {}), 'X-Answers-Used': rateNote };
+  return res;
+};
+
+async function handleRequest(event) {
   const t0 = Date.now();
 
   // ── GET: job status polling ────────────────────────────────────────────────
@@ -1137,6 +1149,7 @@ export const handler = async (event) => {
     if (limitCfg) {
       const verdict = await checkLimits({ ip: event.requestContext?.http?.sourceIp ?? null, config: limitCfg });
       if (verdict.error) log('rate_limit_error', { error: verdict.error });
+      rateNote = verdict.error ? 'unavailable' : (verdict.used != null ? `${verdict.used}/${limitCfg.perVisitor}` : null);
       if (!verdict.allowed) {
         log('research_request', { status: 'rate_limited', httpStatus: 429, branch: body.branch, scope: verdict.scope, limit: verdict.limit });
         const message = limitMessage(verdict.scope, verdict.limit);
@@ -1784,6 +1797,20 @@ export const handler = async (event) => {
           postcode = outMatch[1];
         }
       }
+      // What the reader typed, when it is a place NAME and not a postcode ("Belsize Park"): the origin note then says the postcode used is the
+      // one nearest the middle of it. A name that cannot be found gets a plain request for a postcode and NO model call (nothing is invented).
+      let askedPlace = null;
+      if (!postcode && isOn(features, 'branch.3.place_lookup')) {
+        const phrase = placePhrase(body.question);
+        const place = phrase ? await resolvePlace(phrase, safeFetchJson) : null;
+        const pc = place ? await nearestPostcode(place.lat, place.lon, safeFetchJson) : null;
+        log('place_lookup', { found: !!pc, source: place?.source ?? null, phraseChars: phrase.length });
+        if (pc) { postcode = pc; askedPlace = phrase; }
+      }
+      if (!postcode) {
+        log('research_request', { status: 'needs_postcode', httpStatus: 200, branch: body.branch });
+        return okResponse({ status: 'needs_postcode', httpStatus: 200, ...NEEDS_POSTCODE, scorecard: [], sections: [] });
+      }
       if (postcode) {
         // Resolve outward-only codes to a real postcode first
         let lookupPc = postcode;
@@ -1793,14 +1820,8 @@ export const handler = async (event) => {
             if (ocRes.ok) {
               const ocJson = await ocRes.json();
               const r = ocJson?.result;
-              if (r?.latitude != null && r?.longitude != null) {
-                const nearRes = await fetch(`https://api.postcodes.io/postcodes?lon=${r.longitude}&lat=${r.latitude}&limit=1&radius=2000`);
-                if (nearRes.ok) {
-                  const nearJson = await nearRes.json();
-                  const nearest = nearJson?.result?.[0]?.postcode;
-                  if (nearest) lookupPc = nearest;
-                }
-              }
+              const nearest = await nearestPostcode(r?.latitude, r?.longitude, safeFetchJson);
+              if (nearest) lookupPc = nearest;
             }
           } catch (_) {}
         }
@@ -1808,8 +1829,8 @@ export const handler = async (event) => {
         const area = await getAreaData(lookupPc);
         // Every distance on the page is measured from ONE postcode: say which (the one typed, or the one nearest the middle of the area typed)
         const usedPc = String(area?.postcode ?? lookupPc).toUpperCase();
-        const origin = originNote({ asked: postcode, used: usedPc });
-        const whereLabel = placeLabel({ asked: postcode, used: usedPc });      // what the section intros say: plain postcode, or "…(approximate centre of SE16)"
+        const origin = originNote({ asked: askedPlace ?? postcode, used: usedPc });
+        const whereLabel = placeLabel({ asked: askedPlace ?? postcode, used: usedPc });      // what the section intros say: plain postcode, or "…(approximate centre of SE16)"
         partBSections = renderPartBArea(area);
         govukMs = Date.now() - govukT0;
 
@@ -2017,4 +2038,4 @@ export const handler = async (event) => {
   });
 
   return okResponse(isAdmin ? { ...result, _trace: trace } : result);
-};
+}

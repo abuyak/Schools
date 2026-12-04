@@ -9,6 +9,7 @@ import { runScenario } from '../support/run-scenario.js';
 import { flagTest } from '../support/flag-test.js';
 import { FEATURES, resolveFeatures } from '../../features.js';
 import { setRateLimitStore } from '../../rate-limit.js';
+import { DEFAULT_STUBS } from '../support/http-replay.js';
 
 const SLOW = 120_000;
 const ADMIN = { ADMIN_KEY: 'test-admin-key' };
@@ -396,8 +397,10 @@ describe('platform.rate_limit: a daily limit on answers', () => {
     const a = await runScenario('b3-se16-area', { env: ENVV, sourceIp: IP });
     const b = await runScenario('b3-se16-area', { env: ENVV, sourceIp: IP });
     expect([a.statusCode, b.statusCode]).toEqual([200, 200]);
+    expect([a.headers['X-Answers-Used'], b.headers['X-Answers-Used']]).toEqual(['1/2', '2/2']);     // the count is visible from outside, so a counter that silently fails open can be told from one that works
     const c = await runScenario('b3-se16-area', { env: ENVV, sourceIp: IP });
     expect(c.statusCode).toBe(429);
+    expect(c.headers['X-Answers-Used']).toBe('3/2');
     expect(c.body).toMatchObject({ status: 'rate_limited', httpStatus: 429, scope: 'visitor', limit: 2, message: "You have used today's 2 answers. Please come back tomorrow." });
     expect(c.logs.find(l => l.event === 'research_request')).toMatchObject({ status: 'rate_limited', httpStatus: 429 });
     expect(c.modelCalls).toHaveLength(0);                                                       // no model call
@@ -407,11 +410,64 @@ describe('platform.rate_limit: a daily limit on answers', () => {
     expect((await runScenario('b3-se16-area', { env: { ...ENVV, ...ADMIN }, sourceIp: IP, bodyExtras: { _adminKey: 'test-admin-key' } })).statusCode).toBe(200);   // the admin key is not limited
   }, SLOW);
 
+  flagTest('platform.rate_limit', 'on', 'a failing counter lets the request through and the header says "unavailable" (so it is visible, not silent)', async () => {
+    setRateLimitStore({ increment: async () => { throw new Error('AccessDenied'); } });
+    const r = await runScenario('b3-se16-area', { env: ENVV, sourceIp: IP });
+    expect(r.statusCode).toBe(200);
+    expect(r.headers['X-Answers-Used']).toBe('unavailable');
+    expect(r.logs.find(l => l.event === 'rate_limit_error')).toMatchObject({ error: 'AccessDenied' });
+  }, SLOW);
+
   flagTest('platform.rate_limit', 'off', 'switched off, nothing is counted and nothing is refused even with a table configured; with no table it does nothing either way', async () => {
     const st = store(); setRateLimitStore(st);
     for (let i = 0; i < 3; i++) expect((await runScenario('b3-se16-area', { env: { ...ENVV, FEATURES: 'platform.rate_limit:off' }, sourceIp: IP })).statusCode).toBe(200);
     expect(st.calls).toBe(0);
+    expect((await runScenario('b3-se16-area', { env: { ...ENVV, FEATURES: 'platform.rate_limit:off' }, sourceIp: IP })).headers['X-Answers-Used']).toBeUndefined();   // off: no header either
     for (let i = 0; i < 3; i++) expect((await runScenario('b3-se16-area', { env: { RATE_LIMIT_TABLE: undefined }, sourceIp: IP })).statusCode).toBe(200);
     expect(st.calls).toBe(0);
+  }, SLOW);
+});
+
+describe('branch.3.place_lookup: an area NAME instead of a postcode', () => {
+  // The recorded scenario is SE16 5LQ. Only the place lookup is stubbed: the name is "found" at a point, the nearest postcode there is SE16 5LQ,
+  // and everything after that replays the recorded government data, exactly as if the postcode had been typed.
+  const json = (body) => JSON.stringify(body);
+  const FOUND = [...DEFAULT_STUBS,
+    { host: 'api.postcodes.io', match: '/places?q=', status: 200, type: 'application/json', body: json({ result: [] }) },
+    { host: 'nominatim.openstreetmap.org', status: 200, type: 'application/json', body: json([{ lat: '51.4975', lon: '-0.0536' }]) },
+    { host: 'api.postcodes.io', match: '/postcodes?lon=', status: 200, type: 'application/json', body: json({ result: [{ postcode: 'SE16 5LQ' }] }) }];
+  const LOST = [...DEFAULT_STUBS,
+    { host: 'api.postcodes.io', match: '/places?q=', status: 200, type: 'application/json', body: json({ result: [] }) },
+    { host: 'nominatim.openstreetmap.org', status: 200, type: 'application/json', body: json([]) }];
+  const ASK = { question: 'What are the schools like near Surrey Quays?' };
+
+  flagTest('branch.3.place_lookup', 'on', 'an area name is found, the official data is used (schools table, Part B, computed scorecard), and the page says which postcode it measured from', async () => {
+    const r = await runScenario('b3-se16-area', { stubs: FOUND, bodyExtras: ASK });
+    expect(r.body.status).toBe('completed');
+    const headings = r.body.sections.map(x => x.heading);
+    expect(headings.some(h => /^A2\./.test(h))).toBe(true);                                    // the schools table
+    for (const b of ['B1.', 'B2.', 'B3.', 'B4.']) expect(headings.some(h => h.startsWith(b))).toBe(true);     // Part B
+    expect(r.body.scorecard.map(x => x.dimension)).toContain('State primary depth');            // computed from the table
+    expect(JSON.stringify(r.body)).toMatch(/postcode nearest the middle of SURREY QUAYS/i);      // the page says what it did
+    expect(r.logs.find(l => l.event === 'place_lookup')).toMatchObject({ found: true, source: 'openstreetmap' });
+  }, SLOW);
+
+  flagTest('branch.3.place_lookup', 'on', 'a name nobody can find gets a plain request for a postcode and NO model call', async () => {
+    const r = await runScenario('b3-se16-area', { stubs: LOST, bodyExtras: { question: 'What are the schools like near Bellsize Park?' } });
+    expect(r.statusCode).toBe(200);
+    expect(r.body).toMatchObject({ status: 'needs_postcode', title: 'I could not find that place', sections: [], scorecard: [] });
+    expect(r.body.summary).toMatch(/give a postcode/i);
+    expect(r.modelCalls).toHaveLength(0);
+    expect(r.logs.find(l => l.event === 'place_lookup')).toMatchObject({ found: false });
+  }, SLOW);
+
+  flagTest('branch.3.place_lookup', 'off', 'switched off, no place lookup is made (no call to postcodes.io places or OpenStreetMap); a name with no postcode gets the same plain request, with no model call', async () => {
+    const r = await runScenario('b3-se16-area', { stubs: FOUND, bodyExtras: ASK, env: { FEATURES: 'branch.3.place_lookup:off' } });
+    expect(r.requested.some(u => /nominatim|\/places\?q=/.test(u))).toBe(false);
+    expect(r.body.status).toBe('needs_postcode');
+    expect(r.modelCalls).toHaveLength(0);
+    // a postcode is unaffected either way
+    const pc = await runScenario('b3-se16-area', { env: { FEATURES: 'branch.3.place_lookup:off' } });
+    expect(pc.body.status).toBe('completed');
   }, SLOW);
 });
