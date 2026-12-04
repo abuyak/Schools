@@ -11,6 +11,7 @@ import { areaAssessmentModelBlock, takeB5, b5Check } from './area-b5.js';
 import { trelloConfig, ticketFor, createFeedbackCard, appVersion } from './feedback-tickets.js';
 import { rateLimitConfig, checkLimits, limitMessage } from './rate-limit.js';
 import { placePhrase, resolvePlace, nearestPostcode, NEEDS_POSTCODE } from './place-lookup.js';
+import { isiFor } from './isi-lookup.js';
 
 // A research call that came back without its Part B / Part C sections is asked once more, but only while enough of the Lambda's time is left.
 const CALL2_RETRY_BUDGET_MS = 70000;
@@ -1858,7 +1859,7 @@ async function handleRequest(event) {
             try {
               const { rows, walkingAvailable, walkingReason } = await buildAreaSchoolRows({
                 origin: { lat, lon }, schools: candidates, walking: await walkingP,
-                deps: { fetchJson: (u) => safeFetchJson(u), getOfsted: (urn) => getOfstedData(urn, { light: true }), national: NATIONAL_AVG, log },
+                deps: { fetchJson: (u) => safeFetchJson(u), getOfsted: (urn) => getOfstedData(urn, { light: true }), isiLookup: isiFor, national: NATIONAL_AVG, log },
               });
               const a2Section = renderAreaSchools(rows, { where: whereLabel, walkingAvailable, walkingReason, widened, origin });
               if (a2Section) {

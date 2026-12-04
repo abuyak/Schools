@@ -213,7 +213,28 @@ async function headline(urn, key, fetchJson) {
   if (!data.results.length) return {};
   const vars = Object.fromEntries(buildNamespace(spec, data.results).map(r => [r.variable, r.value]));
   const num = (v) => (v == null ? null : Number(String(v).replace('%', '')));
-  return key === 'KS2' ? { rwm: num(vars.PTRWM_EXP) } : { att8: num(vars.ATT8SCR) };
+  if (key === 'KS2') return { rwm: num(vars.PTRWM_EXP) };
+  if (key === 'KS5') return { alevelGrade: vars.TALLPPEGRD_ALEV_1618 && vars.TALLPPEGRD_ALEV_1618 !== 'x' ? String(vars.TALLPPEGRD_ALEV_1618) : null, alevelPts: num(vars.TALLPPE_ALEV_1618) };
+  return { att8: num(vars.ATT8SCR) };
+}
+
+/**
+ * What is published about an independent school (listed, never scored or banded: its intake and its qualifications are not comparable with a state
+ * school's). The inspection result comes from the bundled ISI index (matched by postcode) or, for a school Ofsted inspects, its Ofsted page; results
+ * are the DfE's GCSE and A-level headlines where the school has them. Every part is optional.
+ */
+async function independentFacts(s, urn, deps) {
+  const { fetchJson, getOfsted, isiLookup } = deps;
+  const hi = Number(s.StatutoryHighAge);
+  let isi = null;
+  try { isi = isiLookup?.({ name: s.EstablishmentName, postcode: s.Postcode }) ?? null; } catch { isi = null; }
+  const [ofsted, ks4, ks5] = await Promise.all([
+    isi ? null : getOfsted(urn).catch(() => null),                 // only for a school ISI does not cover
+    hi >= 16 ? headline(urn, 'KS4', fetchJson).catch(() => ({ failed: true })) : null,
+    hi >= 18 ? headline(urn, 'KS5', fetchJson).catch(() => ({ failed: true })) : null,
+  ]);
+  const insp = ofsted ? inspectionSignal(ofsted, deps.now ?? Date.now()) : null;
+  return { isi, ofsted: insp, ks4, ks5, hi };
 }
 
 /** Runs `fn` over `items`, at most `n` at a time, keeping order. */
@@ -266,6 +287,7 @@ export async function buildAreaSchoolRows({ origin, schools, deps, walking: give
     };
     row.detour = isDetour(row.straightMi, row.walk?.miles);
     row.restrictions = restrictionsOf(row);
+    if (group === 'independent') row.ind = await independentFacts(s, urn, deps);
     if (!GROUPS[group].scored) return row;                    // listed, not scored
 
     const wantKs2 = group === 'primary' || group === 'all-through';
@@ -391,6 +413,7 @@ export const CRITERIA_TEXT = [
   '- **Inspection**: the latest Ofsted grade (Outstanding = Strong, Good = Good, Requires improvement = Mixed, Inadequate = Weak). Grades over six years old are shown but not banded.',
   '- **Results**: compared with England (primary: reading, writing and maths; secondary: Attainment 8). Strong = well above, Good = at or above, Mixed = a little below, Weak = well below. This is attainment, not progress (Progress 8 is not published), so it partly reflects who the school admits.',
   '- **Overall**: the average of the two. Independent, special and nursery schools are listed, not scored.',
+  '- **Independent schools** show their ISI or Ofsted inspection result and the DfE\'s GCSE and A-level headlines where published, as plain facts, not bands. ISI and Ofsted use different scales, and independent schools\' GCSE figures leave out IGCSEs and other qualifications the DfE does not count, so they can understate results. About three in four ISI-inspected schools are rated Excellent, so the label alone does not separate them: read the report.',
 ];
 
 function resultsCell(r) {
@@ -405,6 +428,23 @@ function resultsCell(r) {
   return `${cap(r.bands.results)} (${parts.join(' · ')})`;
 }
 function inspectionCell(r) { return r.ofsted?.text ?? '—'; }
+/** An independent school's inspection: the ISI result with a link to the report, else Ofsted's, else "—". Never banded. */
+function indInspectionCell(r) {
+  const i = r.ind;
+  if (i?.isi) return `${i.isi.text} · [report](${i.isi.url})`;
+  if (i?.ofsted?.text) return `Ofsted: ${i.ofsted.text}`;
+  return '—';
+}
+/** An independent school's published GCSE and A-level headlines, as plain numbers (no band). */
+function indResultsCell(r) {
+  const i = r.ind;
+  const parts = [];
+  if (i?.ks4?.att8 != null) parts.push(`GCSE: Attainment 8 ${i.ks4.att8}`);
+  if (i?.ks5?.alevelGrade) parts.push(`A-level: average grade ${i.ks5.alevelGrade}`);
+  if (parts.length) return parts.join(' · ');
+  if (i?.ks4?.failed || i?.ks5?.failed) return '—';
+  return i?.hi >= 16 ? 'no published results' : '—';        // a prep school has no GCSE or A-level results to publish
+}
 function walkCell(r, walkingAvailable) {
   if (r.walk) return `${r.walk.miles.toFixed(1)} mi · ${Math.round(r.walk.minutes)} min${r.detour ? ' ⚠' : ''}`;
   return walkingAvailable ? `${r.straightMi} mi (straight line)` : `${r.straightMi} mi*`;
@@ -426,7 +466,7 @@ export function renderAreaSchools(rows, { where, walkingAvailable, walkingReason
   for (const r of rows) {
     const phase = `${r.label}${r.ages ? ` · ${r.ages}` : ''}`;
     const sc = GROUPS[r.group].scored;
-    lines.push(`| ${schoolCell(r)} | ${phase} | ${walkCell(r, walkingAvailable)} | ${sc ? inspectionCell(r) : '—'} | ${sc ? resultsCell(r) : '—'} | ${sc ? (r.bands.overall ? `${cap(r.bands.overall)}${r.bands.basis === 'both' ? '' : ` (${r.bands.basis})`}` : '—') : 'not scored'} |`);
+    lines.push(`| ${schoolCell(r)} | ${phase} | ${walkCell(r, walkingAvailable)} | ${sc ? inspectionCell(r) : r.ind ? indInspectionCell(r) : '—'} | ${sc ? resultsCell(r) : r.ind ? indResultsCell(r) : '—'} | ${sc ? (r.bands.overall ? `${cap(r.bands.overall)}${r.bands.basis === 'both' ? '' : ` (${r.bands.basis})`}` : '—') : 'not scored'} |`);
   }
   lines.push('');
   if (rows.some(r => r.detour)) lines.push('⚠ The walk is at least 1.5 times the straight-line distance (a river, railway or tunnel is in the way), so it is further than it looks on a map.\n');
@@ -451,7 +491,10 @@ export function areaSchoolsModelBlock(rows, where, national) {
       if (r.ks2?.rwm != null) bits.push(`KS2 RWM expected ${r.ks2.rwm}% (national ${national.KS2.PTRWM_EXP}%)`);
       if (r.ks4?.att8 != null) bits.push(`Attainment 8 ${r.ks4.att8} (national ${national.KS4.ATT8SCR})`);
       bits.push(`overall band: ${r.bands.overall ?? 'unscored'}`);
-    } else bits.push('not scored');
+    } else {
+      bits.push('not scored');
+      if (r.ind) { bits.push(`inspection: ${indInspectionCell(r).replace(/ · \[report\]\([^)]*\)/, '')}`); bits.push(`results: ${indResultsCell(r)}`); }
+    }
     return `- ${bits.join(' | ')}`;
   });
   const a = assessArea(rows);

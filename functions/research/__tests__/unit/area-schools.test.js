@@ -238,11 +238,10 @@ describe('buildAreaSchoolRows: sorting, scoring and what is NOT scored', () => {
       'primary:Near Primary', 'primary:Far Primary', 'secondary:Big Secondary', 'all-through:The All-Through Academy', 'independent:Zed Independent',
     ]);
   });
-  test('independent schools are listed but never scored or sent to Ofsted/EES', async () => {
-    const asked = [];
-    const { rows } = await buildAreaSchoolRows({ origin: { lat: 51.5, lon: -0.05 }, schools, deps: deps({ getOfsted: async (u) => { asked.push(u); return null; } }) });
-    expect(asked).not.toContain('1');
+  test('independent schools are listed but never SCORED (no bands); their published facts are looked up separately (see area-independents.test.js)', async () => {
+    const { rows } = await buildAreaSchoolRows({ origin: { lat: 51.5, lon: -0.05 }, schools, deps: deps() });
     expect(rows.find(r => r.urn === '1').bands).toEqual({});
+    expect(rows.find(r => r.urn === '1').group).toBe('independent');
   });
   test('an all-through school is looked up for BOTH key stages; a primary only KS2; a secondary only KS4', async () => {
     const urls = [];
