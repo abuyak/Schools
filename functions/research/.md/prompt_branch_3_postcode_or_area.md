@@ -156,6 +156,7 @@ Rate the area across these dimensions:
 |---|---:|---:|
 | State primary depth | | |
 | State secondary depth | | |
+| Schools with entry criteria | | |
 | Private options | | |
 | Access realism | | |
 | Fallback strength | | |

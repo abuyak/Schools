@@ -748,3 +748,10 @@ docs and stray `tests/async_test.txt`.
 - Tests: 8 new acceptance and unit cases; existing retry fixtures made complete. 1094 offline, 90 browser.
 - Parked on the owner (card in Waiting on you): how the Branch 3 depth rating should treat the share of schools; options and the Kingston/Hampstead numbers are on the card. The click question was declined, so nothing was changed.
 
+## 2026-12-04 — Branch 3: strong selective and faith schools are no longer invisible (user: "Kingston has best grammar schools in uk")
+- Found live (KT1): Tiffin School (boys only, selective, 0.6 mi) was in the school table and named "restricted" in the reality check, but the scorecard said State secondary depth **Weak** and the verdict said "no well-rated state secondary open to any child". Those counts only include schools open to any child, by design.
+- Added (the depth rating RULE is unchanged; that decision is parked with the owner): (1) `assessArea` returns `restrictedAll`, the Strong or Good state schools with entry criteria (either phase, listed once); (2) a scorecard row "Schools with entry criteria" (only when there is at least one; a "Weak" for none would be a false alarm) saying which, with their criteria, and that they are not counted as open to any child; the C1 prompt table has the row too, so the model's table lines up; (3) the Branch 3 verdict headline adds "; plus Tiffin School (boys only, selective), strong but entry is by its criteria" (or a count and one name); the colour is unchanged. The depth note already named the restricted schools.
+- Not done, on the board: a wider (about 3 mile) search for selective schools only, so Tiffin Girls' and similar appear (Backlog card); the depth-rating rule (card in Waiting on you).
+- Tests: area-assessment and verdict unit cases for Kingston-style data; the three tests that pinned the five-row scorecard now expect the sixth row when such schools exist. 1100 offline, 90 browser.
+- Also live: PR #92 (retry when one research section is missing) deployed green (run 47323694982). It cannot be forced live; watch the log for `call2_missing_parts`.
+

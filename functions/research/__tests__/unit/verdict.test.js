@@ -113,3 +113,21 @@ describe('verdictToneMismatch: an upbeat headline on a caution bar (or the rever
     [null, false],
   ])('%j -> %s', (v, expected) => { expect(verdictToneMismatch(v)).toBe(expected); });
 });
+
+describe('areaVerdict: strong schools with entry criteria are mentioned (Kingston)', () => {
+  const base = { primary: { rating: 'mixed', open: { length: 1 }, all: { length: 10 } }, secondary: { rating: 'weak', open: { length: 0 }, all: { length: 2 } } };
+  test('one such school is named, with its criteria, after the open-school counts', () => {
+    const v = areaVerdict({ ...base, restrictedAll: [{ name: 'Tiffin School', restrictions: ['boys only', 'selective'] }] }, 'q');
+    expect(v.headline).toBe('1 well-rated state primary within a mile, but no well-rated state secondary open to any child; plus Tiffin School (boys only, selective), strong but entry is by its criteria');
+  });
+  test('several are counted and one is named; none leaves the headline as it was', () => {
+    const many = areaVerdict({ ...base, restrictedAll: [{ name: 'Tiffin School', restrictions: ['selective'] }, { name: "Tiffin Girls'", restrictions: ['selective'] }] }, 'q');
+    expect(many.headline).toMatch(/; plus 2 strong schools with entry criteria, such as Tiffin School \(selective\)$/);
+    expect(areaVerdict({ ...base, restrictedAll: [] }, 'q').headline).toBe('1 well-rated state primary within a mile, but no well-rated state secondary open to any child');
+    expect(areaVerdict(base, 'q').headline).not.toMatch(/plus/);                                  // old callers without the field
+  });
+  test('the colour is unchanged by them (it still follows the open-school depth)', () => {
+    expect(areaVerdict({ ...base, restrictedAll: [{ name: 'T', restrictions: ['selective'] }] }, 'q').tone).toBe('caution');
+  });
+});
+

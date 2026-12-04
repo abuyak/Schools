@@ -325,12 +325,19 @@ export function assessArea(rows) {
   const evidence = evidenceShare >= 0.75 ? 'good' : evidenceShare >= 0.5 ? 'mixed' : 'weak';
   const independents = rows.filter(r => r.group === 'independent');
   const private_ = independents.length >= 4 ? 'good' : independents.length >= 2 ? 'mixed' : 'weak';
-  return { primary, secondary, access, openShare, evidence, evidenceShare, stateCount: state.length, currentCount: state.filter(current).length, independents, private: private_ };
+  // Strong or Good state schools that have entry criteria (selective, faith, single-sex), either phase, once each: the "open to any child" depth
+  // rows leave them out by design, so they are counted here (Kingston's Tiffin School read as Weak secondary depth)
+  const seen = new Set();
+  const restrictedAll = [...primary.restricted, ...secondary.restricted].filter(r => !seen.has(r.urn ?? r.name) && seen.add(r.urn ?? r.name));
+  return { primary, secondary, access, openShare, evidence, evidenceShare, stateCount: state.length, currentCount: state.filter(current).length, independents, private: private_, restrictedAll };
 }
 
 /** The area scorecard, computed. Same shape as the model's scorecard so the page draws it unchanged. */
 export function areaScorecard(a) {
   const pct = (x) => `${Math.round(x * 100)}%`;
+  // Only when there is something to report: a row that said "Weak" because every good school is open to all would be a false alarm
+  const entryRow = a.restrictedAll?.length ? [{ dimension: 'Schools with entry criteria', rating: byDepth(a.restrictedAll.length),
+    note: `${a.restrictedAll.length} Strong or Good state school${a.restrictedAll.length === 1 ? '' : 's'} within a ${REACHABLE_MINUTES}-minute walk ${a.restrictedAll.length === 1 ? 'has' : 'have'} entry criteria (${a.restrictedAll.map(r => `${r.name}: ${r.restrictions.join(', ')}`).join('; ')}). They are not counted as open to any child above; whether a child can get in depends on the test, the faith criteria or the child's sex.` }] : [];
   return [
     { dimension: 'State primary depth', rating: a.primary.rating,
       note: `${a.primary.open.length} state primaries within a ${REACHABLE_MINUTES}-minute walk are Strong or Good on both inspection and results and open to any child (of ${a.primary.all.length} within a mile).` },
@@ -338,6 +345,7 @@ export function areaScorecard(a) {
       note: a.secondary.all.length
         ? `Only ${a.secondary.open.length} of ${a.secondary.all.length} state secondary schools within a mile is Strong or Good on both inspection and results and open to any child within a ${REACHABLE_MINUTES}-minute walk${a.secondary.restricted.length ? `; the others that look strong are restricted (${a.secondary.restricted.map(r => `${r.name}: ${r.restrictions.join(', ')}`).join('; ')})` : ''}.`
         : 'No state secondary school within a mile.' },
+    ...entryRow,
     { dimension: 'Access realism (secondary)', rating: a.access,
       note: a.secondary.good.length ? `${pct(a.openShare)} of the Strong or Good secondary schools within reach are open to any child (not faith-limited, single-sex or selective). Admissions rules and oversubscription were not checked.` : 'No Strong or Good secondary school within reach to assess.' },
     { dimension: 'Evidence quality', rating: a.evidence,
