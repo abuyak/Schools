@@ -136,9 +136,9 @@ Write exactly these six bullets, each starting with its bold label and at most t
 - **Who lives here:** age, qualifications, tenure, cars and deprivation. For deprivation copy the plain words in the block: decile 10 is the LEAST deprived and decile 1 the most. Name the scale (the postcode's own small area, or a wider one).
 - **Getting around:** the nearest stations and walking times. Stations only: no timetables or frequencies are known.
 - **What the data cannot tell you:** the things that matter and are not here (noise, air quality, flood risk, new building, how the crime figures are changing, rents, school catchment rules).
-- **Bottom line:** two sentences: the single most important thing about the area beyond its schools, and one thing to check in person.
+- **Bottom line:** two sentences built ONLY from figures in the block: name the one figure that matters most beyond the schools (with its number) and say what it does and does not show, then one thing to check in person. Say nothing about demand, popularity, desirability, safety or the future: no figure in the block supports them.
 
-Be critical: name the weaknesses before the strengths. If a dimension has no figures in the block, write "not available" for it. Avoid estate-agent words ("vibrant", "up-and-coming", "desirable", "thriving").
+Be critical: name the weaknesses before the strengths. If a dimension has no figures in the block, write "not available" for it. Avoid estate-agent words ("vibrant", "up-and-coming", "desirable", "thriving", "sought-after", "popular", "booming") and never write "demand".
 <!-- /if:branch.3.area_assessment -->
 
 ---

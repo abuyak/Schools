@@ -297,6 +297,26 @@ describe('branch.3.area_assessment: B5, the model\'s critical reading of B1 to B
     expect(rogue.logs.some(l => l.event === 'b5_dropped' && l.reason === 'feature_off')).toBe(true);
   }, SLOW * 2);
 
+  test('the check on what the model wrote is logged: an invented number and a market word in the bottom line are named; a clean B5 logs nothing ungrounded', async () => {
+    const model = (b5) => ({ analysis: { title: 'T', summary: 'S', scorecard: [], sections: [
+      { heading: 'A1. Direct Answer', body: 'a1', flag: 'none' }, { heading: 'B5. Area Assessment', body: b5, flag: 'none' }, { heading: 'C1. Area Scorecard', body: 'c1', flag: 'none' }] } });
+    const rogue = await runScenario('b3-se16-area', { env: { FEATURES: undefined }, model: model('- **Housing and prices:** The median is up 987654 on last year.\n- **Bottom line:** Strong local housing demand makes this a popular area.') });
+    const bad = rogue.logs.find(l => l.event === 'b5_check');
+    expect(bad.ungrounded).toContain('987654');
+    expect(bad.ungroundedCount).toBeGreaterThanOrEqual(1);
+    expect(bad.bannedInBottomLine.sort()).toEqual(['demand', 'popular']);
+    expect(rogue.body.sections.some(s => s.heading === 'B5. Area Assessment')).toBe(true);       // logged, not removed: the page is unchanged
+    const clean = await runScenario('b3-se16-area', { env: { FEATURES: undefined } });
+    const ok = clean.logs.find(l => l.event === 'b5_check');
+    expect(ok).toBeTruthy();
+    expect(ok.bannedInBottomLine).toEqual([]);
+    const off = await runScenario('b3-se16-area', { env: { FEATURES: 'branch.3.area_assessment:off' }, model: model('- **Bottom line:** popular demand 987654 text text text text text text.') });
+    expect(off.logs.some(l => l.event === 'b5_check')).toBe(false);                               // off: not even looked at
+    const instr = String((await runScenario('b3-se16-area', { env: { FEATURES: undefined } })).modelPayloads[0].instructions);
+    expect(instr).toMatch(/built ONLY from figures in the block/);
+    expect(instr).toMatch(/never write "demand"/);
+  }, SLOW * 3);
+
   test('the parent flag turns it off with the branch: branch.3 off means no B5 either', async () => {
     const r = await runScenario('b3-se16-area', { env: { FEATURES: 'branch.3:off' } });
     expect(r.statusCode).toBe(404);
