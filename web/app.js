@@ -45,12 +45,24 @@
     toggleAllBtn.textContent = allExpanded ? "Collapse all" : "Expand all";
   }
 
+  function syncExpanded(article) {
+    var btn = article.querySelector(".section-toggle");
+    if (btn) btn.setAttribute("aria-expanded", article.classList.contains("collapsed") ? "false" : "true");
+  }
+
   function setAllSections(collapsed) {
     var articles = answerSections.querySelectorAll(".answer-section");
     articles.forEach(function (a) {
       if (collapsed) a.classList.add("collapsed");
       else a.classList.remove("collapsed");
+      syncExpanded(a);
     });
+    scheduleTableCues();
+  }
+
+  // On a phone the full report is very long: the sections start closed (the verdict, evidence and short version above them are what is read first).
+  function startsCollapsed() {
+    return typeof window.matchMedia === "function" && window.matchMedia("(max-width: 700px)").matches;
   }
 
   toggleAllBtn.addEventListener("click", function () {
@@ -60,17 +72,21 @@
   });
 
   // Delegated click on section headings to toggle individual sections
-  answerSections.addEventListener("click", function (e) {
-    var row = e.target.closest(".answer-section-heading-row");
-    if (!row) return;
+  function toggleSection(row) {
     var article = row.closest(".answer-section");
     if (!article) return;
     article.classList.toggle("collapsed");
+    syncExpanded(article);
+    scheduleTableCues();
 
     // Sync the "all" button: if any section is collapsed, we're not in "all expanded"
     var anyCollapsed = answerSections.querySelector(".answer-section.collapsed");
     allExpanded = !anyCollapsed;
     updateToggleButton();
+  }
+  answerSections.addEventListener("click", function (e) {
+    var row = e.target.closest(".answer-section-heading-row");
+    if (row && !e.target.closest(".section-feedback-mini")) toggleSection(row);
   });
 
   function setStatus(message) {
@@ -458,11 +474,79 @@
       }
     });
     table.className = "md-table cols-" + colCount;
+    decorateTable(table);
     var scroll = document.createElement("div");
     scroll.className = "table-scroll";
+    // a scrolling box must be reachable by keyboard (arrow keys scroll it once focused) and say what it is
+    scroll.setAttribute("tabindex", "0");
+    scroll.setAttribute("role", "region");
+    scroll.setAttribute("aria-label", "Table, scrolls sideways if it is wider than the screen");
+    if (colCount >= 3) {
+      var cue = document.createElement("div");
+      cue.className = "table-cue";
+      cue.hidden = true;
+      cue.setAttribute("aria-hidden", "true");
+      cue.textContent = "Swipe to compare \u2192";
+      container.appendChild(cue);
+      scroll.addEventListener("scroll", function () { markScrollEdge(scroll); }, { passive: true });
+    }
     scroll.appendChild(table);
     container.appendChild(scroll);
   }
+
+  // ── Tables: numbers, labels for the stacked phone layout, and the "swipe" cue ───────────────────────────────────────
+
+  var PLACEHOLDER = /^(\u2014|\u2013|-|n\/a|na|none|not published|no data)$/i;
+  var NUMERIC = /^[\-\u2212+\u00b1]?[\u00a3$\u20ac]?\d[\d,]*(\.\d+)?\s?(%|pp|mi|min|m)?$/;
+
+  // Right-aligns columns that hold only numbers (so digits line up), labels each cell with its column for the stacked phone layout, and
+  // gives the table explicit ARIA roles so the table stays a table for screen readers even where CSS changes how the rows are drawn.
+  function decorateTable(table) {
+    table.setAttribute("role", "table");
+    var heads = Array.prototype.map.call(table.querySelectorAll("thead th"), function (th) { return th.textContent.trim(); });
+    var rows = Array.prototype.slice.call(table.querySelectorAll("tbody tr"));
+    rows.forEach(function (tr) { tr.setAttribute("role", "row"); });
+    Array.prototype.forEach.call(table.querySelectorAll("thead tr"), function (tr) { tr.setAttribute("role", "row"); });
+    Array.prototype.forEach.call(table.querySelectorAll("thead th"), function (th) { th.setAttribute("role", "columnheader"); });
+    heads.forEach(function (label, ci) {
+      var texts = rows.map(function (tr) { return tr.cells[ci] ? tr.cells[ci].textContent.trim() : ""; });
+      var real = texts.filter(function (t) { return t && !PLACEHOLDER.test(t); });
+      var numeric = ci > 0 && real.length > 0 && real.every(function (t) { return NUMERIC.test(t); });
+      rows.forEach(function (tr) {
+        var td = tr.cells[ci];
+        if (!td) return;
+        td.setAttribute("role", "cell");
+        td.setAttribute("data-label", label);
+        if (numeric) td.classList.add("num");
+      });
+      if (numeric) table.querySelectorAll("thead th")[ci].classList.add("num");
+    });
+  }
+
+  function markScrollEdge(scroll) {
+    var atEnd = scroll.scrollLeft + scroll.clientWidth >= scroll.scrollWidth - 2;
+    scroll.classList.toggle("at-end", atEnd);
+    var cue = scroll.previousElementSibling;
+    if (cue && cue.classList.contains("table-cue")) cue.hidden = !scroll.classList.contains("is-scrollable") || atEnd || scroll.scrollLeft > 4;
+  }
+
+  // Shows "Swipe to compare" only above a table that really is wider than its box right now (it depends on the screen and on whether the
+  // section is open: a closed section has no width to measure).
+  function updateTableCues() {
+    Array.prototype.forEach.call(answerSections.querySelectorAll(".table-scroll"), function (scroll) {
+      var cue = scroll.previousElementSibling;
+      if (!cue || !cue.classList.contains("table-cue")) return;
+      var wide = scroll.clientWidth > 0 && scroll.scrollWidth > scroll.clientWidth + 2;
+      scroll.classList.toggle("is-scrollable", wide);
+      markScrollEdge(scroll);
+    });
+  }
+  var cueTimer = null;
+  function scheduleTableCues() {
+    clearTimeout(cueTimer);
+    cueTimer = setTimeout(function () { requestAnimationFrame(updateTableCues); }, 60);
+  }
+  window.addEventListener("resize", scheduleTableCues);
 
   function renderBodyText(container, rawText) {
     container.replaceChildren();
@@ -615,6 +699,9 @@
 
   function renderSections(sections) {
     answerSections.replaceChildren();
+    var collapsedAtStart = startsCollapsed();
+    allExpanded = !collapsedAtStart;
+    updateToggleButton();
     (sections || []).forEach(function (section) {
       const flag = section.flag || "none";
 
@@ -640,8 +727,14 @@
       const headingRow = document.createElement("div");
       headingRow.className = "answer-section-heading-row";
 
+      // the heading holds a real button (the standard accordion pattern): reachable by Tab, opened by Enter or Space, announced as expanded or collapsed
       const heading = document.createElement("h4");
-      heading.textContent = section.heading || "";
+      const toggle = document.createElement("button");
+      toggle.type = "button";
+      toggle.className = "section-toggle";
+      toggle.setAttribute("aria-expanded", collapsedAtStart ? "false" : "true");
+      toggle.textContent = section.heading || "";
+      heading.appendChild(toggle);
 
       headingRow.appendChild(heading);
 
@@ -691,8 +784,10 @@
 
       article.appendChild(headingRow);
       article.appendChild(body);
+      if (collapsedAtStart) article.classList.add("collapsed");
       answerSections.appendChild(article);
     });
+    scheduleTableCues();
   }
 
   function renderResult(result, modeLabel) {
@@ -720,9 +815,7 @@
 
     // Show section toggle toolbar when there are sections
     if (result.sections && result.sections.length > 0) {
-      sectionsToolbar.hidden = false;
-      allExpanded = true;
-      updateToggleButton();
+      sectionsToolbar.hidden = false;       // (renderSections has already set whether the sections start open or closed, and the button's words)
     } else {
       sectionsToolbar.hidden = true;
     }
