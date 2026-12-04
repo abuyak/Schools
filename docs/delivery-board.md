@@ -4,14 +4,13 @@ Board: https://trello.com/b/n0ZrTuwn/school-scanner-delivery  (id `6b12899fd76a9
 
 Ids (not secret; they only work with the Trello credential in the environment's network secret for `api.trello.com`):
 
-| List | id |
+| Lane (left to right) | id |
 |---|---|
-| Inbox | `6b1289a0d76a93539b620f9f` |
-| In progress | `6b1289a0d76a93539b620fa0` |
-| Done | `6b1289a0d76a93539b620fa1` |
 | Backlog | `6b1289c0e4e494531553aca8` |
-| Ready | `6b1289c030c7a70857f11fb2` |
+| Waiting on you | `6b1289c030c7a70857f11fb2` |
+| In progress | `6b1289a0d76a93539b620fa0` |
 | In review | `6b1289c14b06db760a03c9bf` |
+| Done | `6b1289a0d76a93539b620fa1` |
 | Parked / won't do | `6b1289c1d2c5112fa2caf890` |
 
 | Label | id |
@@ -27,8 +26,10 @@ Ids (not secret; they only work with the Trello credential in the environment's 
 | Branch 2 | `6b1289c42aa163b3f577a766` |
 | Branch 3 | `6b1289c4d7c6815b82c09256` |
 
-How a request is tracked (the user's standing decision, 2026-12-04):
-1. When the user makes a request, Claude creates a card in **Inbox** (or **In progress** if it starts at once), label **Request** (plus Bug / Feature / UX / Data and Branch 1-3 where they fit). The description quotes the user's words and the date.
-2. The card moves to **In review** when a PR is open, and to **Done** when the change is deployed and checked on the live site. PR and commit links go in the description.
-3. Anything postponed or dropped goes to **Parked / won't do** with the reason.
-4. Technical debt is a card with the **Tech debt** label. `TECH_DEBT.md` is history and gets no new items.
+How a request is tracked (the user's standing decisions, 2026-12-04):
+1. When the user makes a request, Claude creates a card in **Backlog** (the one intake lane), or in **In progress** if work starts at once. Label **Request** (plus Bug / Feature / UX / Data and Branch 1-3 where they fit). The description quotes the user's words and the date.
+2. **The order of Backlog is the priority: the higher a card, the closer to delivery.** New cards are placed where they belong in that order, not just at the bottom. The user reorders by dragging; Claude respects the order when picking the next piece of work.
+3. **Waiting on you** holds only cards that need a decision or a setting change from the owner.
+4. A card moves to **In review** when a PR is open, and to **Done** when the change is deployed and checked on the live site. PR and commit links go in the description.
+5. Anything postponed or dropped goes to **Parked / won't do** with the reason.
+6. Technical debt is a card with the **Tech debt** label. `TECH_DEBT.md` is history and gets no new items. The older items (TD-001 to TD-028) carry **Needs review** until someone checks them against the code.
