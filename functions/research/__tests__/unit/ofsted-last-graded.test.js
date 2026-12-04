@@ -1,6 +1,12 @@
 // When the latest Ofsted inspection is ungraded (a visit, or a Nov-2025 report card), the answer also shows the latest GRADED one.
 // The grade is read from the earlier inspection's report, because the provider page's timeline no longer prints it (seen 2026-12-04).
-import { parseOfstedTimeline, earlierGradedCandidates, overallFromReportGrades, lastGradedLine } from '../../govuk.js';
+import fs from 'fs';
+import path from 'path';
+import { fileURLToPath } from 'url';
+import { parseOfstedTimeline, earlierGradedCandidates, overallFromReportGrades, lastGradedLine, renderPartA, computeFlags, buildSlimBlock } from '../../govuk.js';
+
+const fixture = (urn) => JSON.parse(fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'fixtures', `${urn}.json`), 'utf8'));
+const LAST = { overall: 'Good', date: '24 March 2022', reportUrl: 'https://files.ofsted.gov.uk/v1/file/50184328' };
 
 // the real markup of the timeline (Latymer School, URN 102055), shortened
 const li = (date, title, file, pub) => `<li class="timeline__day        ">
@@ -36,5 +42,25 @@ describe('Ofsted timeline and the latest graded inspection', () => {
       .toBe('Latest graded inspection: **Good** (24 March 2022) — [report](https://files.ofsted.gov.uk/v1/file/50184328)');
     expect(lastGradedLine({ lastGraded: null })).toBe('');
     expect(lastGradedLine(null)).toBe('');
+  });
+
+  // seen live 2026-12-04: the data was fetched but the Part A table did not show it (the line had been added to the independent-school branch)
+  test('Part A (A2) of a STATE school shows the latest graded inspection under the ungraded one; the model block has it too', () => {
+    const school = fixture(102055);
+    expect(school.identity?.isIndependent).toBeFalsy();
+    school.ofsted = { ...school.ofsted, overall: 'Ungraded inspection', lastGraded: LAST };
+    const a2 = renderPartA(school, computeFlags(school)).find(x => /^A2\./.test(x.heading));
+    expect(a2.body).toContain('Inspection date:');
+    expect(a2.body).toContain('Latest graded inspection: **Good** (24 March 2022)');
+    expect(a2.body).toContain('| Overall | Ungraded inspection |');
+    expect(buildSlimBlock(school)).toContain('Latest graded inspection: **Good** (24 March 2022)');
+  });
+
+  test('nothing is added when there is no earlier graded inspection (state) or for an independent school', () => {
+    const school = fixture(102055);
+    school.ofsted = { ...school.ofsted, lastGraded: null };
+    expect(renderPartA(school, computeFlags(school)).find(x => /^A2\./.test(x.heading)).body).not.toContain('Latest graded');
+    const ind = fixture(125357);
+    expect(renderPartA(ind, computeFlags(ind)).find(x => /^A2\./.test(x.heading)).body).not.toContain('Latest graded');
   });
 });

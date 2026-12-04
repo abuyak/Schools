@@ -5578,7 +5578,6 @@ export function renderPartA(school, flags = {}) {
       // ISI data available — render same table format as Ofsted
       const lines = [];
       if (ofsted.date)         lines.push(`Inspection date: ${ofsted.date}`);
-      if (lastGradedLine(ofsted)) lines.push(`\n${lastGradedLine(ofsted)}`);
       if (ofsted.framework)    lines.push(`\nFramework: ${ofsted.framework}`);
       if (ofsted.safeguarding) lines.push(`\nSafeguarding: ${ofsted.safeguarding}`);
       lines.push('');
@@ -5594,6 +5593,7 @@ export function renderPartA(school, flags = {}) {
     } else {
       const lines = [];
       if (ofsted.date)         lines.push(`Inspection date: ${ofsted.date}`);
+      if (lastGradedLine(ofsted)) lines.push(`\n${lastGradedLine(ofsted)}`);
       if (ofsted.framework)    lines.push(`\nFramework used: ${ofsted.framework}`);
       if (ofsted.safeguarding) lines.push(`\nSafeguarding status: ${ofsted.safeguarding}`);
       lines.push('');
