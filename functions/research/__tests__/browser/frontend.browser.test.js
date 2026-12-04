@@ -287,12 +287,12 @@ describe('Branch 3 — the area school table: band words become colour chips', (
     expect(t[0].text).not.toContain('**');
   });
 
-  test('A2 starts with the italic "measured from" line, and the bands text is short', async () => {
+  test('A2 starts with the italic "measured from" line, and the bands text follows', async () => {
     const a2 = await site.page.$$eval('#answer-sections .answer-section', as => as.filter(a => /^A2\./.test(a.querySelector('h4').textContent)).map(a => ({ first: a.querySelector('em')?.textContent, text: a.textContent })));
     expect(a2[0].first).toMatch(/^Everything on this page is measured from the centre of SE16 5LQ/);
     const i = a2[0].text.indexOf('How the bands work');
     expect(i).toBeGreaterThan(0);
-    expect(a2[0].text.slice(i, i + 900)).toMatch(/Overall: the average of the two/);
+    expect(a2[0].text.slice(i, i + 2000)).toMatch(/Overall: the average of the inspection band and the results band/);
   });
 
   test('the walk detour marker ⚠ is visible, and the page does not scroll sideways on a phone', async () => {

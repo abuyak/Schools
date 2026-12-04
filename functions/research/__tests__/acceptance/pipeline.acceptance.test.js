@@ -309,13 +309,16 @@ describe('Branch 3: the area table (real recorded data: postcode, walking routes
     expect(rows.find(r => /^Redriff Primary/.test(r.name)).walk).not.toContain('⚠');
   });
 
-  test('state schools carry real bands; special and independent schools are listed but not scored', async () => {
+  test('state and independent schools carry real bands (independents: inspection and A-level, never GCSE); special schools are listed but not scored', async () => {
     const rows = a2Rows((await run('b3-se16-area')).body);
     const redriff = rows.find(r => /^Redriff Primary/.test(r.name));
     expect(redriff.inspection).toMatch(/^Outstanding/);
     expect(redriff.results).toMatch(/^Strong \(reading, writing & maths \d+%\)$/);
     expect(redriff.overall).toBe('Strong');
-    for (const r of rows.filter(x => /^(Special|Independent)/.test(x.phase))) expect(r.overall).toBe('not scored');
+    for (const r of rows.filter(x => /^Special/.test(x.phase))) expect(r.overall).toBe('not scored');
+    const indep = rows.filter(x => /^Independent/.test(x.phase));
+    expect(indep.length).toBeGreaterThan(0);
+    for (const r of indep) { expect(r.overall).not.toBe('not scored'); expect(r.results).not.toMatch(/Attainment 8|GCSE/); }       // an independent school never shows a GCSE figure (IGCSEs)
     expect(rows.some(r => /^Secondary/.test(r.phase) && /Attainment 8 \d/.test(r.results))).toBe(true);
   });
 
