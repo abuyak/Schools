@@ -20,6 +20,11 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 - Claude stops and asks first, as a one-click question (not a typed command), if CI is red or a check was skipped, or the change touches secrets, deploy settings (`template.yaml`, `.github/workflows/deploy.yml`) or production data.
 - Decisions for the user are asked as clickable questions. After each change Claude explains in plain language what was done and updates `PROJECT_LOG.md`.
 
+**Delivery backlog (user's standing decision, 2026-12-04):**
+- Every request the user makes in a session is logged as a card on the Trello delivery board (`docs/delivery-board.md` has the link, list ids and the workflow), for traceability: a card per request, quoting the user's words, moved to Done only when deployed and checked live, with PR links on it.
+- Technical debt goes on that board too (label Tech debt). `TECH_DEBT.md` is history: do not add new items to it.
+- The delivery board is separate from the visitor-feedback board. Never mix them.
+
 **Keep the project log current:**
 - Append an entry to `PROJECT_LOG.md` after each working session or change set: date, what changed, why, commit hashes.
 
