@@ -1,15 +1,17 @@
 :root {
-  --bg: #f3ede2;
-  --panel: #fffaf2;
+  /* palette from the delivery card "Improve School Scanner results UI for mobile and WebView" */
+  --bg: #f7f4ee;
+  --panel: #ffffff;
   --panel-strong: #fff;
-  --ink: #11203b;
-  --muted: #55637d;
-  --line: #d5c7af;
-  --accent: #d26a32;
-  --accent-deep: #8f3b16;
-  --accent-soft: #f7d5bf;
-  --shadow: 0 18px 60px rgba(17, 32, 59, 0.12);
+  --ink: #18243a;
+  --muted: #5d6470;
+  --line: #e3ddd0;
+  --accent: #b85e32;          /* buttons and large marks */
+  --accent-deep: #a8532a;     /* link and label TEXT: 4.9:1 on the page background (the card's #b85e32 gives 4.1:1) */
+  --accent-soft: #f4dccd;
+  --shadow: 0 8px 30px rgba(24, 36, 58, 0.08);
   --radius: 24px;
+  --sans: "Segoe UI", system-ui, -apple-system, Roboto, "Helvetica Neue", Arial, sans-serif;
 }
 
 * {
@@ -22,11 +24,9 @@ html {
 
 body {
   margin: 0;
-  font-family: Georgia, "Times New Roman", serif;
+  font-family: Georgia, "Times New Roman", serif;   /* serif for the longer reading; sans (--sans) for headings, labels, buttons and tables */
   color: var(--ink);
-  background:
-    radial-gradient(circle at top right, rgba(210, 106, 50, 0.14), transparent 28%),
-    linear-gradient(180deg, #f8f2e7 0%, var(--bg) 100%);
+  background: var(--bg);
 }
 
 .skip-link {
@@ -52,11 +52,10 @@ body {
 .ask-card,
 .results,
 .security {
-  background: rgba(255, 250, 242, 0.88);
-  border: 1px solid rgba(213, 199, 175, 0.9);
+  background: var(--panel);
+  border: 1px solid var(--line);
   border-radius: var(--radius);
   box-shadow: var(--shadow);
-  backdrop-filter: blur(8px);
 }
 
 .eyebrow,
@@ -74,7 +73,7 @@ h1,
 h2,
 h3,
 label {
-  font-family: "Trebuchet MS", "Segoe UI", sans-serif;
+  font-family: var(--sans);
 }
 
 h1 {
@@ -128,7 +127,7 @@ h1 {
   background: transparent;
   color: var(--muted);
   font: inherit;
-  font-family: "Trebuchet MS", "Segoe UI", sans-serif;
+  font-family: var(--sans);
   font-weight: 700;
   padding: 0.7rem 0.5rem;
   border-radius: 12px;
@@ -278,8 +277,11 @@ input[type="email"]:focus,
   background: #fff;
 }
 
+/* the answer sits directly on the page surface: no second box around it (hierarchy comes from type, spacing and thin dividers) */
 .result-free {
-  border-radius: calc(var(--radius) - 8px);
+  padding: 0;
+  border: none;
+  background: none;
   min-width: 0;
   overflow: hidden;
   word-break: break-word;
@@ -324,7 +326,7 @@ input[type="email"]:focus,
 .sections-toolbar[hidden] { display: none; }
 
 .toggle-all-btn {
-  font-family: "Trebuchet MS", "Segoe UI", sans-serif;
+  font-family: var(--sans);
   font-size: 0.78rem;
   font-weight: 600;
   color: var(--accent-deep, #6b5e4f);
@@ -350,10 +352,11 @@ input[type="email"]:focus,
 
 /* ── Section card ──────────────────────────────────────────────────── */
 .answer-section {
-  border: 1px solid var(--line);
-  border-radius: 18px;
-  padding: 1.25rem;
-  background: linear-gradient(180deg, #fffdf9, #fff7f0);
+  border: none;
+  border-top: 1px solid var(--line);
+  border-radius: 0;
+  padding: 0.35rem 0 1rem;
+  background: none;
   min-width: 0;
   max-width: 100%;
   overflow: hidden;
@@ -361,14 +364,15 @@ input[type="email"]:focus,
 
 /* ── Part dividers — glued directly above the first section of each part */
 .part-divider {
-  font-size: 0.7rem;
+  font-family: var(--sans);
+  font-size: 0.72rem;
   font-weight: 700;
   text-transform: uppercase;
-  letter-spacing: 0.08em;
-  color: #888;
-  margin: 2rem 0 0;
-  padding-bottom: 0.35rem;
-  border-bottom: 2px solid #d1d5db;
+  letter-spacing: 0.12em;
+  color: var(--muted);
+  margin: 2rem 0 0.25rem;
+  padding-bottom: 0;
+  border-bottom: none;
 }
 .answer-section--has-part-label {
   margin-top: 0;
@@ -378,8 +382,8 @@ input[type="email"]:focus,
 .phase-divider {
   font-size: 0.85rem;
   font-weight: 700;
-  color: #11203b;
-  background: #f3ede2;
+  color: var(--ink);
+  background: var(--bg);
   border-left: 4px solid #c9b99a;
   border-radius: 4px;
   margin: 2rem 0 0.75rem;
@@ -391,10 +395,12 @@ input[type="email"]:focus,
 
 /* ── Flag variants ─────────────────────────────────────────────────── */
 .answer-section--red {
-  border-left: 4px solid #d93025;
+  border-left: 3px solid #d93025;
+  padding-left: 0.75rem;
 }
 .answer-section--green {
-  border-left: 4px solid #1e8c45;
+  border-left: 3px solid #1e8c45;
+  padding-left: 0.75rem;
 }
 
 /* Heading row — flexbox so flag badge sits inline with the title.
@@ -404,15 +410,15 @@ input[type="email"]:focus,
   align-items: center;
   flex-wrap: wrap;
   gap: 0.5rem;
-  margin-bottom: 0.75rem;
-  border-bottom: 1px solid var(--line);
-  padding-bottom: 0.4rem;
+  margin-bottom: 0.5rem;
+  min-height: 2.75rem;               /* a comfortable tap target */
+  padding: 0.35rem 0;
   cursor: pointer;
   user-select: none;
   -webkit-tap-highlight-color: transparent;
 }
-.answer-section-heading-row:hover {
-  opacity: 0.82;
+@media (hover: hover) {
+  .answer-section-heading-row:hover { opacity: 0.82; }     /* not on touch screens, where a tap leaves the hover stuck */
 }
 .answer-section-heading-row h4 {
   margin: 0;
@@ -427,14 +433,32 @@ input[type="email"]:focus,
 
 /* Chevron indicator */
 .answer-section-heading-row::after {
-  content: "▾";
-  font-size: 0.7rem;
-  color: #999;
+  content: "\2212";                  /* minus: open */
+  font-family: var(--sans);
+  font-size: 1.25rem;
+  line-height: 1;
+  color: var(--accent-deep);
   flex-shrink: 0;
-  transition: transform 0.2s;
+  width: 1.5rem;
+  text-align: center;
 }
 .answer-section.collapsed .answer-section-heading-row::after {
-  transform: rotate(-90deg);
+  content: "+";                       /* plus: closed */
+}
+.section-toggle {
+  font: inherit;
+  color: inherit;
+  background: none;
+  border: 0;
+  padding: 0;
+  margin: 0;
+  text-align: left;
+  cursor: pointer;
+}
+.section-toggle:focus-visible {
+  outline: 3px solid var(--accent);
+  outline-offset: 3px;
+  border-radius: 4px;
 }
 
 /* Collapsed body */
@@ -443,8 +467,6 @@ input[type="email"]:focus,
 }
 .answer-section.collapsed .answer-section-heading-row {
   margin-bottom: 0;
-  border-bottom: none;
-  padding-bottom: 0;
 }
 .section-flag {
   display: none; /* removed — per-section feedback replaces flag dots */
@@ -453,14 +475,13 @@ input[type="email"]:focus,
 /* Section heading — sans-serif label, visually separate from body */
 .answer-section h4 {
   margin: 0 0 0.75rem;
-  font-family: "Trebuchet MS", "Segoe UI", sans-serif;
-  font-size: 0.95rem;
+  font-family: var(--sans);
+  font-size: 1.05rem;
   font-weight: 700;
   color: var(--ink);
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
-  border-bottom: 1px solid var(--line);
-  padding-bottom: 0.4rem;
+  text-transform: none;
+  letter-spacing: 0;
+  padding-bottom: 0;
 }
 /* When heading is inside a heading-row, the row owns border/spacing */
 .answer-section-heading-row h4 {
@@ -620,7 +641,7 @@ input[type="email"]:focus,
 
 .md-table thead th {
   background: var(--bg);
-  font-family: "Trebuchet MS", "Segoe UI", sans-serif;
+  font-family: var(--sans);
   font-size: 0.78rem;
   font-weight: 700;
   text-transform: uppercase;
@@ -780,7 +801,7 @@ input[type="email"]:focus,
 
 .feedback-heading {
   margin: 0 0 0.3rem;
-  font-family: "Trebuchet MS", "Segoe UI", sans-serif;
+  font-family: var(--sans);
   font-size: 0.9rem;
   font-weight: 700;
   color: var(--ink);
@@ -845,7 +866,7 @@ input[type="email"]:focus,
   border: none;
   border-radius: 6px;
   padding: 0.55rem 1.2rem;
-  font-family: "Trebuchet MS", "Segoe UI", sans-serif;
+  font-family: var(--sans);
   font-size: 0.85rem;
   font-weight: 700;
   cursor: pointer;
@@ -917,11 +938,12 @@ input[type="email"]:focus,
 
 /* A section with no data (server marker, `_empty`): one quiet line, so a gap in the A3.n numbering reads as "no data", not "broken". */
 .answer-section--empty { padding-top: 0.45rem; padding-bottom: 0.45rem; opacity: 0.75; }
+.answer-section--empty .answer-section-heading-row { min-height: 0; padding: 0; }      /* a 'no data' marker is a line or two, not a tap-target-sized row */
 .answer-section--empty .answer-section-heading-row h4 { font-size: 0.85rem; font-weight: 600; }
 .answer-section--empty .answer-section-body p { margin: 0.15rem 0 0; font-size: 0.85rem; font-style: italic; }
 
 /* Area school table (Branch 3): a coloured chip for the band word at the start of Inspection / Results / Overall cells. */
-.band-chip { display: inline-block; padding: 0.05rem 0.5rem; margin-right: 0.3rem; border-radius: 999px; font-family: "Trebuchet MS", "Segoe UI", sans-serif; font-size: 0.78rem; font-weight: 700; white-space: nowrap; }
+.band-chip { display: inline-block; padding: 0.05rem 0.5rem; margin-right: 0.3rem; border-radius: 999px; font-family: var(--sans); font-size: 0.78rem; font-weight: 700; white-space: nowrap; }
 
 /* The header summary is a block of paragraphs and bullets (a verdict, then a Reality check), not one run-on paragraph. */
 .result-summary p { margin: 0 0 0.7rem; }
@@ -954,7 +976,7 @@ input[type="email"]:focus,
 }
 .verdict-headline {
   margin: 0;
-  font-family: "Trebuchet MS", "Segoe UI", sans-serif;
+  font-family: var(--sans);
   font-size: clamp(1.3rem, 3.6vw, 1.85rem);
   font-weight: 800;
   line-height: 1.2;
@@ -972,3 +994,13 @@ input[type="email"]:focus,
 }
 .summary-label[hidden] { display: none; }
 
+
+
+/* ── Phones: one tidy row per section (title, rate, +/−), and no rating clutter on a closed section ───────────────── */
+@media (max-width: 700px) {
+  .answer-section-heading-row { flex-wrap: nowrap; }
+  .answer-section-heading-row h4 { flex: 1 1 auto; min-width: 0; }
+  .answer-section-heading-row .section-feedback-mini { flex: none; }
+  .answer-section-heading-row .sfm-label { display: none; }
+  .answer-section.collapsed .section-feedback-mini { display: none; }
+}

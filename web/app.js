@@ -45,12 +45,23 @@
     toggleAllBtn.textContent = allExpanded ? "Collapse all" : "Expand all";
   }
 
+  function syncExpanded(article) {
+    var btn = article.querySelector(".section-toggle");
+    if (btn) btn.setAttribute("aria-expanded", article.classList.contains("collapsed") ? "false" : "true");
+  }
+
   function setAllSections(collapsed) {
     var articles = answerSections.querySelectorAll(".answer-section");
     articles.forEach(function (a) {
       if (collapsed) a.classList.add("collapsed");
       else a.classList.remove("collapsed");
+      syncExpanded(a);
     });
+  }
+
+  // On a phone the full report is very long: the sections start closed (the verdict, evidence and short version above them are what is read first).
+  function startsCollapsed() {
+    return typeof window.matchMedia === "function" && window.matchMedia("(max-width: 700px)").matches;
   }
 
   toggleAllBtn.addEventListener("click", function () {
@@ -60,17 +71,20 @@
   });
 
   // Delegated click on section headings to toggle individual sections
-  answerSections.addEventListener("click", function (e) {
-    var row = e.target.closest(".answer-section-heading-row");
-    if (!row) return;
+  function toggleSection(row) {
     var article = row.closest(".answer-section");
     if (!article) return;
     article.classList.toggle("collapsed");
+    syncExpanded(article);
 
     // Sync the "all" button: if any section is collapsed, we're not in "all expanded"
     var anyCollapsed = answerSections.querySelector(".answer-section.collapsed");
     allExpanded = !anyCollapsed;
     updateToggleButton();
+  }
+  answerSections.addEventListener("click", function (e) {
+    var row = e.target.closest(".answer-section-heading-row");
+    if (row && !e.target.closest(".section-feedback-mini")) toggleSection(row);
   });
 
   function setStatus(message) {
@@ -615,6 +629,9 @@
 
   function renderSections(sections) {
     answerSections.replaceChildren();
+    var collapsedAtStart = startsCollapsed();
+    allExpanded = !collapsedAtStart;
+    updateToggleButton();
     (sections || []).forEach(function (section) {
       const flag = section.flag || "none";
 
@@ -640,8 +657,14 @@
       const headingRow = document.createElement("div");
       headingRow.className = "answer-section-heading-row";
 
+      // the heading holds a real button (the standard accordion pattern): reachable by Tab, opened by Enter or Space, announced as expanded or collapsed
       const heading = document.createElement("h4");
-      heading.textContent = section.heading || "";
+      const toggle = document.createElement("button");
+      toggle.type = "button";
+      toggle.className = "section-toggle";
+      toggle.setAttribute("aria-expanded", collapsedAtStart ? "false" : "true");
+      toggle.textContent = section.heading || "";
+      heading.appendChild(toggle);
 
       headingRow.appendChild(heading);
 
@@ -691,6 +714,7 @@
 
       article.appendChild(headingRow);
       article.appendChild(body);
+      if (collapsedAtStart) article.classList.add("collapsed");
       answerSections.appendChild(article);
     });
   }
@@ -720,9 +744,7 @@
 
     // Show section toggle toolbar when there are sections
     if (result.sections && result.sections.length > 0) {
-      sectionsToolbar.hidden = false;
-      allExpanded = true;
-      updateToggleButton();
+      sectionsToolbar.hidden = false;       // (renderSections has already set whether the sections start open or closed, and the button's words)
     } else {
       sectionsToolbar.hidden = true;
     }

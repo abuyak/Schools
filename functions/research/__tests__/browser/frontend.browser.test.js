@@ -752,11 +752,41 @@ describe('on a phone (375 px wide) — the product is mobile-first', () => {
       expect(narrow).toEqual([]);
       // no heading is split inside a word: with word-break normal, a longest word that fits never wraps
       const split = await site.page.$$eval('#answer-sections .answer-section h4', hs => hs.filter(h => {
-        const r = document.createRange(); const t = h.firstChild; if (!t) return false;
+        const r = document.createRange(); const t = (h.querySelector('.section-toggle') ?? h).firstChild; if (!t) return false;
         const words = t.textContent.split(/[\s\-\u2013\u2014]+/).filter(Boolean); let pos = 0;   // hyphens and dashes are legitimate break points
         return words.some(w => { r.setStart(t, t.textContent.indexOf(w, pos)); r.setEnd(t, t.textContent.indexOf(w, pos) + w.length); pos = t.textContent.indexOf(w, pos) + w.length; return r.getClientRects().length > 1; });
       }).map(h => h.textContent));
       expect(split).toEqual([]);
+    } finally { await site.close(); }
+  }, SLOW);
+
+  test('on a phone the sections start closed (a short page), each heading is a real button, and Tab then Enter opens it', async () => {
+    const site = await answered({ branch: 'prompt_branch_1', name: 'b1-redriff-primary', viewport: PHONE });
+    try {
+      const state = await site.page.$$eval('#answer-sections .answer-section', as => ({ n: as.length, closed: as.filter(a => a.classList.contains('collapsed')).length,
+        expanded: [...new Set(as.map(a => a.querySelector('.section-toggle').getAttribute('aria-expanded')))] }));
+      expect(state.n).toBeGreaterThan(5);
+      expect(state.closed).toBe(state.n);
+      expect(state.expanded).toEqual(['false']);
+      expect(await site.page.textContent('#toggle-all-btn')).toBe('Expand all');                 // the button says what it will do
+      expect(await site.page.evaluate(() => document.documentElement.scrollHeight)).toBeLessThan(state.n * 140 + 2200);   // a short page, not thirty screens
+      // keyboard: focus the first section's button and press Enter
+      await site.page.focus('#answer-sections .answer-section .section-toggle');
+      await site.page.keyboard.press('Enter');
+      expect(await site.page.$eval('#answer-sections .answer-section .section-toggle', b => b.getAttribute('aria-expanded'))).toBe('true');
+      expect(await site.page.isVisible('#answer-sections .answer-section .answer-section-body')).toBe(true);
+      await site.page.keyboard.press('Space');
+      expect(await site.page.$eval('#answer-sections .answer-section .section-toggle', b => b.getAttribute('aria-expanded'))).toBe('false');
+      expect(await site.page.textContent('#toggle-all-btn')).toBe('Expand all');
+    } finally { await site.close(); }
+  }, SLOW);
+
+  test('on a wide screen the sections start open and the button offers to collapse them', async () => {
+    const site = await answered({ branch: 'prompt_branch_1', name: 'b1-redriff-primary' });
+    try {
+      expect(await site.page.$$eval('#answer-sections .answer-section.collapsed', a => a.length)).toBe(0);
+      expect(await site.page.$$eval('#answer-sections .section-toggle', bs => [...new Set(bs.map(b => b.getAttribute('aria-expanded')))])).toEqual(['true']);
+      expect(await site.page.textContent('#toggle-all-btn')).toBe('Collapse all');
     } finally { await site.close(); }
   }, SLOW);
 
