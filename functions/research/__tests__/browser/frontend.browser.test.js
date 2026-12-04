@@ -781,6 +781,23 @@ describe('on a phone (375 px wide) — the product is mobile-first', () => {
     } finally { await site.close(); }
   }, SLOW);
 
+  test('on a phone the thumbs are visible on every CLOSED section, a click reports the section to analytics, and it does not open the section', async () => {
+    const site = await answered({ branch: 'prompt_branch_1', name: 'b1-redriff-primary', viewport: PHONE });
+    try {
+      const rows = await site.page.$$eval('#answer-sections .answer-section:not(.answer-section--empty)', as => as.map(a => {
+        const up = a.querySelector('.sfm-up'), r = up?.getBoundingClientRect();
+        return { closed: a.classList.contains('collapsed'), shown: !!r && r.width > 20 && r.height > 20 && getComputedStyle(up).visibility !== 'hidden' && getComputedStyle(up).display !== 'none' };
+      }));
+      expect(rows.length).toBeGreaterThan(5);
+      expect(rows.every(r => r.closed && r.shown)).toBe(true);
+      const heading = await site.page.textContent('.answer-section >> nth=1 >> h4');
+      await site.page.click('.answer-section >> nth=1 >> .sfm-down');
+      expect(await site.page.$eval('.answer-section >> nth=1', a => a.classList.contains('collapsed'))).toBe(true);     // rating is not opening
+      await site.page.waitForSelector('.answer-section >> nth=1 >> .sfm-thanks:not([hidden])');
+      expect(site.analytics.find(e => e.event === 'section_feedback')).toEqual({ event: 'section_feedback', branch: 'prompt_branch_1', section: heading, rating: 'down' });
+    } finally { await site.close(); }
+  }, SLOW);
+
   test('on a wide screen the sections start open and the button offers to collapse them', async () => {
     const site = await answered({ branch: 'prompt_branch_1', name: 'b1-redriff-primary' });
     try {
