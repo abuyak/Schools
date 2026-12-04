@@ -146,6 +146,10 @@ jobs:
       - name: Deploy Lambda
         env:
           FEATURES_VAR: ${{ vars.FEATURES }}
+          # Feedback tickets on Trello (feedback-tickets.js): repository SECRETS, all three or none. GitHub masks them in the log.
+          TRELLO_KEY: ${{ secrets.TRELLO_KEY }}
+          TRELLO_TOKEN: ${{ secrets.TRELLO_TOKEN }}
+          TRELLO_LIST_ID: ${{ secrets.TRELLO_LIST_ID }}
         run: |
           F="$(printf '%s' "$FEATURES_VAR" | tr -d '[:space:]')"
           ALLOWED='^[A-Za-z0-9_.:=,;]*$'
@@ -153,7 +157,17 @@ jobs:
             echo "::error::The FEATURES variable may only contain letters, digits and _ . : = , ; (got: $F)"; exit 1
           fi
           echo "Feature flags for this deploy: ${F:-defaults}"
-          sam deploy --no-confirm-changeset --no-fail-on-empty-changeset --parameter-overrides "Features=${F:-defaults}"
+          OVERRIDES=("Features=${F:-defaults}")
+          if [ -n "$TRELLO_KEY" ] && [ -n "$TRELLO_TOKEN" ] && [ -n "$TRELLO_LIST_ID" ]; then
+            for V in "$TRELLO_KEY" "$TRELLO_TOKEN" "$TRELLO_LIST_ID"; do
+              if ! [[ "$V" =~ ^[A-Za-z0-9_-]+$ ]]; then echo "::error::A TRELLO_* secret has a character other than letters, digits, - and _ (check for a space, quote or line break)"; exit 1; fi
+            done
+            OVERRIDES+=("TrelloKey=$TRELLO_KEY" "TrelloToken=$TRELLO_TOKEN" "TrelloListId=$TRELLO_LIST_ID")
+            echo "Trello feedback tickets: configured"
+          else
+            echo "Trello feedback tickets: not configured (set all of TRELLO_KEY, TRELLO_TOKEN, TRELLO_LIST_ID as repository secrets)"
+          fi
+          sam deploy --no-confirm-changeset --no-fail-on-empty-changeset --parameter-overrides "${OVERRIDES[@]}"
 
       - name: Attach security-headers policy to CloudFront
         run: |

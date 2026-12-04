@@ -303,3 +303,57 @@ describe('branch.3.area_assessment: B5, the model\'s critical reading of B1 to B
   }, SLOW);
 });
 
+describe('platform.feedback_tickets: a Trello card for written feedback', () => {
+  const SET = { TRELLO_KEY: 'KEYVALUE', TRELLO_TOKEN: 'TOKENVALUE', TRELLO_LIST_ID: 'LISTID' };
+  const form = { event: 'feedback_submit', branch: 'prompt_branch_1', section: 'A7. Area Context', rating: 'down', text: 'The deprivation line confused me.', email: 'a@b.co' };
+  /** Runs the feedback POST with fetch replaced by a recorder; returns what was sent to Trello and the log lines. */
+  async function post(payload, env) {
+    const calls = []; const realFetch = globalThis.fetch;
+    globalThis.fetch = async (url, init) => { calls.push({ url: String(url), init }); return { ok: true, status: 200, json: async () => ({}), text: async () => '' }; };
+    try { const r = await call(analytics(payload), env); return { ...r, calls }; } finally { globalThis.fetch = realFetch; }
+  }
+
+  flagTest('platform.feedback_tickets', 'on', 'written feedback makes one card on the configured list; thumbs and short text make none; the log line is still written', async () => {
+    const on = await post(form, { ...SET, FEATURES: 'platform.feedback_tickets:on' });
+    expect(on.body.status).toBe('logged');
+    expect(on.logs.some(l => l.event === 'feedback')).toBe(true);
+    expect(on.calls).toHaveLength(1);
+    expect(on.calls[0].url).toBe('https://api.trello.com/1/cards');
+    expect(JSON.parse(on.calls[0].init.body)).toMatchObject({ idList: 'LISTID', name: '[Branch 1] The deprivation line confused me.' });
+    expect(on.logs.find(l => l.event === 'feedback_ticket')).toMatchObject({ ok: true, status: 200 });
+    expect(JSON.stringify(on.logs)).not.toMatch(/KEYVALUE|TOKENVALUE/);                           // credentials never reach a log line
+    const thumbs = await post({ event: 'section_feedback', branch: 'prompt_branch_1', section: 'A7', rating: 'up' }, { ...SET, FEATURES: 'platform.feedback_tickets:on' });
+    expect(thumbs.calls).toHaveLength(0);
+    const short = await post({ ...form, text: 'ok' }, { ...SET, FEATURES: 'platform.feedback_tickets:on' });
+    expect(short.calls).toHaveLength(0);
+  }, SLOW);
+
+  flagTest('platform.feedback_tickets', 'off', 'no call to Trello, with the credentials set and the form on: the feedback is only logged (this is also the default)', async () => {
+    for (const features of ['platform.feedback_tickets:off', undefined]) {
+      const r = await post(form, { ...SET, FEATURES: features });
+      expect(r.body.status).toBe('logged');
+      expect(r.logs.some(l => l.event === 'feedback')).toBe(true);
+      expect(r.calls).toHaveLength(0);
+      expect(r.logs.some(l => l.event === 'feedback_ticket')).toBe(false);
+    }
+  }, SLOW);
+
+  test('on but not configured, or the form switched off, or Trello failing: no card, a clear log line, the visitor still gets "logged"', async () => {
+    const notConfigured = await post(form, { FEATURES: 'platform.feedback_tickets:on', TRELLO_KEY: undefined, TRELLO_TOKEN: undefined, TRELLO_LIST_ID: undefined });
+    expect(notConfigured.calls).toHaveLength(0);
+    expect(notConfigured.logs.find(l => l.event === 'feedback_ticket')).toMatchObject({ ok: false, reason: 'not_configured' });
+    expect(notConfigured.body.status).toBe('logged');
+    const formOff = await post(form, { ...SET, FEATURES: 'platform.feedback_tickets:on,platform.feedback_form:off' });   // a feature is on only if its parent is
+    expect(formOff.body.status).toBe('ignored');
+    expect(formOff.calls).toHaveLength(0);
+    const calls = []; const realFetch = globalThis.fetch;
+    globalThis.fetch = async (url) => { calls.push(String(url)); return { ok: false, status: 401 }; };
+    try {
+      const failing = await call(analytics(form), { ...SET, FEATURES: 'platform.feedback_tickets:on' });
+      expect(failing.body.status).toBe('logged');
+      expect(failing.logs.find(l => l.event === 'feedback_ticket')).toMatchObject({ ok: false, status: 401, reason: 'trello_refused' });
+      expect(JSON.stringify(failing.logs)).not.toMatch(/KEYVALUE|TOKENVALUE/);
+    } finally { globalThis.fetch = realFetch; }
+  }, SLOW);
+});
+

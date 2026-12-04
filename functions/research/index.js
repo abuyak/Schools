@@ -8,6 +8,7 @@ import { originNote, placeLabel } from './area-origin.js';
 import { tidySections, hasResearchParts } from './format-fixes.js';
 import { buildVerdict, areaVerdict, verdictToneMismatch } from './verdict.js';
 import { areaAssessmentModelBlock, takeB5 } from './area-b5.js';
+import { trelloConfig, ticketFor, createFeedbackCard } from './feedback-tickets.js';
 
 // A research call that came back without its Part B / Part C sections is asked once more, but only while enough of the Lambda's time is left.
 const CALL2_RETRY_BUDGET_MS = 70000;
@@ -1030,15 +1031,24 @@ export const handler = async (event) => {
     try { fbBody = JSON.parse(event.body ?? '{}'); } catch { fbBody = {}; }
     // Analytics, the feedback form and the section thumbs are separate features: an event whose feature is off is dropped, not logged
     const eventFeature = featureForEvent(fbBody.event);
-    if (!isOn(resolveFeatures().flags, eventFeature)) return okResponse({ status: 'ignored', httpStatus: 200 });
-    log('feedback', {
+    const feedbackFlags = resolveFeatures().flags;
+    if (!isOn(feedbackFlags, eventFeature)) return okResponse({ status: 'ignored', httpStatus: 200 });
+    const fb = {
       name: (fbBody.event || 'feedback').slice(0, 64),
       branch: (fbBody.branch || '').slice(0, 32),
       section: (fbBody.section || '').slice(0, 128),
       rating: (fbBody.rating || '').slice(0, 8),
       text: (fbBody.text || '').slice(0, 500),
       email: (fbBody.email || '').slice(0, 120)
-    });
+    };
+    log('feedback', fb);
+    // A Trello card for written feedback (platform.feedback_tickets). The log line above is the record; the card is a convenience and never changes the answer
+    if (isOn(feedbackFlags, 'platform.feedback_tickets')) {
+      const cfg = trelloConfig();
+      const ticket = ticketFor(fb);
+      if (ticket && !cfg) log('feedback_ticket', { ok: false, reason: 'not_configured' });
+      else if (ticket) { const r = await createFeedbackCard(ticket, { config: cfg }); log('feedback_ticket', { ok: r.ok, status: r.status ?? null, reason: r.reason ?? null }); }
+    }
     return okResponse({ status: 'logged', httpStatus: 200 });
   }
 

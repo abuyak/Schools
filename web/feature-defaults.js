@@ -10,6 +10,7 @@ window.SS_FEATURE_DEFAULTS = {
   "branch.4": false,
   "platform.analytics": true,
   "platform.feedback_form": true,
+  "platform.feedback_tickets": false,
   "platform.section_feedback": true,
   "platform.verdict_block": true,
   "platform.paywall": false

@@ -18,6 +18,20 @@ Parameters:
     Description: >-
       Feature flags (functions/research/features.js): "id:off,id:on", e.g. "branch.4:off,platform.paywall:on".
       "defaults" (or empty) means every feature at its default. CI passes the GitHub repository variable FEATURES here.
+  TrelloKey:
+    Type: String
+    Default: ''
+    NoEcho: true
+    Description: Trello API key for feedback tickets (platform.feedback_tickets). CI passes the GitHub Actions secret TRELLO_KEY; empty = no tickets.
+  TrelloToken:
+    Type: String
+    Default: ''
+    NoEcho: true
+    Description: Trello token with read+write scope. CI passes the GitHub Actions secret TRELLO_TOKEN.
+  TrelloListId:
+    Type: String
+    Default: ''
+    Description: The Trello list that new feedback cards go to. CI passes the GitHub Actions secret TRELLO_LIST_ID.
 
 Globals:
   Function:
@@ -40,6 +54,10 @@ Globals:
         # Feature flags (functions/research/features.js). Set by the deploy from the GitHub repository variable FEATURES.
         # Editing it in the Lambda console switches a feature at once, but the NEXT deploy puts the variable's value back.
         FEATURES: !Ref Features
+        # Feedback tickets on Trello (feedback-tickets.js). All three must be set, and the feature platform.feedback_tickets switched on.
+        TRELLO_KEY: !Ref TrelloKey
+        TRELLO_TOKEN: !Ref TrelloToken
+        TRELLO_LIST_ID: !Ref TrelloListId
 
 Resources:
 

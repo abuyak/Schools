@@ -900,6 +900,14 @@ Facts worth keeping:
 **Done when:** the section shows crimes per 1,000 residents with a comparison to the local authority and England.
 
 
+## TD-037 · Feedback tickets on Trello: built, switched off, limits (2026-12-04)
+**Severity:** Low-Medium: written feedback only reached a CloudWatch log line nobody reads
+**Files:** `functions/research/feedback-tickets.js`, `index.js` (the `/api/feedback` handler), `features.js` (`platform.feedback_tickets`, child of `platform.feedback_form`, default OFF), `template.yaml` (TrelloKey, TrelloToken, TrelloListId; the first two NoEcho), `.github/workflows/deploy.yml` (Deploy Lambda step)
+- **What it does:** with the flag on and all three settings present, written feedback (the main form's `feedback_submit`, at least 5 characters) creates a card at the top of the "New" list: title `[Branch N] first 60 characters`, description with the quoted text, branch, section, rating, time and (if given and valid) the email in a code span. Section thumbs make no card. The log line is always written first; a Trello failure is logged (`feedback_ticket`: ok, status, reason; never the credentials) and the visitor still gets "logged".
+- **To switch on:** (1) a Trello token with read+write scope for the app (separate from any read-only token used by a person); (2) GitHub repository secrets `TRELLO_KEY`, `TRELLO_TOKEN`, `TRELLO_LIST_ID` (the id of the "New" list; all three or none; letters, digits, - and _ only); (3) repository variable `FEATURES` = `platform.feedback_tickets:on`; (4) Actions > Test and Deploy > Run workflow on master. Not tested against the real Trello yet: do one real submission after the first deploy and look for the card and the `feedback_ticket` log line.
+- **Known limits:** the feedback address is open to anyone, so a bot could fill the New list (it costs nothing but tidying); there is no per-visitor rate limit (the Lambda is stateless; reserved concurrency is 20) and no labels on cards (the branch is in the title); no reply path except the visitor's optional email; the Trello token is account-wide, so use a dedicated Trello account or workspace; the values are Lambda environment variables, readable by anyone with Lambda read access in AWS.
+**Done when:** it is on in production, one real card has been seen, and a limit on card volume exists (or a decision that the risk is accepted).
+
 ## TD-036 · Front page: put the question first, make the answer scannable (UX feedback, 2026-12-02)
 **Severity:** Medium: no data is wrong, but the first screen and the answer header decide whether a parent asks a question and whether they read the verdict
 **Files:** `web/index.html` (hero, flow, branch cards, question form, result header), `web/styles.css`, `web/app.js` (`renderBodyText`, header rendering around `resultSummary`), prompt files in `functions/research/.md/` (the summary/verdict wording), `__tests__/browser/*`

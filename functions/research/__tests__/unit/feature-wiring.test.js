@@ -20,7 +20,21 @@ describe('FEATURES: repository variable -> deploy -> Lambda -> smoke test', () =
   test('the deploy step passes the repository variable as the Features parameter, with whitespace removed and an empty value sent as "defaults"', () => {
     expect(workflow).toMatch(/FEATURES_VAR: \$\{\{ vars\.FEATURES \}\}/);
     expect(workflow).toContain("tr -d '[:space:]'");
-    expect(workflow).toContain('--parameter-overrides "Features=${F:-defaults}"');
+    expect(workflow).toContain('OVERRIDES=("Features=${F:-defaults}")');
+    expect(workflow).toContain('--parameter-overrides "${OVERRIDES[@]}"');
+  });
+
+  test('Trello feedback tickets: three repository SECRETS reach the Lambda as hidden parameters, all three or none, checked for odd characters first', () => {
+    for (const n of ['TRELLO_KEY', 'TRELLO_TOKEN', 'TRELLO_LIST_ID']) expect(workflow).toContain(`${n}: \${{ secrets.${n} }}`);
+    expect(workflow).toContain('[ -n "$TRELLO_KEY" ] && [ -n "$TRELLO_TOKEN" ] && [ -n "$TRELLO_LIST_ID" ]');
+    expect(workflow).toContain('OVERRIDES+=("TrelloKey=$TRELLO_KEY" "TrelloToken=$TRELLO_TOKEN" "TrelloListId=$TRELLO_LIST_ID")');
+    expect(workflow.indexOf('^[A-Za-z0-9_-]+$')).toBeLessThan(workflow.indexOf('OVERRIDES+='));
+    expect(workflow).not.toMatch(/echo[^\n]*\$TRELLO_(KEY|TOKEN)/);                  // the values are never echoed
+    for (const p of ['TrelloKey', 'TrelloToken']) expect(template).toMatch(new RegExp(`${p}:\\n    Type: String\\n    Default: ''\\n    NoEcho: true`));
+    expect(template).toMatch(/TrelloListId:\n    Type: String\n    Default: ''/);
+    expect(template).toContain('TRELLO_KEY: !Ref TrelloKey');
+    expect(template).toContain('TRELLO_TOKEN: !Ref TrelloToken');
+    expect(template).toContain('TRELLO_LIST_ID: !Ref TrelloListId');
   });
 
   test('the variable is checked for odd characters BEFORE it reaches the shell command or SAM', () => {

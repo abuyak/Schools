@@ -704,3 +704,8 @@ docs and stray `tests/async_test.txt`.
 - Off = no facts block, no prompt instruction, any B5 returned is dropped. Not yet seen with the real model: check the wording live after deploy.
 - Tests: 9 unit (area-b5), flag on/off acceptance (on: prompt, facts, order, intro line; off: nothing sent, a rogue B5 dropped and logged). Wiremock spec for Branch 3 lists B5. 1062 offline, 85 browser.
 
+## 2026-12-04 — Feedback tickets on Trello (built, off)
+- User asked to connect the feedback form to a Trello board through the Lambda. Built `feedback-tickets.js` and wired it into `/api/feedback` behind `platform.feedback_tickets` (default off, child of `platform.feedback_form`). Settings come from three GitHub Actions secrets (TRELLO_KEY, TRELLO_TOKEN, TRELLO_LIST_ID) -> `sam deploy` parameters (key and token NoEcho) -> Lambda env; the deploy passes them only if all three are set. Credentials go in the Authorization header, never in the address or a log line. Details and limits: TD-037.
+- Trello access for me (reading the board) works through the environment's network secret for api.trello.com (HTTP 200, one board "My Trello board" with Trello's starter cards). It is read-only, so renaming or cleaning the board is waiting on a read+write token or on the user doing it from the plan (board "School Scanner feedback"; lists New, Triage, Needs info, Backlog, In progress, In review, Done, Won't fix / duplicate).
+- Tests: 12 unit (feedback-tickets), flag on/off and failure-mode acceptance, wiring test for the deploy step and template. 1077 offline, 85 browser.
+
