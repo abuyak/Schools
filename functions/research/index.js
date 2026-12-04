@@ -1047,7 +1047,7 @@ export const handler = async (event) => {
       const cfg = trelloConfig();
       const ticket = ticketFor(fb);
       if (ticket && !cfg) log('feedback_ticket', { ok: false, reason: 'not_configured' });
-      else if (ticket) { const r = await createFeedbackCard(ticket, { config: cfg }); log('feedback_ticket', { ok: r.ok, status: r.status ?? null, reason: r.reason ?? null }); }
+      else if (ticket) { const r = await createFeedbackCard(ticket, { config: cfg }); log('feedback_ticket', { ok: r.ok, status: r.status ?? null, reason: r.reason ?? null, labelled: r.labelled ?? false }); }
     }
     return okResponse({ status: 'logged', httpStatus: 200 });
   }

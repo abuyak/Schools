@@ -310,7 +310,7 @@ describe('platform.feedback_tickets: a Trello card for written feedback', () => 
   async function post(payload, env) {
     const calls = []; const realFetch = globalThis.fetch;
     globalThis.fetch = async (url, init) => { calls.push({ url: String(url), init }); return { ok: true, status: 200, json: async () => ({}), text: async () => '' }; };
-    try { const r = await call(analytics(payload), env); return { ...r, calls }; } finally { globalThis.fetch = realFetch; }
+    try { const r = await call(analytics(payload), env); return { ...r, calls: calls.filter(c => c.init?.method === 'POST' || /\/cards$/.test(c.url)).filter(c => /\/cards$/.test(c.url)), all: calls }; } finally { globalThis.fetch = realFetch; }
   }
 
   flagTest('platform.feedback_tickets', 'on', 'written feedback makes one card on the configured list; thumbs and short text make none; the log line is still written', async () => {

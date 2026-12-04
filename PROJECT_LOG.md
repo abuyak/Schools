@@ -709,3 +709,8 @@ docs and stray `tests/async_test.txt`.
 - Trello access for me (reading the board) works through the environment's network secret for api.trello.com (HTTP 200, one board "My Trello board" with Trello's starter cards). It is read-only, so renaming or cleaning the board is waiting on a read+write token or on the user doing it from the plan (board "School Scanner feedback"; lists New, Triage, Needs info, Backlog, In progress, In review, Done, Won't fix / duplicate).
 - Tests: 12 unit (feedback-tickets), flag on/off and failure-mode acceptance, wiring test for the deploy step and template. 1077 offline, 85 browser.
 
+## 2026-12-04 — Trello board set up; cards get a branch label
+- With a read+write Trello token saved as the environment's network secret for api.trello.com, I set up the board (only that board): renamed to "School Scanner feedback"; archived the six starter cards (reversible); lists New, Triage, Needs info, Backlog, In progress, In review, Done, Won't fix / duplicate; labels Bug, Wrong data, UX, Idea, Praise, Question (the six default colours, renamed) and Branch 1, 2, 3; a board description explaining each list. The "New" list id (for the secret TRELLO_LIST_ID) is `6a099235aaac282271316989`.
+- PR #87 now also puts the branch label on each card: `feedback-tickets.js` finds the label named "Branch N" on the list's own board (two small GETs, once per Lambda container, cached; a failed lookup is retried next time and never blocks the card). Tests: 4 new unit cases; 1081 offline.
+- Process change (user): I no longer ask the user to type "merge" or other commands; decisions are asked as clickable questions, and I keep explaining what was done and keep this log current.
+

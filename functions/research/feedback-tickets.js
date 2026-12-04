@@ -11,7 +11,6 @@
 
 export const MIN_TEXT = 5;
 const TITLE_CHARS = 60;
-const TRELLO_CARDS = 'https://api.trello.com/1/cards';
 const TIMEOUT_MS = 6000;
 
 /** @returns {{key:string, token:string, listId:string}|null} null unless all three are set */
@@ -51,26 +50,48 @@ export function ticketFor(f, now = new Date()) {
     `- Received: ${now.toISOString()}`,
     ...(email && looksLikeEmail(email) ? [`- Email (optional, given by the visitor): \`${email}\``] : []),
   ];
-  return { name, desc: lines.join('\n') };
+  return { name, desc: lines.join('\n'), label: m ? tag : null };      // label = the board's "Branch N" label, if the board has one
+}
+
+const TRELLO = 'https://api.trello.com/1';
+const authHeader = (c) => `OAuth oauth_consumer_key="${c.key}", oauth_token="${c.token}"`;
+
+// label name -> id for the board the list belongs to, looked up once per Lambda container (two small GETs); null = could not be read,
+// and the card is then made without a label. Labels are a convenience: they never block a card.
+let labelCache = null;
+export function resetLabelCache() { labelCache = null; }
+async function labelIds(config, fetchFn) {
+  if (labelCache) return labelCache;
+  const get = async (path) => {
+    const res = await fetchFn(`${TRELLO}${path}`, { headers: { Authorization: authHeader(config) }, signal: AbortSignal.timeout(TIMEOUT_MS) });
+    if (!res.ok) throw new Error('refused');
+    return res.json();
+  };
+  const list = await get(`/lists/${encodeURIComponent(config.listId)}?fields=idBoard`);
+  if (!list?.idBoard) throw new Error('no board');
+  const labels = await get(`/boards/${encodeURIComponent(list.idBoard)}/labels?fields=name&limit=100`);
+  labelCache = Object.fromEntries((Array.isArray(labels) ? labels : []).filter(l => l?.name && l?.id).map(l => [l.name, l.id]));
+  return labelCache;
 }
 
 /**
- * Creates the card. Never throws; returns {ok, status?, reason?}. Credentials go in the Authorization header (not the address, which
- * proxies and logs keep), and nothing about them is returned or logged.
+ * Creates the card. Never throws; returns {ok, status?, reason?, labelled?}. Credentials go in the Authorization header (not the address,
+ * which proxies and logs keep), and nothing about them is returned or logged. The "Branch N" label is added when the board has one.
  */
 export async function createFeedbackCard(ticket, { config, fetchFn = globalThis.fetch } = {}) {
   if (!config || !ticket) return { ok: false, reason: 'not_configured' };
+  let idLabels = [];
+  if (ticket.label) {
+    try { const id = (await labelIds(config, fetchFn))[ticket.label]; if (id) idLabels = [id]; } catch { /* no label: the card is still made */ }
+  }
   try {
-    const res = await fetchFn(TRELLO_CARDS, {
+    const res = await fetchFn(`${TRELLO}/cards`, {
       method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `OAuth oauth_consumer_key="${config.key}", oauth_token="${config.token}"`,
-      },
-      body: JSON.stringify({ idList: config.listId, name: ticket.name, desc: ticket.desc, pos: 'top' }),
+      headers: { 'Content-Type': 'application/json', Authorization: authHeader(config) },
+      body: JSON.stringify({ idList: config.listId, name: ticket.name, desc: ticket.desc, pos: 'top', ...(idLabels.length ? { idLabels } : {}) }),
       signal: AbortSignal.timeout(TIMEOUT_MS),
     });
-    return res.ok ? { ok: true, status: res.status } : { ok: false, status: res.status, reason: 'trello_refused' };
+    return res.ok ? { ok: true, status: res.status, labelled: idLabels.length > 0 } : { ok: false, status: res.status, reason: 'trello_refused' };
   } catch (err) {
     return { ok: false, reason: err?.name === 'TimeoutError' ? 'timeout' : 'network' };
   }

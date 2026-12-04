@@ -2,7 +2,7 @@
  * Feedback tickets (platform.feedback_tickets): the card built for a piece of written feedback, and the call to Trello.
  * The credentials go in the Authorization header, are never in the address, the body or any return value, and a failure never throws.
  */
-import { trelloConfig, ticketFor, createFeedbackCard, MIN_TEXT } from '../../feedback-tickets.js';
+import { trelloConfig, ticketFor, createFeedbackCard, resetLabelCache, MIN_TEXT } from '../../feedback-tickets.js';
 
 const NOW = new Date('2026-12-04T10:00:00Z');
 const form = (o = {}) => ({ name: 'feedback_submit', branch: 'prompt_branch_3', section: 'B4. Connectivity', rating: 'up', text: 'The stations table was useful but I wanted bus routes too.', email: '', ...o });
@@ -29,6 +29,7 @@ describe('ticketFor', () => {
     expect(t.desc).toContain('- Rating: up');
     expect(t.desc).toContain('- Received: 2026-12-04T10:00:00.000Z');
     expect(t.desc).not.toMatch(/Email/);
+    expect(t.label).toBe('Branch 3');
   });
   test('only the main form makes a card; thumbs on a section and too-short text do not', () => {
     expect(ticketFor(form({ name: 'section_feedback' }), NOW)).toBeNull();
@@ -46,6 +47,7 @@ describe('ticketFor', () => {
     expect(t.name.endsWith('…')).toBe(true);
     expect(t.desc).toContain(`> ${long}`);
     expect(t.desc).toContain('- Branch: not given');
+    expect(t.label).toBeNull();                                                     // no branch, no label
   });
   test('the email is only in the description, in a code span so Trello does not read it as a mention, and only if it looks like one', () => {
     const t = ticketFor(form({ email: 'parent@example.com' }), NOW);
@@ -70,12 +72,13 @@ describe('ticketFor', () => {
 describe('createFeedbackCard', () => {
   const config = { key: 'KEYVALUE', token: 'TOKENVALUE', listId: 'LISTID' };
   const ticket = { name: '[Branch 1] hello there', desc: 'body' };
+  beforeEach(() => resetLabelCache());
   const fakeFetch = (res) => { const calls = []; const fn = async (url, init) => { calls.push({ url, init }); if (res instanceof Error) throw res; return res; }; fn.calls = calls; return fn; };
 
   test('posts one card to the list, credentials in the Authorization header only', async () => {
     const f = fakeFetch({ ok: true, status: 200 });
     const r = await createFeedbackCard(ticket, { config, fetchFn: f });
-    expect(r).toEqual({ ok: true, status: 200 });
+    expect(r).toEqual({ ok: true, status: 200, labelled: false });                   // this ticket asks for no label
     expect(f.calls).toHaveLength(1);
     const { url, init } = f.calls[0];
     expect(url).toBe('https://api.trello.com/1/cards');                           // no key or token in the address
@@ -99,3 +102,60 @@ describe('createFeedbackCard', () => {
     expect(f.calls).toHaveLength(0);
   });
 });
+
+describe('createFeedbackCard: the "Branch N" label', () => {
+  const config = { key: 'KEYVALUE', token: 'TOKENVALUE', listId: 'LISTID' };
+  beforeEach(() => resetLabelCache());
+  /** A fake Trello: answers the two label lookups and the card POST; records every call. */
+  const trello = ({ labels = [{ id: 'L1', name: 'Branch 1' }, { id: 'L3', name: 'Branch 3' }, { id: 'LB', name: 'Bug' }], listOk = true, labelsOk = true, cardOk = true } = {}) => {
+    const calls = [];
+    const fn = async (url, init) => {
+      calls.push({ url, init });
+      if (/\/lists\/LISTID\?fields=idBoard/.test(url)) return { ok: listOk, status: listOk ? 200 : 401, json: async () => ({ idBoard: 'BOARD' }) };
+      if (/\/boards\/BOARD\/labels/.test(url)) return { ok: labelsOk, status: labelsOk ? 200 : 500, json: async () => labels };
+      if (/\/cards$/.test(url)) return { ok: cardOk, status: cardOk ? 200 : 401 };
+      throw new Error(`unexpected ${url}`);
+    };
+    fn.calls = calls; return fn;
+  };
+  const ticket = (label) => ({ name: '[Branch 3] hello there', desc: 'body', label });
+
+  test('adds the label that matches the branch, found by name on the list\'s own board', async () => {
+    const f = trello();
+    const r = await createFeedbackCard(ticket('Branch 3'), { config, fetchFn: f });
+    expect(r).toEqual({ ok: true, status: 200, labelled: true });
+    expect(f.calls.map(c => c.url)).toEqual([
+      'https://api.trello.com/1/lists/LISTID?fields=idBoard',
+      'https://api.trello.com/1/boards/BOARD/labels?fields=name&limit=100',
+      'https://api.trello.com/1/cards',
+    ]);
+    expect(JSON.parse(f.calls[2].init.body).idLabels).toEqual(['L3']);
+    for (const c of f.calls) { expect(c.url).not.toMatch(/KEYVALUE|TOKENVALUE/); expect(c.init.headers.Authorization).toContain('KEYVALUE'); }
+  });
+  test('the labels are looked up once per container, not once per feedback', async () => {
+    const f = trello();
+    await createFeedbackCard(ticket('Branch 3'), { config, fetchFn: f });
+    await createFeedbackCard(ticket('Branch 1'), { config, fetchFn: f });
+    expect(f.calls.filter(c => /idBoard|\/labels/.test(c.url))).toHaveLength(2);        // the two lookups, once
+    expect(JSON.parse(f.calls.at(-1).init.body).idLabels).toEqual(['L1']);
+  });
+  test('no matching label on the board, an unreadable board, or no label asked for: the card is still made, without one', async () => {
+    const noMatch = trello(); const a = await createFeedbackCard(ticket('Branch 2'), { config, fetchFn: noMatch });
+    expect(a).toEqual({ ok: true, status: 200, labelled: false });
+    expect('idLabels' in JSON.parse(noMatch.calls.at(-1).init.body)).toBe(false);
+    resetLabelCache();
+    const broken = trello({ listOk: false }); const b = await createFeedbackCard(ticket('Branch 3'), { config, fetchFn: broken });
+    expect(b.ok).toBe(true); expect(b.labelled).toBe(false);
+    resetLabelCache();
+    const none = trello(); const c = await createFeedbackCard(ticket(null), { config, fetchFn: none });
+    expect(c.ok).toBe(true);
+    expect(none.calls).toHaveLength(1);                                                   // no lookups at all when there is no label to find
+  });
+  test('a failed lookup is not remembered as "no labels": it is tried again next time', async () => {
+    const f = trello({ labelsOk: false });
+    await createFeedbackCard(ticket('Branch 3'), { config, fetchFn: f });
+    await createFeedbackCard(ticket('Branch 3'), { config, fetchFn: f });
+    expect(f.calls.filter(c => /idBoard/.test(c.url))).toHaveLength(2);
+  });
+});
+
