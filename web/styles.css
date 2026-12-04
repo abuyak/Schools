@@ -595,18 +595,17 @@ input[type="email"]:focus,
 .cols-2 td:last-child   { width: 40%; }
 
 /* 3-6 column tables: auto layout for content fit */
-.cols-3, .cols-4, .cols-5, .cols-6 {
-  table-layout: auto;
+.cols-3, .cols-4, .cols-5, .cols-6, .cols-7, .cols-8, .cols-9, .cols-10, .cols-11, .cols-12 {
+  table-layout: auto;       /* columns size to their content; fixed layout gave a 9-column table one letter per column */
 }
 
-/* 7+ column tables: first column needs more width for long row labels */
+/* 7+ column tables: the row label needs room (it stays in view while the figures scroll) */
 .cols-7 th:first-child,
 .cols-7 td:first-child,
 .cols-8 th:first-child,
 .cols-8 td:first-child,
 .cols-9 th:first-child,
 .cols-9 td:first-child {
-  width: 32%;
   min-width: 10rem;
 }
 
@@ -629,30 +628,34 @@ input[type="email"]:focus,
   .cols-2 td:last-child   { width: 45%; }
 }
 
+/* Tables: horizontal rules only (less ink than a full grid), a clearly darker header, numbers aligned right */
 .md-table th,
 .md-table td {
-  padding: 0.5rem 0.85rem;
-  border: 1px solid var(--line);
+  padding: 0.55rem 0.85rem;
+  border: 0;
+  border-bottom: 1px solid var(--line);
   text-align: left;
   vertical-align: top;
   word-break: normal;
   overflow-wrap: break-word;
 }
+.md-table .num { text-align: right; font-variant-numeric: tabular-nums; }
 
 .md-table thead th {
-  background: var(--bg);
+  background: #ece6d8;
   font-family: var(--sans);
-  font-size: 0.78rem;
+  font-size: 0.76rem;
   font-weight: 700;
   text-transform: uppercase;
   letter-spacing: 0.04em;
   color: var(--ink);
+  border-bottom: 2px solid #c9bfa8;
   white-space: normal;
   word-wrap: break-word;
 }
 
 .md-table tbody tr:nth-child(even) td {
-  background: rgba(213, 199, 175, 0.12);
+  background: #faf7f1;
 }
 
 /* ── Inline links ──────────────────────────────────────────────────── */
@@ -1003,4 +1006,62 @@ input[type="email"]:focus,
   .answer-section-heading-row .section-feedback-mini { flex: none; }
   .answer-section-heading-row .sfm-label { display: none; }
   .answer-section.collapsed .section-feedback-mini { display: none; }
+}
+
+
+/* ── Wide tables: the row label stays in view while the figures scroll, and a cue says to swipe ───────────────────── */
+.table-scroll:focus-visible {
+  outline: 3px solid var(--accent);
+  outline-offset: 2px;
+}
+.table-cue {
+  font-family: var(--sans);
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: var(--accent-deep);
+  text-align: right;
+  margin: 0.2rem 0 0.3rem;
+}
+.table-cue[hidden] { display: none; }
+.md-table:not(.cols-2) th:first-child,
+.md-table:not(.cols-2) td:first-child {
+  position: sticky;
+  left: 0;
+  z-index: 1;
+  background: #fff;
+  box-shadow: 1px 0 0 var(--line);
+}
+.md-table:not(.cols-2) thead th:first-child { background: #ece6d8; z-index: 2; }
+.md-table:not(.cols-2) tbody tr:nth-child(even) td:first-child { background: #faf7f1; }
+/* two columns never need to scroll */
+.md-table.cols-2 { min-width: 0; }
+/* every figure column keeps room for its figures, so a wide table is wider than the screen and scrolls, instead of being squeezed */
+.md-table:not(.cols-2) th:not(:first-child),
+.md-table:not(.cols-2) td:not(:first-child) { min-width: 4.75rem; }
+
+@media (max-width: 700px) {
+  /* the row label may not take the whole screen */
+  .md-table:not(.cols-2) th:first-child,
+  .md-table:not(.cols-2) td:first-child { width: 7.5rem; min-width: 6.5rem; max-width: 8.5rem; }
+
+  /* Two-column tables become stacked label / value rows. The header row is hidden from the eye only, and the table keeps its ARIA roles, so a
+     screen reader still reads a table with column headers. */
+  .md-table.cols-2 thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  .md-table.cols-2,
+  .md-table.cols-2 tbody,
+  .md-table.cols-2 tr,
+  .md-table.cols-2 td { display: block; width: 100%; }
+  .md-table.cols-2 tr { padding: 0.55rem 0; border-bottom: 1px solid var(--line); }
+  .md-table.cols-2 td { border: 0; padding: 0; background: none; text-align: left; }
+  .md-table.cols-2 tbody tr:nth-child(even) td { background: none; }
+  .md-table.cols-2 td:first-child {
+    width: auto;
+    font-family: var(--sans);
+    font-size: 0.72rem;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    color: var(--muted);
+  }
+  .md-table.cols-2 td:last-child { width: 100%; margin-top: 0.15rem; font-size: 1rem; }
 }

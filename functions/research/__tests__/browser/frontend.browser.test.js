@@ -798,6 +798,80 @@ describe('on a phone (375 px wide) — the product is mobile-first', () => {
     } finally { await site.close(); }
   }, SLOW);
 
+  const openAll = async (page) => { await page.click('#toggle-all-btn'); await page.waitForTimeout(400); };
+
+  test('wide tables on a phone: a "Swipe to compare" cue shows, the row label stays in view while the figures scroll, and the cue goes at the end', async () => {
+    const site = await answered({ branch: 'prompt_branch_2', name: 'b2-caterham-vs-ucs', viewport: PHONE });
+    try {
+      await openAll(site.page);
+      const n = await site.page.$$eval('.table-scroll.is-scrollable', t => t.length);
+      expect(n).toBeGreaterThan(0);
+      const first = site.page.locator('.table-scroll.is-scrollable').first();
+      await first.scrollIntoViewIfNeeded();
+      const cue = site.page.locator('.table-scroll.is-scrollable').first().locator('xpath=preceding-sibling::div[1]');
+      expect(await cue.textContent()).toBe('Swipe to compare \u2192');
+      expect(await cue.isVisible()).toBe(true);
+      // scroll sideways: the first cell of a body row stays at the left edge of its box (position: sticky)
+      await first.evaluate(el => { el.scrollLeft = 80; });
+      await site.page.waitForTimeout(150);
+      const edge = await first.evaluate(el => { const c = el.querySelector('tbody td:first-child').getBoundingClientRect(), b = el.getBoundingClientRect(); return { cell: Math.round(c.left), box: Math.round(b.left), scrolled: el.scrollLeft }; });
+      expect(edge.scrolled).toBeGreaterThan(20);
+      expect(Math.abs(edge.cell - edge.box)).toBeLessThanOrEqual(2);
+      expect(await cue.isVisible()).toBe(false);                                            // once you have started to swipe, the hint is gone
+      // it is still a table: header cells, roles and a keyboard-reachable scrolling region
+      const sem = await first.evaluate(el => ({ th: el.querySelectorAll('thead th').length, role: el.querySelector('table').getAttribute('role'), tab: el.getAttribute('tabindex'), region: el.getAttribute('role'), label: !!el.getAttribute('aria-label') }));
+      expect(sem).toMatchObject({ role: 'table', tab: '0', region: 'region', label: true });
+      expect(sem.th).toBeGreaterThan(2);
+    } finally { await site.close(); }
+  }, SLOW);
+
+  test('two-column tables on a phone become stacked label / value rows, and stay tables for a screen reader (header row hidden from the eye only)', async () => {
+    const site = await answered({ branch: 'prompt_branch_1', name: 'b1-redriff-primary', viewport: PHONE });
+    try {
+      await openAll(site.page);
+      const t = await site.page.$$eval('.md-table.cols-2', ts => ts.slice(0, 3).map(tb => {
+        const td = tb.querySelector('tbody td');
+        const r = tb.querySelector('thead').getBoundingClientRect(), cs = getComputedStyle(tb.querySelector('thead'));
+        return { first: getComputedStyle(td).display, role: tb.getAttribute('role'), headCells: tb.querySelectorAll('thead th').length, headHidden: r.width <= 1 && r.height <= 1 && cs.position === 'absolute', label: td.getAttribute('data-label'), min: tb.getBoundingClientRect().width <= window.innerWidth };
+      }));
+      expect(t.length).toBeGreaterThan(0);
+      for (const x of t) expect(x).toMatchObject({ first: 'block', role: 'table', headHidden: true, min: true });
+      for (const x of t) { expect(x.headCells).toBe(2); expect(x.label).toBeTruthy(); }
+    } finally { await site.close(); }
+  }, SLOW);
+
+  test('on a wide screen two-column tables stay ordinary tables with a visible header', async () => {
+    const site = await answered({ branch: 'prompt_branch_1', name: 'b1-redriff-primary' });
+    try {
+      const t = await site.page.$$eval('.md-table.cols-2', ts => ts.slice(0, 3).map(tb => ({ td: getComputedStyle(tb.querySelector('tbody td')).display, th: tb.querySelector('thead th').getBoundingClientRect().width > 20 })));
+      expect(t.length).toBeGreaterThan(0);
+      for (const x of t) expect(x).toEqual({ td: 'table-cell', th: true });
+    } finally { await site.close(); }
+  }, SLOW);
+
+  test('columns that hold only numbers are right-aligned (header too); text columns stay left', async () => {
+    const site = await answered({ branch: 'prompt_branch_2', name: 'b2-caterham-vs-ucs' });
+    try {
+      const m = await site.page.$$eval('.md-table', ts => {
+        const out = { numCols: 0, wrong: [], leftText: 0 };
+        for (const tb of ts) {
+          const heads = [...tb.querySelectorAll('thead th')];
+          heads.forEach((th, ci) => {
+            const cells = [...tb.querySelectorAll('tbody tr')].map(r => r.cells[ci]).filter(Boolean);
+            if (th.classList.contains('num')) {
+              out.numCols++;
+              if (getComputedStyle(th).textAlign !== 'right' || cells.some(c => getComputedStyle(c).textAlign !== 'right')) out.wrong.push(th.textContent);
+            } else if (ci > 0 && cells.length && cells.every(c => getComputedStyle(c).textAlign === 'left')) out.leftText++;
+          });
+        }
+        return out;
+      });
+      expect(m.numCols).toBeGreaterThan(0);
+      expect(m.wrong).toEqual([]);
+      expect(m.leftText).toBeGreaterThan(0);
+    } finally { await site.close(); }
+  }, SLOW);
+
   test('on a wide screen the sections start open and the button offers to collapse them', async () => {
     const site = await answered({ branch: 'prompt_branch_1', name: 'b1-redriff-primary' });
     try {
