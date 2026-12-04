@@ -1,5 +1,8 @@
 # Tech Debt
 
+> **From 2026-12-04 technical debt and requests are tracked on the Trello delivery board** (https://trello.com/b/n0ZrTuwn/school-scanner-delivery, see `docs/delivery-board.md`). This file is kept as history: the items below were copied to the board as cards (older ones labelled "Needs review"). Do not add new items here.
+
+
 Tracked items that are known, intentional compromises. Each entry has a severity,
 the file/function to change, and what "done" looks like.
 

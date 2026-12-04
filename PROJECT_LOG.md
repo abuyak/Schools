@@ -717,3 +717,8 @@ docs and stray `tests/async_test.txt`.
 ## 2026-12-04 — Decisions by click: merge policy and open questions
 - User decisions (answered as clicks): (1) Claude merges when CI is green, then verifies live and reports; it stops and asks first for red or skipped CI, secrets, deploy settings or production data. Recorded in CLAUDE.md. (2) No prompt rule for sensitive notes in "What matters to you" (stays as is). (3) Tighten Branch 3's B5 "Bottom line" and add a log-only check for numbers not on the page: to do. (4) Trello cards for the main feedback form only (as built).
 
+## 2026-12-04 — Delivery backlog on Trello; feedback form stays open
+- User decisions (clicks and messages): PR #87 merged (feedback tickets on Trello; feature still off). A separate Trello board, not Jira, holds the delivery backlog; TD items move there; from now on every request the user makes is logged as a card for traceability.
+- The user created the board ("School Scanner Delivery"); I shaped it (lists Inbox, Backlog, Ready, In progress, In review, Done, Parked / won't do; labels Request, Bug, Tech debt, Feature, UX, Data, Needs review, Branch 1-3) and archived an empty duplicate I had made. 36 TD items were copied as cards (TD-036 in Done; TD-001 to TD-028 labelled "Needs review" because their status is not recorded in the file and some may be done) plus cards for this week's requests. Link, ids and workflow: `docs/delivery-board.md`; rules in CLAUDE.md; `TECH_DEBT.md` now says it is history.
+- Page: the feedback form no longer disappears after a send. It stays open, clears the text (the email stays), shows a "sent" notice that fades after 5 s, sends nothing for an empty box, and rests the button for 1.2 s against double clicks. 5 new browser tests; 90 pass.
+

@@ -403,6 +403,79 @@ describe('the verdict block at the top of an answer (platform.verdict_block)', (
   }, SLOW);
 });
 
+describe('the bottom feedback form stays open so several reports can be sent', () => {
+  const events = (site) => site.analytics.filter(e => e.event === 'feedback_submit');
+
+  test('after a send the form is still there, the text is cleared (the email stays), a confirmation shows, and a second report can be sent', async () => {
+    const site = await answered({ branch: 'prompt_branch_1', name: 'b1-redriff-primary' });
+    try {
+      await site.page.fill('#feedback-text', 'first report: A5 looks wrong');
+      await site.page.fill('#feedback-email', 'parent@example.com');
+      await site.page.click('#feedback-submit');
+      expect(await site.page.isVisible('#feedback-form-row')).toBe(true);            // the form did NOT disappear
+      expect(await site.page.isVisible('#feedback-text')).toBe(true);
+      expect(await site.page.inputValue('#feedback-text')).toBe('');
+      expect(await site.page.inputValue('#feedback-email')).toBe('parent@example.com');
+      expect(await site.page.isVisible('#feedback-thanks')).toBe(true);
+      expect(await site.page.textContent('#feedback-thanks')).toMatch(/Thank you, sent/);
+      expect(await site.page.getAttribute('#feedback-thanks', 'role')).toBe('status');
+      expect(await site.page.isDisabled('#feedback-submit')).toBe(true);              // rests for a moment: a double click cannot send twice
+      await site.page.waitForFunction(() => !document.getElementById('feedback-submit').disabled, null, { timeout: 4000 });
+      await site.page.fill('#feedback-text', 'second report: the map was helpful');
+      await site.page.click('#feedback-submit');
+      expect(events(site)).toEqual([
+        { event: 'feedback_submit', branch: 'prompt_branch_1', text: 'first report: A5 looks wrong', email: 'parent@example.com' },
+        { event: 'feedback_submit', branch: 'prompt_branch_1', text: 'second report: the map was helpful', email: 'parent@example.com' },
+      ]);
+    } finally { await site.close(); }
+  }, SLOW);
+
+  test('a double click sends one report, not two', async () => {
+    const site = await answered({ branch: 'prompt_branch_1', name: 'b1-redriff-primary' });
+    try {
+      await site.page.fill('#feedback-text', 'only once please');
+      await site.page.dblclick('#feedback-submit');
+      await site.page.waitForTimeout(300);
+      expect(events(site)).toHaveLength(1);
+    } finally { await site.close(); }
+  }, SLOW);
+
+  test('an empty box sends nothing, says so, and puts the cursor back in the box', async () => {
+    const site = await answered({ branch: 'prompt_branch_1', name: 'b1-redriff-primary' });
+    try {
+      await site.page.fill('#feedback-text', '   ');
+      await site.page.click('#feedback-submit');
+      expect(events(site)).toHaveLength(0);
+      expect(await site.page.textContent('#feedback-thanks')).toMatch(/Please write a few words first/);
+      expect(await site.page.isVisible('#feedback-thanks-icon')).toBe(false);          // no tick on a warning
+      expect(await site.page.evaluate(() => document.activeElement.id)).toBe('feedback-text');
+      expect(await site.page.isVisible('#feedback-form-row')).toBe(true);
+    } finally { await site.close(); }
+  }, SLOW);
+
+  test('the confirmation fades by itself; the form stays', async () => {
+    const site = await answered({ branch: 'prompt_branch_1', name: 'b1-redriff-primary' });
+    try {
+      await site.page.fill('#feedback-text', 'a report');
+      await site.page.click('#feedback-submit');
+      expect(await site.page.isVisible('#feedback-thanks')).toBe(true);
+      await site.page.waitForSelector('#feedback-thanks', { state: 'hidden', timeout: 8000 });
+      expect(await site.page.isVisible('#feedback-form-row')).toBe(true);
+    } finally { await site.close(); }
+  }, SLOW);
+
+  test('asking a new question clears the box and the notice', async () => {
+    const site = await answered({ branch: 'prompt_branch_1', name: 'b1-redriff-primary' });
+    try {
+      await site.page.fill('#feedback-text', 'half written, not sent');
+      await site.page.fill('#f-a', 'Another School');
+      await site.page.click('#submit-button');
+      await site.page.waitForFunction(() => document.getElementById('feedback-text').value === '');
+      expect(await site.page.isVisible('#feedback-thanks')).toBe(false);
+    } finally { await site.close(); }
+  }, SLOW);
+});
+
 describe('the question widget (TD-036): question first, the branch choice inside it, inputs that fit the branch', () => {
   const open = (o = {}) => openSite({ browser, port: server.port, respond: () => ({ body: real['b1-redriff-primary'] }), ...o });
   const labels = (page) => page.$$eval('#branch-fields label', ls => ls.map(l => l.textContent.replace(/\s+/g, ' ').trim()));
