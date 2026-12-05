@@ -11,6 +11,7 @@
  * HM Land Registry is stubbed as 403 (it rejects non-UK IPs), so property prices are not covered here.
  */
 import { runScenario } from '../support/run-scenario.js';
+import { SCENARIOS } from '../support/scenarios.js';
 import { loadSectionOrder, checkAgainstSpec, headingId } from '../support/wiremock-spec.js';
 import { imdPlain } from '../../govuk.js';
 
@@ -750,3 +751,14 @@ describe('Branch 1: the deprivation row and wording follow the data, not the mod
   }, SLOW);
 });
 
+
+// The model sometimes writes a section twice (live: every A-observation of one school appeared twice, 17 sections instead of 12).
+// Scripted replies never do, so no other test saw it. Whatever the cause, an answer must not carry the same heading twice.
+describe('no answer repeats a section heading', () => {
+  test.each(SCENARIOS.map(sc => [sc.name]))('%s', async (name) => {
+    const { body } = await run(name);
+    const headings = (body.sections ?? []).map(x => String(x.heading ?? '').trim().toLowerCase()).filter(Boolean);
+    const repeated = [...new Set(headings.filter((h, i) => headings.indexOf(h) !== i))];
+    expect(repeated).toEqual([]);
+  }, SLOW);
+});
