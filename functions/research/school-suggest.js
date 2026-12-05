@@ -3,7 +3,7 @@
  * GIAS register (no network, no model). A suggestion is only ever a suggestion: nothing is picked for the visitor.
  */
 import { giasSchools } from './local-data.js';
-import { distinctiveWords, wordSimilarity, SCHOOL_WORDS } from './govuk.js';
+import { distinctiveWords, wordSimilarity, SCHOOL_WORDS } from './name-match.js';
 
 const MIN_SCORE = 0.7;   // of the distinctive words asked for, at least this share (weighted by how alike) must be matched
 

@@ -1262,8 +1262,9 @@ async function handleRequest(event) {
       // Non-fatal — continue with empty data; server-rendered Part A will show "not retrieved"
     }
 
-    // No school matched: say so. Never ask the model to write about a school we could not identify.
-    if (govukSchools && !govukSchools.some(x => x.identity?.urn)) {
+    // A school was asked for and none matched: say so. Never ask the model to write about a school we could not identify.
+    // (Nothing asked for at all, an empty list, keeps the old behaviour.)
+    if (govukSchools?.length && !govukSchools.some(x => x.identity?.urn)) {
       log('research_request', { status: 'school_not_found', httpStatus: 200, branch: body.branch, model, question: body.question.slice(0, 200), ms: Date.now() - t0 });
       return okResponse(schoolNotFoundResult(govukSchools));
     }
@@ -1584,7 +1585,7 @@ async function handleRequest(event) {
     }
 
     // No school matched at all: say so (one of two matched keeps the comparison, with the other's column empty).
-    if (govukResult && !(govukResult.schools ?? []).some(x => x.identity?.urn)) {
+    if (govukResult?.schools?.length && !govukResult.schools.some(x => x.identity?.urn)) {
       log('research_request', { status: 'school_not_found', httpStatus: 200, branch: body.branch, model, question: body.question.slice(0, 200), ms: Date.now() - t0 });
       return okResponse(schoolNotFoundResult(govukResult.schools ?? []));
     }
