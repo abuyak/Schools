@@ -169,16 +169,18 @@ describe('Branch 1 — Academic performance: a collapsible area per Key Stage', 
   });
 
   test('each area opens and closes on its own, and the observations stay outside the areas', async () => {
-    const stage = (i) => `#grp-academic-performance .answer-section--stage >> nth=${i}`;
+    const stage = (i) => site.page.locator('#grp-academic-performance .answer-section--stage').nth(i);
+    const toggle = (i) => stage(i).locator(':scope > .answer-section-heading-row .section-toggle');
+    const body = (i) => stage(i).locator(':scope > .answer-section-body');
     await site.page.click('#toggle-all-btn');                                       // open the groups (they start closed on a phone only; this just makes sure)
     if (await site.page.$eval('#grp-academic-performance', g => g.classList.contains('collapsed'))) await site.page.click('#grp-academic-performance .group-toggle');
-    expect(await site.page.$eval(`${stage(0)} .section-toggle`, b => b.getAttribute('aria-expanded'))).toBe('true');
-    await site.page.click(`${stage(0)} .section-toggle`);
-    expect(await site.page.$eval(`${stage(0)} .section-toggle`, b => b.getAttribute('aria-expanded'))).toBe('false');
-    expect(await site.page.isVisible(`${stage(0)} .answer-section-body`)).toBe(false);
-    expect(await site.page.isVisible(`${stage(1)} .answer-section-body`)).toBe(true);            // the other area is untouched
-    await site.page.click(`${stage(0)} .section-toggle`);
-    expect(await site.page.isVisible(`${stage(0)} .answer-section-body`)).toBe(true);
+    expect(await toggle(0).getAttribute('aria-expanded')).toBe('true');
+    await toggle(0).click();
+    expect(await toggle(0).getAttribute('aria-expanded')).toBe('false');
+    expect(await body(0).isVisible()).toBe(false);
+    expect(await body(1).isVisible()).toBe(true);                                   // the other area is untouched
+    await toggle(0).click();
+    expect(await body(0).isVisible()).toBe(true);
     const outside = await site.page.$$eval('#grp-academic-performance .answer-group-body > .answer-section:not(.answer-section--stage) h4', hs => hs.map(h => h.textContent));
     expect(outside).toEqual(['A3. Observations']);
   });
