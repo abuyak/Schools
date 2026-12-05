@@ -2,6 +2,7 @@ import { readFileSync } from 'fs';
 import { join, dirname } from 'path';
 import { fileURLToPath } from 'url';
 import { suggestSchools } from './school-suggest.js';
+import { plainQuotes } from './name-match.js';
 import { fetchGovDataForPrompt, renderPartA, renderPartAComparison, computeFlags, getAreaData, renderPartBArea, fetchSchoolsInArea, renderPartASchools, getOfstedData, safeFetchJson, NATIONAL_AVG, correctDeprivationRow, imdDirectionWrong } from './govuk.js';
 import { fetchCrimeSummary, crimeModelBlock } from './police-uk.js';
 import { buildStationRows, stationDestinations, stationsModelBlock } from './stations.js';
@@ -267,6 +268,19 @@ async function retryMissingResearch({ response, branch, t0, send }) {
     log('call2_retry_failed', { branch, reason: String(err?.name ?? 'error').slice(0, 40) });
     return response;
   }
+}
+
+/**
+ * The school names the page sends in `schools` (the text of its own boxes), or null when absent or unusable (then the names are found in the
+ * question text, as for any other caller). Branch 2 needs two, Branch 1 one; each at most 100 characters; anything else is ignored.
+ */
+export function explicitSchoolNames(body, branch) {
+  const raw = body?.schools;
+  if (!Array.isArray(raw)) return null;
+  const want = branch === 'prompt_branch_2' ? 2 : branch === 'prompt_branch_1' ? 1 : 0;
+  if (!want) return null;
+  const names = raw.slice(0, want).map(x => (typeof x === 'string' ? plainQuotes(x).replace(/\s+/g, ' ').trim() : '')).filter(n => n && n.length <= 100);
+  return names.length === want ? names : null;
 }
 
 function validatePayload(body) {
@@ -1250,7 +1264,7 @@ async function handleRequest(event) {
     let govukSchools = null;      // null = the fetch itself threw (carry on as before); an array = it ran
     try {
       const govukT0 = Date.now();
-      const govukResult = await fetchGovDataForPrompt(body.question, 'prompt_branch_1', apiKey, baseUrl, model);
+      const govukResult = await fetchGovDataForPrompt(body.question, 'prompt_branch_1', apiKey, baseUrl, model, { names: explicitSchoolNames(body, 'prompt_branch_1') });
       govukSchools = govukResult?.schools ?? [];
       govukBlock  = govukResult?.block  ?? '';
       govukFlags  = govukResult?.flags  ?? {};
@@ -1576,7 +1590,7 @@ async function handleRequest(event) {
     let govukResult;
     try {
       const govukT0 = Date.now();
-      govukResult = await fetchGovDataForPrompt(body.question, 'prompt_branch_2', apiKey, baseUrl, model);
+      govukResult = await fetchGovDataForPrompt(body.question, 'prompt_branch_2', apiKey, baseUrl, model, { names: explicitSchoolNames(body, 'prompt_branch_2') });
       govukBlock = govukResult?.block ?? '';
       qt2Block   = govukResult?.quickTakeBlock ?? '';
       govukMs = Date.now() - govukT0;
