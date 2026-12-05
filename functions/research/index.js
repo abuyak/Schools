@@ -429,6 +429,36 @@ function okResponse(body) {
   };
 }
 
+/**
+ * The answer when no school could be matched (a misspelling GIAS cannot place, an unknown name, or the register not
+ * answering). The model is NOT called: with no data block it invents a school ("I'm treating this as Dunmow St Mary's...").
+ * Used by Branch 1 and Branch 2; `schools` is fetchGovDataForPrompt's list (an entry per name asked for).
+ */
+export function schoolNotFoundResult(schools = []) {
+  const asked = schools.map(x => String(x.input ?? '').replace(/[<>`*_\[\]|]/g, '').trim()).filter(Boolean).slice(0, 3);
+  const registerDown = schools.some(x => x.lookupOutcome?.fetchFailed);
+  const named = asked.length ? asked.map(n => `"${n}"`).join(' or ') : 'that school';
+  if (registerDown) {
+    return {
+      status: 'school_not_found', reason: 'register_unavailable',
+      title: "I can't check that school right now",
+      summary: `The government school register (Get Information About Schools) did not answer, so I could not look up ${named}. I have not written an answer, because without the official record it would be a guess. Please try again in a minute.`,
+      sections: [],
+    };
+  }
+  return {
+    status: 'school_not_found', reason: 'no_match',
+    title: "I couldn't find that school",
+    summary: `I could not match ${named} to a school in the government register (Get Information About Schools), so I have not written an answer: without the official record it would be a guess.`,
+    sections: [{
+      heading: 'What to try',
+      body: ['- Check the spelling of the name.',
+        '- Add the town or the postcode, for example "Reigate Grammar School, Reigate" or "Redriff Primary SE16 6SS".',
+        '- Use the school\'s official name as it appears on its website or on [get-information-schools.service.gov.uk](https://get-information-schools.service.gov.uk).'].join('\n'),
+    }],
+  };
+}
+
 function log(event, props = {}) {
   console.log(JSON.stringify({ event, ts: new Date().toISOString(), ...props }));
 }
@@ -1197,9 +1227,11 @@ async function handleRequest(event) {
     let govukSchool = null;
     let govukMs = 0;
     let qt1Block = '';
+    let govukSchools = null;      // null = the fetch itself threw (carry on as before); an array = it ran
     try {
       const govukT0 = Date.now();
       const govukResult = await fetchGovDataForPrompt(body.question, 'prompt_branch_1', apiKey, baseUrl, model);
+      govukSchools = govukResult?.schools ?? [];
       govukBlock  = govukResult?.block  ?? '';
       govukFlags  = govukResult?.flags  ?? {};
       govukSchool = govukResult?.schools?.[0] ?? null;
@@ -1208,6 +1240,12 @@ async function handleRequest(event) {
     } catch (err) {
       log('govuk_inject_error', { branch: 'prompt_branch_1', error: err.message });
       // Non-fatal — continue with empty data; server-rendered Part A will show "not retrieved"
+    }
+
+    // No school matched: say so. Never ask the model to write about a school we could not identify.
+    if (govukSchools && !govukSchools.some(x => x.identity?.urn)) {
+      log('research_request', { status: 'school_not_found', httpStatus: 200, branch: body.branch, model, question: body.question.slice(0, 200), ms: Date.now() - t0 });
+      return okResponse(schoolNotFoundResult(govukSchools));
     }
 
     // ── Step 2: Call 1 — Quick Take + scorecard ───────────────────────────────
@@ -1523,6 +1561,12 @@ async function handleRequest(event) {
       govukMs = Date.now() - govukT0;
     } catch (err) {
       log('govuk_inject_error', { branch: 'prompt_branch_2', error: err.message });
+    }
+
+    // No school matched at all: say so (one of two matched keeps the comparison, with the other's column empty).
+    if (govukResult && !(govukResult.schools ?? []).some(x => x.identity?.urn)) {
+      log('research_request', { status: 'school_not_found', httpStatus: 200, branch: body.branch, model, question: body.question.slice(0, 200), ms: Date.now() - t0 });
+      return okResponse(schoolNotFoundResult(govukResult.schools ?? []));
     }
 
     // ── Step 2: Call 1 — Quick Take Comparison ─────────────────────────────
