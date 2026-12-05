@@ -795,6 +795,7 @@ export function interleaveVerdicts(partASections, call2Sections) {
  * observation slot, inserting an empty placeholder if the AI omitted one.
  */
 export function enforceObservations(sections, partADataSections) {
+  let dupesDropped = 0;
   const dataPrefixes = new Set(
     partADataSections
       .map(s => s.heading?.match(/^(A\d+)\./)?.[1])
@@ -803,6 +804,18 @@ export function enforceObservations(sections, partADataSections) {
 
   // Work on a copy; preserve original order of ALL sections.
   const result = [...sections];
+
+  // 0. One observations section per data section. The model sometimes writes them twice, in two wordings (live: every
+  //    A-observation of Dunottar School appeared twice, 17 sections instead of 12). The first draft is kept: it follows
+  //    the prompt's bold-label bullet format. Only an exact "A<n>. Observations" heading counts as a repeat.
+  const seenObs = new Set();
+  for (let i = 0; i < result.length; i++) {
+    const m = /^(A\d+)\.\s*Observations?$/i.exec((result[i].heading ?? '').trim());
+    if (!m) continue;
+    const key = m[1].toUpperCase();
+    if (seenObs.has(key)) { result.splice(i, 1); i--; dupesDropped++; } else seenObs.add(key);
+  }
+  if (dupesDropped) log('observations_deduped', { dropped: dupesDropped });
 
   // 1. Strip orphan observations (A-prefix observations with no matching data section)
   for (let i = result.length - 1; i >= 0; i--) {
