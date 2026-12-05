@@ -359,3 +359,24 @@ describe('the research call comes back WITHOUT its Part B and Part C sections (s
     } finally { Date.now = realNow; }
   }, SLOW);
 });
+
+describe('the page sends the school names as typed (`schools`): they are used as given', () => {
+  test('Branch 2: a sentence the name-finder could not split, with both names given, resolves both schools', async () => {
+    const r = await runScenario('b2-caterham-vs-ucs', { bodyExtras: { question: 'compare caterham and ucs please', schools: ['Caterham School', 'University College School'] } });
+    expect(r.body.status).toBe('completed');
+    expect(r.manifests.map(m => m.urn)).toEqual(['125427', '100065']);
+    const control = await runScenario('b2-caterham-vs-ucs', { bodyExtras: { question: 'compare caterham and ucs please' } });      // the same sentence WITHOUT the names
+    expect(control.manifests.map(m => m.urn)).not.toEqual(['125427', '100065']);                                                  // so the names are what resolved it
+  }, SLOW);
+
+  test('without them (any other caller) the names are still found in the sentence', async () => {
+    const r = await runScenario('b2-caterham-vs-ucs');
+    expect(r.manifests.map(m => m.urn)).toEqual(['125427', '100065']);
+  }, SLOW);
+
+  test('unusable `schools` (wrong type) are ignored, never an error', async () => {
+    const r = await runScenario('b2-caterham-vs-ucs', { bodyExtras: { schools: 'Caterham School' } });
+    expect(r.statusCode).toBe(200);
+    expect(r.manifests.map(m => m.urn)).toEqual(['125427', '100065']);
+  }, SLOW);
+});

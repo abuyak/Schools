@@ -73,7 +73,7 @@ describe('Branch 1 — the backend\'s real response, drawn', () => {
   afterAll(() => site?.close());
 
   test('sends the chosen branch and the question typed', () => {
-    expect(site.requests).toEqual([{ branch: 'prompt_branch_1', question: Q.b1 }]);
+    expect(site.requests).toEqual([{ branch: 'prompt_branch_1', question: Q.b1, schools: ['Redriff Primary School'] }]);       // the name as typed rides along with the sentence
   });
 
   test('shows the header: title, summary, and the traffic-light scorecard with its rating colours', async () => {
@@ -657,18 +657,19 @@ describe('the question widget (TD-036): question first, the branch choice inside
   }, SLOW);
 
   test('the fields become the one question text the backend takes, with the optional note only when given', async () => {
+    // [branch, what is typed, the one sentence, the school names sent beside it (none for an area)]
     const cases = [
-      ['prompt_branch_1', { 'f-a': ' Reigate Grammar School. ' }, 'Tell me about Reigate Grammar School.'],
-      ['prompt_branch_1', { 'f-a': 'Reigate Grammar School', 'f-matters': 'my daughter is creative' }, 'Tell me about Reigate Grammar School. What matters to me: my daughter is creative.'],
-      ['prompt_branch_2', { 'f-a': 'Caterham School', 'f-b': 'University College School', 'f-matters': 'Music!' }, 'Compare Caterham School and University College School. What matters to me: Music!'],
-      ['prompt_branch_3', { 'f-area': 'SE16 2TU' }, 'What are the schools like near SE16 2TU?'],
+      ['prompt_branch_1', { 'f-a': ' Reigate Grammar School. ' }, 'Tell me about Reigate Grammar School.', ['Reigate Grammar School']],
+      ['prompt_branch_1', { 'f-a': 'Reigate Grammar School', 'f-matters': 'my daughter is creative' }, 'Tell me about Reigate Grammar School. What matters to me: my daughter is creative.', ['Reigate Grammar School']],
+      ['prompt_branch_2', { 'f-a': 'Caterham School', 'f-b': 'University College School', 'f-matters': 'Music!' }, 'Compare Caterham School and University College School. What matters to me: Music!', ['Caterham School', 'University College School']],
+      ['prompt_branch_3', { 'f-area': 'SE16 2TU' }, 'What are the schools like near SE16 2TU?', undefined],
     ];
-    for (const [branch, fields, expected] of cases) {
+    for (const [branch, fields, expected, schools] of cases) {
       const site = await open();
       try {
         await ask(site.page, { branch, fields });
         await site.page.waitForSelector('#result-card:not([hidden])');
-        expect(site.requests).toEqual([{ branch, question: expected }]);
+        expect(site.requests).toEqual([schools ? { branch, question: expected, schools } : { branch, question: expected }]);
       } finally { await site.close(); }
     }
   }, SLOW * 3);
@@ -743,6 +744,26 @@ describe('the form', () => {
       await site.page.waitForFunction(() => document.querySelectorAll('#answer-sections .answer-section--stage').length === 2);
       expect(await headings(site.page)).toEqual(drawnOrder(real['b2-caterham-vs-ucs'].sections));
       expect(await groupTitles(site.page)).toEqual(['Official record', 'Academic performance', 'School life and admissions', 'Verdict and sources']);
+    } finally { await site.close(); }
+  }, SLOW);
+});
+
+describe('the page sends the school names exactly as typed, beside the sentence', () => {
+  test('Branch 2 sends both names (lower case, unusual spelling), Branch 1 one, Branch 3 none', async () => {
+    const seen = [];
+    const site = await openSite({ browser, port: server.port, respond: (p) => { seen.push(p); return { body: real[p.branch === 'prompt_branch_2' ? 'b2-caterham-vs-ucs' : p.branch === 'prompt_branch_3' ? 'b3-se16-area' : 'b1-redriff-primary'] }; } });
+    try {
+      await ask(site.page, { branch: 'prompt_branch_2', fields: { 'f-a': 'Reigate st marys', 'f-b': 'Reigate parish' } });
+      await site.page.waitForSelector('#result-card:not([hidden])');
+      await ask(site.page, { branch: 'prompt_branch_1', fields: { 'f-a': '  Reigate St Mary’s Primary ' } });
+      await site.page.waitForFunction(() => document.querySelector('#answer-sections .answer-group'));
+      await ask(site.page, { branch: 'prompt_branch_3', fields: F.b3 });
+      await site.page.waitForSelector('#result-card:not([hidden])');
+      const by = (b) => seen.find(p => p.branch === b);
+      expect(by('prompt_branch_2').schools).toEqual(['Reigate st marys', 'Reigate parish']);
+      expect(by('prompt_branch_2').question).toMatch(/^Compare Reigate st marys and Reigate parish\./);
+      expect(by('prompt_branch_1').schools).toEqual(['Reigate St Mary’s Primary']);
+      expect(by('prompt_branch_3').schools).toBeUndefined();
     } finally { await site.close(); }
   }, SLOW);
 });
