@@ -47,16 +47,19 @@ async function answered({ branch, name, status = 200, viewport, features, body }
 }
 
 const headings = (page) => page.$$eval('#answer-sections .answer-section h4', hs => hs.map(h => h.textContent));
-/** The order the page draws the sections in: grouped (official record with A3 in numeric order, then research or area data, then the verdict). */
+/** The order the page draws the headings in: grouped (official record, then Academic performance, then research or area data, then the verdict).
+ *  Academic performance draws a Key Stage area (its own heading) before the A3 sections of that stage; Branch 1's single "A3. Academic Performance"
+ *  section is drawn as its stages, with no heading of its own. */
 function drawnOrder(sections) {
   const area = sections.some(x => /Part B\s*[\u2014-]\s*Area Data/i.test(x._partLabel || ''));
   let part = 'A';
-  const tagged = sections.map(x => {
+  const tagged = sections.flatMap(x => {
     const m = /^Part\s+([ABC])/i.exec(x._partLabel || ''); if (m) part = m[1].toUpperCase();
-    const g = part === 'A' ? 0 : part === 'B' ? 1 : 2;
-    return { g, h: x.heading };
+    const g = part === 'A' ? (area ? 0 : (/^A3\b/.test(x.heading) ? 1 : 0)) : part === 'B' ? 2 : 3;
+    if (g === 1 && /^A3\.\s*Academic Performance\s*$/i.test(x.heading)) return [...x.body.matchAll(/^::phase::\s*(.+)$/gm)].map(mm => ({ g, h: mm[1] }));
+    return [...(g === 1 && x._phaseLabel && /^A3\.\d+/.test(x.heading) ? [{ g, h: x._phaseLabel }] : []), { g, h: x.heading }];
   });
-  return [0, 1, 2].flatMap(g => tagged.filter(t => t.g === g).map(t => t.h));
+  return [0, 1, 2, 3].flatMap(g => tagged.filter(t => t.g === g).map(t => t.h));
 }
 const groupTitles = (page) => page.$$eval('#answer-sections .group-title', ts => ts.map(t => t.textContent));
 /** On a phone the groups start closed: this opens them all (the toolbar button), and waits for the tables to be measured. */
@@ -91,31 +94,26 @@ describe('Branch 1 — the backend\'s real response, drawn', () => {
     expect(await headings(site.page)).toEqual(drawnOrder(real['b1-redriff-primary'].sections));
   });
 
-  test('groups the sections into three accordions in the design\'s order, each opening on the right first section', async () => {
-    expect(await groupTitles(site.page)).toEqual(['Official record', 'School life and admissions', 'Verdict and sources']);
-    const firsts = await site.page.$$eval('#answer-sections .answer-group', gs => gs.map(g => ({ id: g.id, first: g.querySelector('.answer-section h4').textContent.slice(0, 2), n: g.querySelectorAll('.answer-section').length, count: g.querySelector('.group-count').textContent })));
-    expect(firsts.map(g => g.first)).toEqual(['A1', 'B1', 'C1']);
-    expect(firsts.map(g => g.id)).toEqual(['grp-official-record', 'grp-school-life-and-admissions', 'grp-verdict-and-sources']);
+  test('groups the sections into four accordions in the design\'s order, each opening on the right first section', async () => {
+    expect(await groupTitles(site.page)).toEqual(['Official record', 'Academic performance', 'School life and admissions', 'Verdict and sources']);
+    const firsts = await site.page.$$eval('#answer-sections .answer-group', gs => gs.map(g => ({ id: g.id, first: g.querySelector('.answer-section h4').textContent.slice(0, 2), n: g.querySelectorAll(':scope > .answer-group-body > .answer-section').length, count: g.querySelector('.group-count').textContent })));
+    expect(firsts.map(g => g.first)).toEqual(['A1', 'Pr', 'B1', 'C1']);             // Academic performance opens on its first Key Stage area
+    expect(firsts.map(g => g.id)).toEqual(['grp-official-record', 'grp-academic-performance', 'grp-school-life-and-admissions', 'grp-verdict-and-sources']);
     for (const g of firsts) expect(g.count).toBe(g.n === 1 ? '1 section' : `${g.n} sections`);
-    expect(firsts.reduce((n, g) => n + g.n, 0)).toBe(real['b1-redriff-primary'].sections.length);       // none dropped, none invented
+    const a3 = real['b1-redriff-primary'].sections.find(x => /^A3\.\s*Academic Performance\s*$/i.test(x.heading));
+    const stages = (a3.body.match(/^::phase::/gm) || []).length;
+    expect(firsts.reduce((n, g) => n + g.n, 0)).toBe(real['b1-redriff-primary'].sections.length - 1 + stages);       // none dropped, none invented: the A3 section is drawn as its Key Stage areas
     expect(await site.page.$$eval('#answer-sections .part-divider', d => d.length)).toBe(0);              // the group titles replace the Part labels
-  });
-
-  test('the official record keeps A3 in numeric order: no gap from A2 to A4, every A section present, no group of its own for the results', async () => {
-    const nums = await site.page.$$eval('#grp-official-record .answer-section h4', hs => hs.map(h => Number((/^A(\d+)\./.exec(h.textContent) || [])[1])).filter(n => !Number.isNaN(n)));
-    expect([...nums]).toEqual([...nums].sort((a, b) => a - b));                  // A1, A2, A2, A3, A3, A4, ... never out of order
-    expect(nums).toContain(3);
-    expect(await site.page.$('#grp-academic-performance')).toBeNull();
   });
 
   test('a contents list above the answer links to each group; a link opens its group and moves focus to its heading', async () => {
     const links = await site.page.$$eval('#answer-contents a', as => as.map(a => [a.textContent, a.getAttribute('href')]));
-    expect(links.map(l => l[0])).toEqual(['Official record', 'School life and admissions', 'Verdict and sources']);
+    expect(links.map(l => l[0])).toEqual(['Official record', 'Academic performance', 'School life and admissions', 'Verdict and sources']);
     await site.page.click('#toggle-all-btn');                                                              // close every group first
-    expect(await site.page.$$eval('.answer-group.collapsed', g => g.length)).toBe(3);
-    await site.page.click('#answer-contents a >> nth=2');
+    expect(await site.page.$$eval('.answer-group.collapsed', g => g.length)).toBe(4);
+    await site.page.click('#answer-contents a >> nth=3');
     expect(await site.page.$eval('#grp-verdict-and-sources .group-toggle', b => b.getAttribute('aria-expanded'))).toBe('true');
-    expect(await site.page.$$eval('.answer-group.collapsed', g => g.length)).toBe(2);                     // only that group opened
+    expect(await site.page.$$eval('.answer-group.collapsed', g => g.length)).toBe(3);                     // only that group opened
     expect(await site.page.evaluate(() => document.activeElement.className)).toBe('group-toggle');
     await site.page.click('#toggle-all-btn');                                                              // back to all open for the next tests
   });
@@ -155,39 +153,70 @@ describe('Branch 1 — the backend\'s real response, drawn', () => {
   test('no uncaught JavaScript errors', () => { expect(site.pageErrors).toEqual([]); });
 });
 
-describe('Branch 1 — the same phase dividers as Branch 2, inside the A3 section', () => {
+describe('Branch 1 — Academic performance: a collapsible area per Key Stage', () => {
   let site;
   beforeAll(async () => { site = await answered({ branch: 'prompt_branch_1', name: 'b1-caterham-independent' }); }, SLOW);
   afterAll(() => site?.close());
 
-  test('draws the Secondary and Sixth form bars (same wording and class as Branch 2) and no raw marker or bold Key Stage line', async () => {
-    const labels = await site.page.$$eval('#answer-sections .phase-divider', ds => ds.map(d => d.textContent));
+  test('draws the Secondary and Sixth form areas, no raw marker, and no second "Academic performance" heading inside the group', async () => {
+    const labels = await site.page.$$eval('#grp-academic-performance .answer-section--stage > .answer-section-heading-row h4', hs => hs.map(h => h.textContent));
     expect(labels).toEqual(['Secondary — Key Stage 4 (GCSE)', 'Sixth form — Key Stage 5 (A-level)']);
     const text = await site.page.$eval('#answer-sections', e => e.textContent);
     expect(text).not.toContain('::phase::');
     expect(text).not.toMatch(/Key Stage 4 \(2024\/25\)/);
+    expect(await headings(site.page)).not.toContain('A3. Academic Performance');           // the group says it; a section repeating it was the doubling
+    expect(await site.page.$$eval('#grp-academic-performance .answer-section--stage table', ts => ts.length)).toBeGreaterThan(3);   // the tables are inside the areas
+  });
+
+  test('each area opens and closes on its own, and the observations stay outside the areas', async () => {
+    const stage = (i) => `#grp-academic-performance .answer-section--stage >> nth=${i}`;
+    await site.page.click('#toggle-all-btn');                                       // open the groups (they start closed on a phone only; this just makes sure)
+    if (await site.page.$eval('#grp-academic-performance', g => g.classList.contains('collapsed'))) await site.page.click('#grp-academic-performance .group-toggle');
+    expect(await site.page.$eval(`${stage(0)} .section-toggle`, b => b.getAttribute('aria-expanded'))).toBe('true');
+    await site.page.click(`${stage(0)} .section-toggle`);
+    expect(await site.page.$eval(`${stage(0)} .section-toggle`, b => b.getAttribute('aria-expanded'))).toBe('false');
+    expect(await site.page.isVisible(`${stage(0)} .answer-section-body`)).toBe(false);
+    expect(await site.page.isVisible(`${stage(1)} .answer-section-body`)).toBe(true);            // the other area is untouched
+    await site.page.click(`${stage(0)} .section-toggle`);
+    expect(await site.page.isVisible(`${stage(0)} .answer-section-body`)).toBe(true);
+    const outside = await site.page.$$eval('#grp-academic-performance .answer-group-body > .answer-section:not(.answer-section--stage) h4', hs => hs.map(h => h.textContent));
+    expect(outside).toEqual(['A3. Observations']);
   });
 });
 
-describe('Branch 2 — comparison: the KS2/KS4/KS5 dividers the wiremock asked for', () => {
+describe('Branch 2 — comparison: the same Key Stage areas as Branch 1', () => {
   let site;
   beforeAll(async () => { site = await answered({ branch: 'prompt_branch_2', name: 'b2-caterham-vs-ucs' }); }, SLOW);
   afterAll(() => site?.close());
 
-  test('draws "Secondary — Key Stage 4" then "Sixth form — Key Stage 5", each directly above its first table', async () => {
-    const dividers = await site.page.$$eval('#answer-sections .phase-divider', ds => ds.map(d => ({
-      label: d.textContent, next: d.nextElementSibling?.querySelector('h4')?.textContent,
+  test('draws "Secondary — Key Stage 4" then "Sixth form — Key Stage 5" as areas, each holding its A3 sections', async () => {
+    const areas = await site.page.$$eval('#grp-academic-performance .answer-section--stage', as => as.map(a => ({
+      label: a.querySelector(':scope > .answer-section-heading-row h4').textContent,
+      inside: [...a.querySelectorAll(':scope > .answer-section-body > .answer-section h4')].map(h => h.textContent),
     })));
-    expect(dividers.map(d => d.label)).toEqual(['Secondary — Key Stage 4 (GCSE)', 'Sixth form — Key Stage 5 (A-level)']);
-    expect(dividers[0].next).toMatch(/^A3\./);
-    expect(dividers[1].next).toMatch(/^A3\./);
+    expect(areas.map(a => a.label)).toEqual(['Secondary — Key Stage 4 (GCSE)', 'Sixth form — Key Stage 5 (A-level)']);
+    expect(areas[0].inside.length).toBeGreaterThanOrEqual(4);
+    expect(areas[1].inside.length).toBeGreaterThanOrEqual(3);
+    for (const a of areas) for (const h of a.inside) expect(h).toMatch(/^A3\.\d+\./);
+    expect(areas[0].inside.some(h => /Attainment 8/.test(h))).toBe(true);                         // KS4 tables under KS4
+    expect(areas[1].inside.some(h => /A-level Attainment/.test(h))).toBe(true);                   // KS5 tables under KS5
   });
 
-  test('the dividers sit between the KS4 and KS5 tables, in page order (not bunched at the start or end)', async () => {
-    const order = await site.page.$$eval('#grp-official-record .answer-group-body > *', els => els.map(e => (e.classList.contains('phase-divider') ? 'PHASE' : 'sec')));
-    const phases = order.map((k, i) => (k === 'PHASE' ? i : -1)).filter(i => i >= 0);
-    expect(phases[1] - phases[0]).toBeGreaterThan(1);              // at least one section between the two
-    expect(order.length - phases[1]).toBeGreaterThan(1);           // and at least one after the second
+  test('the areas are siblings in order, with the "not published" marker and the observations after them, not inside', async () => {
+    const order = await site.page.$$eval('#grp-academic-performance .answer-group-body > *', els => els.map(e => (e.classList.contains('answer-section--stage') ? 'STAGE' : e.querySelector('h4').textContent)));
+    expect(order).toEqual(['STAGE', 'STAGE', 'A3. Not published for these schools', 'A3. Observations']);
+  });
+
+  test('Branch 1 and Branch 2 draw Academic performance the same way: group, Key Stage areas, then observations', async () => {
+    const shape = (page) => page.$$eval('#grp-academic-performance .answer-group-body > .answer-section', as => as.map(a => (a.classList.contains('answer-section--stage') ? 'stage' : 'section')));
+    const b2 = await shape(site.page);
+    const other = await answered({ branch: 'prompt_branch_1', name: 'b1-caterham-independent' });
+    try {
+      const b1 = await shape(other.page);
+      expect(b1.filter(x => x === 'stage').length).toBe(b2.filter(x => x === 'stage').length);   // both: Secondary and Sixth form
+      expect(b1.slice(0, 2)).toEqual(b2.slice(0, 2));
+      expect(b1[b1.length - 1]).toBe('section'); expect(b2[b2.length - 1]).toBe('section');       // observations last in both
+    } finally { await other.close(); }
   });
 
   test('a section with no data is a compact marker: its heading and one italic line, no thumbs, in numbered order', async () => {
@@ -211,9 +240,9 @@ describe('Branch 2 — comparison: the KS2/KS4/KS5 dividers the wiremock asked f
     expect(normal).toBe(true);                                      // real sections keep their thumbs
   });
 
-  test('every section still draws (KS5 included), in three groups', async () => {
+  test('every section still draws (KS5 included), in four groups', async () => {
     expect(await headings(site.page)).toEqual(drawnOrder(real['b2-caterham-vs-ucs'].sections));
-    expect(await groupTitles(site.page)).toEqual(['Official record', 'School life and admissions', 'Verdict and sources']);
+    expect(await groupTitles(site.page)).toEqual(['Official record', 'Academic performance', 'School life and admissions', 'Verdict and sources']);
   });
 });
 
@@ -703,15 +732,15 @@ describe('the form', () => {
     } finally { await site.close(); }
   }, SLOW);
 
-  test('asking a second question REPLACES the first answer (no duplicated sections or dividers)', async () => {
+  test('asking a second question REPLACES the first answer (no duplicated sections or areas)', async () => {
     const site = await openSite({ browser, port: server.port, respond: (p) => ({ body: real[p.branch === 'prompt_branch_2' ? 'b2-caterham-vs-ucs' : 'b1-redriff-primary'] }) });
     try {
       await ask(site.page, { branch: 'prompt_branch_1', fields: F.b1 });
       await site.page.waitForSelector('#result-card:not([hidden])');
       await ask(site.page, { branch: 'prompt_branch_2', fields: F.b2 });
-      await site.page.waitForFunction(() => document.querySelectorAll('#answer-sections .phase-divider').length === 2);
+      await site.page.waitForFunction(() => document.querySelectorAll('#answer-sections .answer-section--stage').length === 2);
       expect(await headings(site.page)).toEqual(drawnOrder(real['b2-caterham-vs-ucs'].sections));
-      expect(await groupTitles(site.page)).toEqual(['Official record', 'School life and admissions', 'Verdict and sources']);
+      expect(await groupTitles(site.page)).toEqual(['Official record', 'Academic performance', 'School life and admissions', 'Verdict and sources']);
     } finally { await site.close(); }
   }, SLOW);
 });
@@ -848,8 +877,8 @@ describe('on a phone (375 px wide) — the product is mobile-first', () => {
   test('on a phone the groups start closed (a short page), their headings are real buttons, Enter opens one and Space closes it; the sections inside start open', async () => {
     const site = await answered({ branch: 'prompt_branch_1', name: 'b1-redriff-primary', viewport: PHONE });
     try {
-      expect(await groupTitles(site.page)).toEqual(['Official record', 'School life and admissions', 'Verdict and sources']);
-      expect(await site.page.$$eval('.group-toggle', b => b.map(x => x.getAttribute('aria-expanded')))).toEqual(['false', 'false', 'false']);
+      expect(await groupTitles(site.page)).toEqual(['Official record', 'Academic performance', 'School life and admissions', 'Verdict and sources']);
+      expect(await site.page.$$eval('.group-toggle', b => b.map(x => x.getAttribute('aria-expanded')))).toEqual(['false', 'false', 'false', 'false']);
       expect(await site.page.isVisible('.answer-section .answer-section-body >> nth=0')).toBe(false);
       expect(await site.page.textContent('#toggle-all-btn')).toBe('Expand all');                 // the button says what it will do
       expect(await site.page.isVisible('#answer-contents')).toBe(false);                         // on a phone the closed groups ARE the list

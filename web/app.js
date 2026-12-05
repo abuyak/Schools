@@ -759,6 +759,7 @@
   // ── Grouping: the long list of sections becomes a few accordions (the design on the delivery card) ─────────────────
   var GROUPS = {
     official: { id: "official-record", title: "Official record" },
+    academic: { id: "academic-performance", title: "Academic performance" },
     life:     { id: "school-life-and-admissions", title: "School life and admissions" },
     verdict:  { id: "verdict-and-sources", title: "Verdict and sources" },
     schools:  { id: "schools-nearby", title: "Schools nearby" },
@@ -766,7 +767,7 @@
   };
 
   // One group per section, from the Part label the server puts on the first section of each part (A official record, B research or area data,
-  // C verdict). A3 (the school's results) stays in the official record, in numeric order; an area report (Branch 3) has its own names. null = do not group.
+  // C verdict). The school-results sections (A3) get their own group; an area report (Branch 3) has its own names. null = do not group.
   function groupKeys(sections) {
     if (!sections.some(function (x) { return x && x._partLabel; })) return null;
     var area = sections.some(function (x) { return x && /Part B\s*[\u2014-]\s*Area Data/i.test(x._partLabel || ""); });
@@ -774,7 +775,7 @@
     return sections.map(function (x) {
       var m = /^Part\s+([ABC])\b/i.exec((x && x._partLabel) || "");
       if (m) part = m[1].toUpperCase();
-      if (part === "A") return area ? "schools" : "official";
+      if (part === "A") return area ? "schools" : (/^A3\b/.test((x && x.heading) || "") ? "academic" : "official");
       if (part === "B") return area ? "area" : "life";
       return "verdict";
     });
@@ -790,9 +791,8 @@
     allExpanded = !startsCollapsed();
     updateToggleButton();
 
-    function targetFor(i) {
+    function targetFor(key) {
       if (!grouped) return answerSections;
-      var key = keys[i];
       if (!opened[key]) {
         var g = GROUPS[key];
         var el = document.createElement("section");
@@ -823,10 +823,104 @@
       return opened[key].body;
     }
 
+    // ── What is drawn, in order ───────────────────────────────────────────────────────────────────────────────────────────────
+    // Academic performance (A3) is drawn as one collapsible area per Key Stage, the same way for both branches:
+    //   Branch 1 sends ONE "A3. Academic Performance" section whose text holds "::phase:: <stage>" lines: each stage's text becomes an area.
+    //   Branch 2 sends separate "A3.n" sections, the first of each stage carrying _phaseLabel: they are gathered under that stage's area.
+    // The A3 section's own heading is not drawn (the group already says "Academic performance"); "A3. Observations" and a "not published"
+    // marker stay ordinary sections after the stage areas.
+    var units = [];        // {key, section} | {key, stage:{label, text|sections, flag}} | {key, note}
+    var openStage = null;  // a Branch 2 stage still collecting its A3.n sections
     sections.forEach(function (section, si) {
-      const flag = section.flag || "none";
-      var target = targetFor(si);
+      var key = grouped ? keys[si] : null;
+      var heading = (section && section.heading) || "";
+      if (key === "academic") {
+        if (/^A3\.\s*Academic Performance\s*$/i.test(heading)) {
+          openStage = null;
+          var chunks = [{ label: null, lines: [] }];
+          String(section.body || "").split("\n").forEach(function (line) {
+            var m = line.trim().match(/^::phase::\s*(.+)$/);
+            if (m) chunks.push({ label: m[1], lines: [] }); else chunks[chunks.length - 1].lines.push(line);
+          });
+          var preface = chunks[0].lines.join("\n").trim();
+          if (chunks.length === 1) { units.push({ key: key, note: preface }); return; }   // no Key Stage in it (no data): the text, with no heading
+          if (preface) units.push({ key: key, note: preface });
+          chunks.slice(1).forEach(function (c) { units.push({ key: key, stage: { label: c.label, text: c.lines.join("\n").trim() } }); });
+          return;
+        }
+        if (/^A3\.\d+/.test(heading)) {
+          if (section._phaseLabel) { openStage = { key: key, stage: { label: section._phaseLabel, sections: [section] } }; units.push(openStage); return; }
+          if (openStage) { openStage.stage.sections.push(section); return; }
+        } else { openStage = null; }
+      }
+      units.push({ key: key, section: section });
+    });
 
+    // The thumbs mini-widget (beta); `name` is what the analytics event calls the section.
+    function feedbackMini(name) {
+      const mini = document.createElement("span");
+      mini.className = "section-feedback-mini";
+      mini.setAttribute("data-section", name);
+
+      const label = document.createElement("span");
+      label.className = "sfm-label";
+      label.textContent = "Was it useful?";
+
+      const upBtn = document.createElement("button");
+      upBtn.className = "sfm-btn sfm-up";
+      upBtn.type = "button";
+      upBtn.setAttribute("data-rating", "up");
+      upBtn.title = "This section was useful";
+      upBtn.textContent = "👍";
+      upBtn.setAttribute("aria-label", "Thumbs up");
+
+      const downBtn = document.createElement("button");
+      downBtn.className = "sfm-btn sfm-down";
+      downBtn.type = "button";
+      downBtn.setAttribute("data-rating", "down");
+      downBtn.title = "This section needs work";
+      downBtn.textContent = "👎";
+      downBtn.setAttribute("aria-label", "Thumbs down");
+
+      const thanks = document.createElement("span");
+      thanks.className = "sfm-thanks";
+      thanks.textContent = "✓";
+      thanks.hidden = true;
+
+      mini.appendChild(label);
+      mini.appendChild(upBtn);
+      mini.appendChild(downBtn);
+      mini.appendChild(thanks);
+      return mini;
+    }
+
+    // A collapsible article: a heading row (a real button, the standard accordion pattern: reachable by Tab, opened by Enter or Space,
+    // announced as expanded or collapsed; optional thumbs) over a body that `fill` draws.
+    function buildArticle(opts) {
+      const article = document.createElement("article");
+      article.className = "answer-section" + (opts.flag && opts.flag !== "none" ? " answer-section--" + opts.flag : "") + (opts.className ? " " + opts.className : "");
+      const headingRow = document.createElement("div");
+      headingRow.className = "answer-section-heading-row";
+      const heading = document.createElement("h4");
+      const toggle = document.createElement("button");
+      toggle.type = "button";
+      toggle.className = "section-toggle";
+      toggle.setAttribute("aria-expanded", collapsedAtStart ? "false" : "true");
+      toggle.textContent = opts.title || "";
+      heading.appendChild(toggle);
+      headingRow.appendChild(heading);
+      if (opts.rateAs && isOn("platform.section_feedback")) headingRow.appendChild(feedbackMini(opts.rateAs));
+      const body = document.createElement("div");
+      body.className = "answer-section-body";
+      opts.fill(body);
+      article.appendChild(headingRow);
+      article.appendChild(body);
+      if (collapsedAtStart) article.classList.add("collapsed");
+      opts.target.appendChild(article);
+      return article;
+    }
+
+    function drawSection(section, target) {
       // Part label (A/B/C): flat lists only; in grouped answers the group title says it
       if (section._partLabel && !grouped) {
         const div = document.createElement("div");
@@ -834,81 +928,47 @@
         div.textContent = section._partLabel;
         target.appendChild(div);
       }
-
-      // Phase label (KS2 / KS4 / KS5 inside A3) — a lighter divider than the Part labels
-      if (section._phaseLabel) {
+      // Phase label (KS2 / KS4 / KS5 inside A3): flat lists only; in grouped answers it is a Key Stage area
+      if (section._phaseLabel && !grouped) {
         const pdiv = document.createElement("div");
         pdiv.className = "phase-divider";
         pdiv.textContent = section._phaseLabel;
         target.appendChild(pdiv);
       }
+      buildArticle({
+        target: target,
+        title: section.heading || "",
+        flag: section.flag || "none",
+        className: (section._partLabel ? "answer-section--has-part-label" : "") + (section._phaseLabel ? " answer-section--has-phase-label" : "") + (section._empty ? " answer-section--empty" : ""),
+        rateAs: section._empty ? null : (section.heading || ""),          // nothing to rate on a "no data" marker
+        fill: function (body) { renderBodyText(body, section.body || ""); }
+      });
+    }
 
-      const article = document.createElement("article");
-      article.className = "answer-section" + (flag !== "none" ? " answer-section--" + flag : "") + (section._partLabel ? " answer-section--has-part-label" : "") + (section._phaseLabel ? " answer-section--has-phase-label" : "") + (section._empty ? " answer-section--empty" : "");
-
-      const headingRow = document.createElement("div");
-      headingRow.className = "answer-section-heading-row";
-
-      // the heading holds a real button (the standard accordion pattern): reachable by Tab, opened by Enter or Space, announced as expanded or collapsed
-      const heading = document.createElement("h4");
-      const toggle = document.createElement("button");
-      toggle.type = "button";
-      toggle.className = "section-toggle";
-      toggle.setAttribute("aria-expanded", collapsedAtStart ? "false" : "true");
-      toggle.textContent = section.heading || "";
-      heading.appendChild(toggle);
-
-      headingRow.appendChild(heading);
-
-      // Per-section feedback mini-widget (beta)
-      if (isOn("platform.section_feedback") && !section._empty) {   // nothing to rate on a "no data" marker
-        const secHeading = section.heading || "";
-
-        const mini = document.createElement("span");
-        mini.className = "section-feedback-mini";
-        mini.setAttribute("data-section", secHeading);
-
-        const label = document.createElement("span");
-        label.className = "sfm-label";
-        label.textContent = "Was it useful?";
-
-        const upBtn = document.createElement("button");
-        upBtn.className = "sfm-btn sfm-up";
-        upBtn.type = "button";
-        upBtn.setAttribute("data-rating", "up");
-        upBtn.title = "This section was useful";
-        upBtn.textContent = "👍";
-        upBtn.setAttribute("aria-label", "Thumbs up");
-
-        const downBtn = document.createElement("button");
-        downBtn.className = "sfm-btn sfm-down";
-        downBtn.type = "button";
-        downBtn.setAttribute("data-rating", "down");
-        downBtn.title = "This section needs work";
-        downBtn.textContent = "👎";
-        downBtn.setAttribute("aria-label", "Thumbs down");
-
-        const thanks = document.createElement("span");
-        thanks.className = "sfm-thanks";
-        thanks.textContent = "✓";
-        thanks.hidden = true;
-
-        mini.appendChild(label);
-        mini.appendChild(upBtn);
-        mini.appendChild(downBtn);
-        mini.appendChild(thanks);
-        headingRow.appendChild(mini);
+    units.forEach(function (unit) {
+      var target = grouped ? targetFor(unit.key) : answerSections;
+      if (unit.note !== undefined) {
+        var note = document.createElement("div");
+        note.className = "answer-section-body answer-group-note";
+        renderBodyText(note, unit.note);
+        target.appendChild(note);
+      } else if (unit.stage) {
+        var st = unit.stage;
+        buildArticle({
+          target: target,
+          title: st.label,
+          className: "answer-section--stage",
+          rateAs: st.text !== undefined ? "A3. Academic Performance — " + st.label : null,   // Branch 1: the area is the unit to rate; Branch 2: its sections are
+          fill: function (body) {
+            if (st.text !== undefined) renderBodyText(body, st.text);
+            else st.sections.forEach(function (sub) { drawSection(sub, body); });
+          }
+        });
+        if (grouped) opened[unit.key].n++;
+      } else {
+        drawSection(unit.section, target);
+        if (grouped && !unit.section._empty) opened[unit.key].n++;
       }
-
-      const body = document.createElement("div");
-      body.className = "answer-section-body";
-      renderBodyText(body, section.body || "");
-
-      article.appendChild(headingRow);
-      article.appendChild(body);
-      if (collapsedAtStart) article.classList.add("collapsed");
-      target.appendChild(article);
-      if (grouped && !section._empty) opened[keys[si]].n++;
     });
     if (grouped) {
       var order = Object.keys(opened);
