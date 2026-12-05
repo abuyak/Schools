@@ -229,6 +229,7 @@
         { id: "f-a", label: "School", placeholder: "e.g. Reigate Grammar School", max: 100, missing: "Please enter the name of the school." },
         Object.assign({ placeholder: "e.g. my daughter is creative, sporty and finds exam pressure hard" }, MATTERS)
       ],
+      schools: function (v) { return [bare(v["f-a"])]; },
       compose: function (v) { return "Tell me about " + bare(v["f-a"]) + "." + mattersSentence(v); }
     },
     prompt_branch_2: {
@@ -238,6 +239,7 @@
         { id: "f-b", label: "Second school", placeholder: "e.g. University College School", max: 100, missing: "Please enter the second school." },
         Object.assign({ placeholder: "e.g. music, small classes, a short commute" }, MATTERS)
       ],
+      schools: function (v) { return [bare(v["f-a"]), bare(v["f-b"])]; },
       compose: function (v) { return "Compare " + bare(v["f-a"]) + " and " + bare(v["f-b"]) + "." + mattersSentence(v); }
     },
     prompt_branch_3: {
@@ -1101,6 +1103,8 @@
       branch: branchInput.value,
       question: cfg.compose(fieldValues)
     };
+    // The names exactly as typed in their boxes: the server uses them as given instead of finding them again in the sentence above
+    if (typeof cfg.schools === "function") payload.schools = cfg.schools(fieldValues);
 
     submitButton.disabled = true;
     sectionsToolbar.hidden = true;

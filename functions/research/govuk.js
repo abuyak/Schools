@@ -4466,11 +4466,15 @@ ${links || '_No URNs resolved — verify school names and search GIAS manually._
  *
  * Returns an empty string if no school names could be found or all fetches fail.
  */
-export async function fetchGovDataForPrompt(question, branch, apiKey, baseUrl, model) {
+export async function fetchGovDataForPrompt(question, branch, apiKey, baseUrl, model, opts = {}) {
   const detailed = true;
   const t0 = Date.now();
 
-  const names = await extractSchoolNames(question, branch, apiKey, baseUrl, model);
+  // The page sends the names it holds in its own boxes: used as given, so a comparison of two lower-case or unusual names is never
+  // mis-split by the name-finder ("Reigate st marys" and "Reigate parish" once became "Reigate st" and "Reigate"). Without them, find them in the text.
+  const given = Array.isArray(opts.names) && opts.names.length ? cleanSchoolNames(opts.names) : [];
+  const names = given.length ? given : await extractSchoolNames(question, branch, apiKey, baseUrl, model);
+  if (given.length) glog('govuk_names_given', { branch, names: given });
   if (!names.length) {
     glog('govuk_no_names', { branch, question: question.slice(0, 120) });
     return { block: '', quickTakeBlock: '', flags: {}, schools: [] };

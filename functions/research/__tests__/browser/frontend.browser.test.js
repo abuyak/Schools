@@ -747,6 +747,26 @@ describe('the form', () => {
   }, SLOW);
 });
 
+describe('the page sends the school names exactly as typed, beside the sentence', () => {
+  test('Branch 2 sends both names (lower case, unusual spelling), Branch 1 one, Branch 3 none', async () => {
+    const seen = [];
+    const site = await openSite({ browser, port: server.port, respond: (p) => { seen.push(p); return { body: real[p.branch === 'prompt_branch_2' ? 'b2-caterham-vs-ucs' : p.branch === 'prompt_branch_3' ? 'b3-se16-area' : 'b1-redriff-primary'] }; } });
+    try {
+      await ask(site.page, { branch: 'prompt_branch_2', fields: { 'f-a': 'Reigate st marys', 'f-b': 'Reigate parish' } });
+      await site.page.waitForSelector('#result-card:not([hidden])');
+      await ask(site.page, { branch: 'prompt_branch_1', fields: { 'f-a': '  Reigate St Mary’s Primary ' } });
+      await site.page.waitForFunction(() => document.querySelector('#answer-sections .answer-group'));
+      await ask(site.page, { branch: 'prompt_branch_3', fields: F.b3 });
+      await site.page.waitForSelector('#result-card:not([hidden])');
+      const by = (b) => seen.find(p => p.branch === b);
+      expect(by('prompt_branch_2').schools).toEqual(['Reigate st marys', 'Reigate parish']);
+      expect(by('prompt_branch_2').question).toMatch(/^Compare Reigate st marys and Reigate parish\./);
+      expect(by('prompt_branch_1').schools).toEqual(['Reigate St Mary’s Primary']);
+      expect(by('prompt_branch_3').schools).toBeUndefined();
+    } finally { await site.close(); }
+  }, SLOW);
+});
+
 describe('reading a long report', () => {
   let site;
   beforeAll(async () => { site = await answered({ branch: 'prompt_branch_1', name: 'b1-redriff-primary' }); }, SLOW);
