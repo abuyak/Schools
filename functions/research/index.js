@@ -1,6 +1,7 @@
 import { readFileSync } from 'fs';
 import { join, dirname } from 'path';
 import { fileURLToPath } from 'url';
+import { suggestSchools } from './school-suggest.js';
 import { fetchGovDataForPrompt, renderPartA, renderPartAComparison, computeFlags, getAreaData, renderPartBArea, fetchSchoolsInArea, renderPartASchools, getOfstedData, safeFetchJson, NATIONAL_AVG, correctDeprivationRow, imdDirectionWrong } from './govuk.js';
 import { fetchCrimeSummary, crimeModelBlock } from './police-uk.js';
 import { buildStationRows, stationDestinations, stationsModelBlock } from './stations.js';
@@ -446,10 +447,16 @@ export function schoolNotFoundResult(schools = []) {
       sections: [],
     };
   }
+  // Likely misspellings: the closest open schools by name, offered (never picked) so the visitor can retype the right one.
+  const suggestions = [];
+  for (const n of asked) for (const x of suggestSchools(n)) if (!suggestions.some(y => y.urn === x.urn)) suggestions.push(x);
+  const didYouMean = suggestions.slice(0, 3).map(x => `- **${x.name}**${[x.la, x.postcode].filter(Boolean).length ? ` (${[x.la, x.postcode].filter(Boolean).join(', ')})` : ''}`);
   return {
     status: 'school_not_found', reason: 'no_match',
     title: "I couldn't find that school",
-    summary: `I could not match ${named} to a school in the government register (Get Information About Schools), so I have not written an answer: without the official record it would be a guess.`,
+    suggestions: suggestions.slice(0, 3).map(x => ({ name: x.name, urn: x.urn, la: x.la, postcode: x.postcode })),
+    summary: `I could not match ${named} to a school in the government register (Get Information About Schools), so I have not written an answer: without the official record it would be a guess.`
+      + (didYouMean.length ? `\n\n**Did you mean:**\n${didYouMean.join('\n')}\n\nType the full name to ask about it.` : ''),
     sections: [{
       heading: 'What to try',
       body: ['- Check the spelling of the name.',

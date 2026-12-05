@@ -833,7 +833,7 @@ export function splitComparisonNames(names) {
 }
 
 /** Words that say what KIND of school it is, not which one ("Primary", "Academy", "Boys"). */
-const SCHOOL_WORDS = new Set([
+export const SCHOOL_WORDS = new Set([
   'school','college','academy','grammar','primary','secondary','prep',
   'preparatory','infant','junior','senior','high','upper','lower','middle',
   'foundation','nursery','convent','sixth','form','free','state',
@@ -856,22 +856,34 @@ const editDistance = (a, b) => {
   const d = Array.from({ length: a.length + 1 }, (_, i) => [i, ...Array(b.length).fill(0)]);
   for (let j = 1; j <= b.length; j++) d[0][j] = j;
   for (let i = 1; i <= a.length; i++) for (let j = 1; j <= b.length; j++)
+  {
     d[i][j] = Math.min(d[i-1][j] + 1, d[i][j-1] + 1, d[i-1][j-1] + (a[i-1] === b[j-1] ? 0 : 1));
+    if (i > 1 && j > 1 && a[i-1] === b[j-2] && a[i-2] === b[j-1]) d[i][j] = Math.min(d[i][j], d[i-2][j-2] + 1);   // two letters swapped is one slip ("mickelfield")
+  }
   return d[a.length][b.length];
 };
 
-/** Two words that are plausibly the same one: equal, one the start of the other ("mary"/"marys"), or a typo apart (2 letters, 5+ long). */
-export function sameWord(a, b) {
+/**
+ * How alike two words are, 0 to 1: equal 1, one the start of the other (4+ letters, the closer in length the higher, 0.68 to 0.9),
+ * one letter apart (5+ letters) 0.85, two letters apart (5+ letters) 0.7, otherwise 0.
+ */
+export function wordSimilarity(a, b) {
   const x = plainQuotes(a).toLowerCase().replace(/[^a-z0-9]/g, '');
   const y = plainQuotes(b).toLowerCase().replace(/[^a-z0-9]/g, '');
-  if (!x || !y) return false;
-  if (x === y) return true;
-  if (Math.min(x.length, y.length) >= 4 && (x.startsWith(y) || y.startsWith(x))) return true;
-  return Math.min(x.length, y.length) >= 5 && editDistance(x, y) <= 2;
+  if (!x || !y) return 0;
+  if (x === y) return 1;
+  const shortest = Math.min(x.length, y.length);
+  if (shortest >= 4 && (x.startsWith(y) || y.startsWith(x))) return 0.5 + 0.4 * (shortest / Math.max(x.length, y.length));   // "marys" for "mary" 0.82; "fortis" for "fortismer" 0.77
+  if (shortest < 5 || Math.abs(x.length - y.length) > 2) return 0;
+  const d = editDistance(x, y);
+  return d === 1 ? 0.85 : d === 2 ? 0.7 : 0;
 }
 
+/** Two words that are plausibly the same one (a typo apart, or "Mary"/"Mary's"). */
+export function sameWord(a, b) { return wordSimilarity(a, b) > 0; }
+
 /** The words of a school name that tell it apart from other schools (no kind-of-school words, no "the"/"of"). */
-function distinctiveWords(name) {
+export function distinctiveWords(name) {
   return plainQuotes(name).toLowerCase().replace(/'/g, '').split(/[^a-z0-9]+/)
     .filter(w => w.length >= 3 && !SCHOOL_WORDS.has(w) && !/^(the|and|for|of)$/.test(w));
 }
