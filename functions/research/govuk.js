@@ -18,6 +18,8 @@
 import { readFileSync } from 'fs';
 import { getEesSchoolPerformance, getEesLookup, KS4_LA_COLUMNS } from './ees-school.js';
 import { getSchoolEthnicity, findSchoolsNear } from './local-data.js';
+import { SCHOOL_WORDS, plainQuotes, withoutMatters, wordSimilarity, sameWord, distinctiveWords } from './name-match.js';
+export { SCHOOL_WORDS, plainQuotes, withoutMatters, wordSimilarity, sameWord, distinctiveWords };
 import { renderCrimeSection } from './police-uk.js';
 import { fetchCensusProfile, areaQualifications, renderCensusB1 } from './census-area.js';
 import { renderStationsSection } from './stations.js';
@@ -830,50 +832,6 @@ export function splitComparisonNames(names) {
   if (names.length !== 1) return names;
   const parts = names[0].split(/\s+and\s+(?=[A-Z])/).map(p => p.trim()).filter(Boolean);
   return parts.length >= 2 ? parts : names;
-}
-
-/** Words that say what KIND of school it is, not which one ("Primary", "Academy", "Boys"). */
-const SCHOOL_WORDS = new Set([
-  'school','college','academy','grammar','primary','secondary','prep',
-  'preparatory','infant','junior','senior','high','upper','lower','middle',
-  'foundation','nursery','convent','sixth','form','free','state',
-  'independent','private','maintained','voluntary','community','trust',
-  'co-ed','coeducational','mixed','boys','girls','single','selective',
-  'non-selective','toddler','sen','send','ehc','fsm','eal','pupil','pupils','ofsted',
-]);
-
-/** Curly quotes (what a phone types) to plain ones, so "Mary’s" is the same word as "Mary's" everywhere. */
-export function plainQuotes(text) {
-  return String(text ?? '').replace(/[\u2018\u2019\u201A\u201B\u02BC\u2032\u0060\u00B4]/g, "'").replace(/[\u201C\u201D\u201E]/g, '"');
-}
-
-/** The question without the "What matters to me: ..." sentence the page adds: that is about the child, never a school name. */
-export function withoutMatters(question) {
-  return String(question ?? '').replace(/\s*\bWhat matters to me:[\s\S]*$/i, '').trim();
-}
-
-const editDistance = (a, b) => {
-  const d = Array.from({ length: a.length + 1 }, (_, i) => [i, ...Array(b.length).fill(0)]);
-  for (let j = 1; j <= b.length; j++) d[0][j] = j;
-  for (let i = 1; i <= a.length; i++) for (let j = 1; j <= b.length; j++)
-    d[i][j] = Math.min(d[i-1][j] + 1, d[i][j-1] + 1, d[i-1][j-1] + (a[i-1] === b[j-1] ? 0 : 1));
-  return d[a.length][b.length];
-};
-
-/** Two words that are plausibly the same one: equal, one the start of the other ("mary"/"marys"), or a typo apart (2 letters, 5+ long). */
-export function sameWord(a, b) {
-  const x = plainQuotes(a).toLowerCase().replace(/[^a-z0-9]/g, '');
-  const y = plainQuotes(b).toLowerCase().replace(/[^a-z0-9]/g, '');
-  if (!x || !y) return false;
-  if (x === y) return true;
-  if (Math.min(x.length, y.length) >= 4 && (x.startsWith(y) || y.startsWith(x))) return true;
-  return Math.min(x.length, y.length) >= 5 && editDistance(x, y) <= 2;
-}
-
-/** The words of a school name that tell it apart from other schools (no kind-of-school words, no "the"/"of"). */
-function distinctiveWords(name) {
-  return plainQuotes(name).toLowerCase().replace(/'/g, '').split(/[^a-z0-9]+/)
-    .filter(w => w.length >= 3 && !SCHOOL_WORDS.has(w) && !/^(the|and|for|of)$/.test(w));
 }
 
 /** Normalises extracted school names (strips "Compare"/"Vs", trailing postcodes, stray capitals, "Colledge"). */

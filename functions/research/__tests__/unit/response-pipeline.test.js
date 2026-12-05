@@ -562,6 +562,32 @@ describe('enforceObservations', () => {
     expect(result.some(s => s.heading === 'A8. Observations')).toBe(false);
   });
 
+  it('keeps ONE observations section per data section when the model wrote two drafts (live: Dunottar School showed every A-observation twice)', () => {
+    const data = [{ heading: 'A2. Inspection Outcomes' }, { heading: 'A4. Intake & Cohort' }];
+    const sections = [
+      { heading: 'A2. Inspection Outcomes', body: 'table', flag: 'none' },
+      { heading: 'A2. Observations', body: '- **Fit note:** first draft', flag: 'none' },
+      { heading: 'A2. Observations', body: '- second draft, plainer', flag: 'none' },
+      { heading: 'A4. Intake & Cohort', body: 'table', flag: 'none' },
+      { heading: 'A4. Observations', body: '- first', flag: 'none' },
+      { heading: 'A4. Observations', body: '- second', flag: 'none' },
+      { heading: 'B1. Pupil Experience', body: '...', flag: 'none' },
+    ];
+    const result = enforceObservations(sections, data);
+    expect(result.map(x => x.heading)).toEqual(['A2. Inspection Outcomes', 'A2. Observations', 'A4. Intake & Cohort', 'A4. Observations', 'B1. Pupil Experience']);
+    expect(result.find(x => x.heading === 'A2. Observations').body).toContain('first draft');      // the first is kept (it follows the prompt's bold-label format)
+  });
+
+  it('does not touch a heading that merely starts the same way, or sections that appear once', () => {
+    const data = [{ heading: 'A2. Inspection Outcomes' }];
+    const sections = [
+      { heading: 'A2. Inspection Outcomes', body: 't' },
+      { heading: 'A2. Observations', body: '- one' },
+      { heading: 'A2. Observations on the report', body: '- different heading' },
+    ];
+    expect(enforceObservations(sections, data).map(x => x.heading)).toEqual(['A2. Inspection Outcomes', 'A2. Observations', 'A2. Observations on the report']);
+  });
+
   it('inserts placeholder for A2-A7 data sections missing observations', () => {
     const sections = [
       { heading: 'A1. School Identity', body: '...', flag: 'none' },

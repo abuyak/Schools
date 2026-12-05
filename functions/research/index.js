@@ -1,6 +1,7 @@
 import { readFileSync } from 'fs';
 import { join, dirname } from 'path';
 import { fileURLToPath } from 'url';
+import { suggestSchools } from './school-suggest.js';
 import { fetchGovDataForPrompt, renderPartA, renderPartAComparison, computeFlags, getAreaData, renderPartBArea, fetchSchoolsInArea, renderPartASchools, getOfstedData, safeFetchJson, NATIONAL_AVG, correctDeprivationRow, imdDirectionWrong } from './govuk.js';
 import { fetchCrimeSummary, crimeModelBlock } from './police-uk.js';
 import { buildStationRows, stationDestinations, stationsModelBlock } from './stations.js';
@@ -429,6 +430,42 @@ function okResponse(body) {
   };
 }
 
+/**
+ * The answer when no school could be matched (a misspelling GIAS cannot place, an unknown name, or the register not
+ * answering). The model is NOT called: with no data block it invents a school ("I'm treating this as Dunmow St Mary's...").
+ * Used by Branch 1 and Branch 2; `schools` is fetchGovDataForPrompt's list (an entry per name asked for).
+ */
+export function schoolNotFoundResult(schools = []) {
+  const asked = schools.map(x => String(x.input ?? '').replace(/[<>`*_\[\]|]/g, '').trim()).filter(Boolean).slice(0, 3);
+  const registerDown = schools.some(x => x.lookupOutcome?.fetchFailed);
+  const named = asked.length ? asked.map(n => `"${n}"`).join(' or ') : 'that school';
+  if (registerDown) {
+    return {
+      status: 'school_not_found', reason: 'register_unavailable',
+      title: "I can't check that school right now",
+      summary: `The government school register (Get Information About Schools) did not answer, so I could not look up ${named}. I have not written an answer, because without the official record it would be a guess. Please try again in a minute.`,
+      sections: [],
+    };
+  }
+  // Likely misspellings: the closest open schools by name, offered (never picked) so the visitor can retype the right one.
+  const suggestions = [];
+  for (const n of asked) for (const x of suggestSchools(n)) if (!suggestions.some(y => y.urn === x.urn)) suggestions.push(x);
+  const didYouMean = suggestions.slice(0, 3).map(x => `- **${x.name}**${[x.la, x.postcode].filter(Boolean).length ? ` (${[x.la, x.postcode].filter(Boolean).join(', ')})` : ''}`);
+  return {
+    status: 'school_not_found', reason: 'no_match',
+    title: "I couldn't find that school",
+    suggestions: suggestions.slice(0, 3).map(x => ({ name: x.name, urn: x.urn, la: x.la, postcode: x.postcode })),
+    summary: `I could not match ${named} to a school in the government register (Get Information About Schools), so I have not written an answer: without the official record it would be a guess.`
+      + (didYouMean.length ? `\n\n**Did you mean:**\n${didYouMean.join('\n')}\n\nType the full name to ask about it.` : ''),
+    sections: [{
+      heading: 'What to try',
+      body: ['- Check the spelling of the name.',
+        '- Add the town or the postcode, for example "Reigate Grammar School, Reigate" or "Redriff Primary SE16 6SS".',
+        '- Use the school\'s official name as it appears on its website or on [get-information-schools.service.gov.uk](https://get-information-schools.service.gov.uk).'].join('\n'),
+    }],
+  };
+}
+
 function log(event, props = {}) {
   console.log(JSON.stringify({ event, ts: new Date().toISOString(), ...props }));
 }
@@ -758,6 +795,7 @@ export function interleaveVerdicts(partASections, call2Sections) {
  * observation slot, inserting an empty placeholder if the AI omitted one.
  */
 export function enforceObservations(sections, partADataSections) {
+  let dupesDropped = 0;
   const dataPrefixes = new Set(
     partADataSections
       .map(s => s.heading?.match(/^(A\d+)\./)?.[1])
@@ -766,6 +804,18 @@ export function enforceObservations(sections, partADataSections) {
 
   // Work on a copy; preserve original order of ALL sections.
   const result = [...sections];
+
+  // 0. One observations section per data section. The model sometimes writes them twice, in two wordings (live: every
+  //    A-observation of Dunottar School appeared twice, 17 sections instead of 12). The first draft is kept: it follows
+  //    the prompt's bold-label bullet format. Only an exact "A<n>. Observations" heading counts as a repeat.
+  const seenObs = new Set();
+  for (let i = 0; i < result.length; i++) {
+    const m = /^(A\d+)\.\s*Observations?$/i.exec((result[i].heading ?? '').trim());
+    if (!m) continue;
+    const key = m[1].toUpperCase();
+    if (seenObs.has(key)) { result.splice(i, 1); i--; dupesDropped++; } else seenObs.add(key);
+  }
+  if (dupesDropped) log('observations_deduped', { dropped: dupesDropped });
 
   // 1. Strip orphan observations (A-prefix observations with no matching data section)
   for (let i = result.length - 1; i >= 0; i--) {
@@ -1197,9 +1247,11 @@ async function handleRequest(event) {
     let govukSchool = null;
     let govukMs = 0;
     let qt1Block = '';
+    let govukSchools = null;      // null = the fetch itself threw (carry on as before); an array = it ran
     try {
       const govukT0 = Date.now();
       const govukResult = await fetchGovDataForPrompt(body.question, 'prompt_branch_1', apiKey, baseUrl, model);
+      govukSchools = govukResult?.schools ?? [];
       govukBlock  = govukResult?.block  ?? '';
       govukFlags  = govukResult?.flags  ?? {};
       govukSchool = govukResult?.schools?.[0] ?? null;
@@ -1208,6 +1260,13 @@ async function handleRequest(event) {
     } catch (err) {
       log('govuk_inject_error', { branch: 'prompt_branch_1', error: err.message });
       // Non-fatal — continue with empty data; server-rendered Part A will show "not retrieved"
+    }
+
+    // A school was asked for and none matched: say so. Never ask the model to write about a school we could not identify.
+    // (Nothing asked for at all, an empty list, keeps the old behaviour.)
+    if (govukSchools?.length && !govukSchools.some(x => x.identity?.urn)) {
+      log('research_request', { status: 'school_not_found', httpStatus: 200, branch: body.branch, model, question: body.question.slice(0, 200), ms: Date.now() - t0 });
+      return okResponse(schoolNotFoundResult(govukSchools));
     }
 
     // ── Step 2: Call 1 — Quick Take + scorecard ───────────────────────────────
@@ -1523,6 +1582,12 @@ async function handleRequest(event) {
       govukMs = Date.now() - govukT0;
     } catch (err) {
       log('govuk_inject_error', { branch: 'prompt_branch_2', error: err.message });
+    }
+
+    // No school matched at all: say so (one of two matched keeps the comparison, with the other's column empty).
+    if (govukResult?.schools?.length && !govukResult.schools.some(x => x.identity?.urn)) {
+      log('research_request', { status: 'school_not_found', httpStatus: 200, branch: body.branch, model, question: body.question.slice(0, 200), ms: Date.now() - t0 });
+      return okResponse(schoolNotFoundResult(govukResult.schools ?? []));
     }
 
     // ── Step 2: Call 1 — Quick Take Comparison ─────────────────────────────

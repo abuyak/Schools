@@ -117,6 +117,12 @@ export function findSchoolsNear(lat, lon, radiusMiles = 3, limit = 50) {
   return results.slice(0, limit);
 }
 
+/** Every school in the bundled GIAS index ({ urn, EstablishmentName, 'LA (name)', Postcode, ... }), for name matching. */
+export function giasSchools() {
+  const index = loadGiasIndex();
+  return Object.entries(index).filter(([urn, e]) => urn !== '_meta' && e.EstablishmentName).map(([urn, e]) => ({ urn, ...e }));
+}
+
 /**
  * Fast lookup of a school by URN from the bundled GIAS index.
  * Returns null if not found.

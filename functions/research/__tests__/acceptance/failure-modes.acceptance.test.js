@@ -108,14 +108,30 @@ describe('the school cannot be found', () => {
     expect(r.manifests[0]).toMatchObject({ identity: false, urn: null, performance: false, ofsted: false });
   }, SLOW);
 
-  // KNOWN DEFECT (TD-029): an unresolvable school gets a full-looking report: every table filled with "—" and an A1
-  // that reads "This is —, the subject of this report." Nothing tells the user the school was not found. The product
-  // decision (a "we couldn't find that school" response? ask them to check the name?) is the owner's; the test states
-  // the minimum: the response must say so.
-  test.failing('the response tells the user the school was not found', async () => {
+  // Was a KNOWN DEFECT (TD-029): an unresolvable school got a full-looking report of "—" cells, and the model, given no
+  // data, invented a school ("I'm treating this as Dunmow St Mary's Primary School"). Now the response says so and the model is not called.
+  test('the response tells the user the school was not found, and the model is not asked to write about it', async () => {
     const r = await runScenario('b1-unknown-school');
-    const text = `${r.body.status} ${r.body.summary} ${r.body.title}`.toLowerCase();
-    expect(text).toMatch(/not found|couldn.t find|could not find|no school/);
+    expect(r.body.status).toBe('school_not_found');
+    expect(r.body.title).toMatch(/couldn.t find that school/i);
+    expect(r.body.summary).toMatch(/Zzqx Vwrp Academy/);
+    expect(r.body.sections.map(x => x.heading)).toEqual(['What to try']);
+    expect(r.modelPayloads).toHaveLength(0);
+    expect(r.logs.find(l => l.event === 'research_request')).toMatchObject({ status: 'school_not_found' });
+  }, SLOW);
+
+  test('the register not answering says so (not "no such school") and still calls no model', async () => {
+    const r = await runScenario('b1-redriff-primary', { override: (e) => (/get-information-schools/.test(e.url) ? { ...e, status: 503, blob: undefined } : null) });
+    expect(r.body.status).toBe('school_not_found');
+    expect(r.body.reason).toBe('register_unavailable');
+    expect(r.body.title).toMatch(/can.t check that school right now/i);
+    expect(r.modelPayloads).toHaveLength(0);
+  }, SLOW);
+
+  test('Branch 2 with neither school found says so and calls no model', async () => {
+    const r = await runScenario('b2-caterham-vs-ucs', { override: (e) => (/get-information-schools/.test(e.url) ? { ...e, status: 503, blob: undefined } : null) });
+    expect(r.body.status).toBe('school_not_found');
+    expect(r.modelPayloads).toHaveLength(0);
   }, SLOW);
 });
 
