@@ -115,7 +115,7 @@ describe('Branch 1 — the backend\'s real response, drawn', () => {
     expect(await site.page.$$eval('.answer-group.collapsed', g => g.length)).toBe(3);
     await site.page.click('#answer-contents a >> nth=2');
     expect(await site.page.$eval('#grp-verdict-and-sources .group-toggle', b => b.getAttribute('aria-expanded'))).toBe('true');
-    expect(await site.page.$$eval('.answer-group.collapsed', g => g.length)).toBe(3);                     // only that group opened
+    expect(await site.page.$$eval('.answer-group.collapsed', g => g.length)).toBe(2);                     // only that group opened
     expect(await site.page.evaluate(() => document.activeElement.className)).toBe('group-toggle');
     await site.page.click('#toggle-all-btn');                                                              // back to all open for the next tests
   });
