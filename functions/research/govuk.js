@@ -678,6 +678,7 @@ const REGEX_STOP_WORDS = new Set([
 ]);
 
 export function extractNamesRegex(question) {
+  question = plainQuotes(question);
   const pattern =
     /\b([A-Z][a-zA-Z'-]+(?:\s+(?:of|the|and|&|St\.?|Saint|de|la|les|upon|at)?\s*[A-Z][a-zA-Z'-]+){0,6}\s+(?:School|College|Academy|Grammar|Primary|Secondary|Prep|Preparatory|Infant|Junior|Senior|High|Upper|Lower|Middle|Foundation|Free\s+School|Sixth\s+Form|Nursery|Convent))\b/g;
 
@@ -831,6 +832,50 @@ export function splitComparisonNames(names) {
   return parts.length >= 2 ? parts : names;
 }
 
+/** Words that say what KIND of school it is, not which one ("Primary", "Academy", "Boys"). */
+const SCHOOL_WORDS = new Set([
+  'school','college','academy','grammar','primary','secondary','prep',
+  'preparatory','infant','junior','senior','high','upper','lower','middle',
+  'foundation','nursery','convent','sixth','form','free','state',
+  'independent','private','maintained','voluntary','community','trust',
+  'co-ed','coeducational','mixed','boys','girls','single','selective',
+  'non-selective','toddler','sen','send','ehc','fsm','eal','pupil','pupils','ofsted',
+]);
+
+/** Curly quotes (what a phone types) to plain ones, so "Mary’s" is the same word as "Mary's" everywhere. */
+export function plainQuotes(text) {
+  return String(text ?? '').replace(/[\u2018\u2019\u201A\u201B\u02BC\u2032\u0060\u00B4]/g, "'").replace(/[\u201C\u201D\u201E]/g, '"');
+}
+
+/** The question without the "What matters to me: ..." sentence the page adds: that is about the child, never a school name. */
+export function withoutMatters(question) {
+  return String(question ?? '').replace(/\s*\bWhat matters to me:[\s\S]*$/i, '').trim();
+}
+
+const editDistance = (a, b) => {
+  const d = Array.from({ length: a.length + 1 }, (_, i) => [i, ...Array(b.length).fill(0)]);
+  for (let j = 1; j <= b.length; j++) d[0][j] = j;
+  for (let i = 1; i <= a.length; i++) for (let j = 1; j <= b.length; j++)
+    d[i][j] = Math.min(d[i-1][j] + 1, d[i][j-1] + 1, d[i-1][j-1] + (a[i-1] === b[j-1] ? 0 : 1));
+  return d[a.length][b.length];
+};
+
+/** Two words that are plausibly the same one: equal, one the start of the other ("mary"/"marys"), or a typo apart (2 letters, 5+ long). */
+export function sameWord(a, b) {
+  const x = plainQuotes(a).toLowerCase().replace(/[^a-z0-9]/g, '');
+  const y = plainQuotes(b).toLowerCase().replace(/[^a-z0-9]/g, '');
+  if (!x || !y) return false;
+  if (x === y) return true;
+  if (Math.min(x.length, y.length) >= 4 && (x.startsWith(y) || y.startsWith(x))) return true;
+  return Math.min(x.length, y.length) >= 5 && editDistance(x, y) <= 2;
+}
+
+/** The words of a school name that tell it apart from other schools (no kind-of-school words, no "the"/"of"). */
+function distinctiveWords(name) {
+  return plainQuotes(name).toLowerCase().replace(/'/g, '').split(/[^a-z0-9]+/)
+    .filter(w => w.length >= 3 && !SCHOOL_WORDS.has(w) && !/^(the|and|for|of)$/.test(w));
+}
+
 /** Normalises extracted school names (strips "Compare"/"Vs", trailing postcodes, stray capitals, "Colledge"). */
 export function cleanSchoolNames(names) {
   return names
@@ -849,15 +894,6 @@ export function cleanSchoolNames(names) {
  * reordered/fragmented names like "latymer godolphin" → "Godolphin and Latymer".
  */
 function extractSearchPhrase(question) {
-  const SCHOOL_WORDS = new Set([
-    'school','college','academy','grammar','primary','secondary','prep',
-    'preparatory','infant','junior','senior','high','upper','lower','middle',
-    'foundation','nursery','convent','sixth','form','free','state',
-    'independent','private','maintained','voluntary','community','trust',
-    'co-ed','coeducational','mixed','boys','girls','single','selective',
-    'non-selective','toddler','sen','send','ehc','fsm','eal','pupil','pupils','ofsted',
-  ]);
-
   return question
     .split(/[^a-z0-9'-]+/i)
     .filter(w => {
@@ -873,6 +909,7 @@ function extractSearchPhrase(question) {
 }
 
 export async function extractSchoolNames(question, branch, apiKey, baseUrl, model) {
+  question = withoutMatters(plainQuotes(question));   // names come from the school box only, never from "What matters to me"
   const isComparison = branch === 'prompt_branch_2';
   const regexNames = isComparison ? splitComparisonNames(extractNamesRegex(question)) : extractNamesRegex(question);
 
@@ -908,6 +945,7 @@ export async function extractSchoolNames(question, branch, apiKey, baseUrl, mode
  *   </dl>
  */
 export async function lookupSchoolURN(name, locationHints = [], outcome = {}) {
+  name = plainQuotes(name);
   const url =
     `${GIAS_SEARCH}?TextSearchModel.Text=${encodeURIComponent(name)}&SelectedTab=Establishments`;
 
@@ -1011,6 +1049,9 @@ export async function lookupSchoolURN(name, locationHints = [], outcome = {}) {
     if (!tiles.length) { outcome.noTiles = true; glog('govuk_gias_no_result', { name }); return null; }
   }
 
+  // GIAS writes an apostrophe as &#39; in its HTML: decode it, so names compare and display properly.
+  for (const t of tiles) t.officialName = t.officialName.replace(/&#39;/gi, "'").replace(/&amp;/gi, '&').replace(/&quot;/gi, '"');
+
   const nameLower = name.toLowerCase().trim();
   const hintsLower = locationHints.map(h => h.toLowerCase());
 
@@ -1068,6 +1109,24 @@ export async function lookupSchoolURN(name, locationHints = [], outcome = {}) {
         }
       }
     }
+  }
+
+  // GIAS returns its nearest guesses, however weak. A school may be chosen only if it shares a distinctive word
+  // with the name asked for (a typo or "Mary"/"Mary's" counts); otherwise say so rather than answer about an unrelated
+  // school ("Can Middle" once resolved to a Coventry children's centre). Names with nothing distinctive are not filtered.
+  for (const t of tiles) t.officialName = t.officialName.replace(/&#39;/gi, "'").replace(/&amp;/gi, '&').replace(/&quot;/gi, '"');
+  const wanted = distinctiveWords(name);
+  if (wanted.length) {
+    const related = tiles.filter(t => {
+      const have = distinctiveWords(t.officialName);
+      return wanted.some(w => have.some(h => sameWord(w, h)));
+    });
+    if (!related.length) {
+      outcome.noMatch = true;
+      glog('govuk_gias_no_match', { name, offered: tiles.slice(0, 5).map(t => t.officialName) });
+      return null;
+    }
+    tiles.splice(0, tiles.length, ...related);
   }
 
   // Score tiles by name similarity — higher is better.
