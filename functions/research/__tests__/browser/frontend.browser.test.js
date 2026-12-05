@@ -47,16 +47,16 @@ async function answered({ branch, name, status = 200, viewport, features, body }
 }
 
 const headings = (page) => page.$$eval('#answer-sections .answer-section h4', hs => hs.map(h => h.textContent));
-/** The order the page draws the sections in: grouped (official record, then the school results A3, then research or area data, then the verdict). */
+/** The order the page draws the sections in: grouped (official record with A3 in numeric order, then research or area data, then the verdict). */
 function drawnOrder(sections) {
   const area = sections.some(x => /Part B\s*[\u2014-]\s*Area Data/i.test(x._partLabel || ''));
   let part = 'A';
   const tagged = sections.map(x => {
     const m = /^Part\s+([ABC])/i.exec(x._partLabel || ''); if (m) part = m[1].toUpperCase();
-    const g = part === 'A' ? (area ? 0 : (/^A3\b/.test(x.heading) ? 1 : 0)) : part === 'B' ? 2 : 3;
+    const g = part === 'A' ? 0 : part === 'B' ? 1 : 2;
     return { g, h: x.heading };
   });
-  return [0, 1, 2, 3].flatMap(g => tagged.filter(t => t.g === g).map(t => t.h));
+  return [0, 1, 2].flatMap(g => tagged.filter(t => t.g === g).map(t => t.h));
 }
 const groupTitles = (page) => page.$$eval('#answer-sections .group-title', ts => ts.map(t => t.textContent));
 /** On a phone the groups start closed: this opens them all (the toolbar button), and waits for the tables to be measured. */
@@ -91,24 +91,31 @@ describe('Branch 1 — the backend\'s real response, drawn', () => {
     expect(await headings(site.page)).toEqual(drawnOrder(real['b1-redriff-primary'].sections));
   });
 
-  test('groups the sections into four accordions in the design\'s order, each opening on the right first section', async () => {
-    expect(await groupTitles(site.page)).toEqual(['Official record', 'Academic performance', 'School life and admissions', 'Verdict and sources']);
+  test('groups the sections into three accordions in the design\'s order, each opening on the right first section', async () => {
+    expect(await groupTitles(site.page)).toEqual(['Official record', 'School life and admissions', 'Verdict and sources']);
     const firsts = await site.page.$$eval('#answer-sections .answer-group', gs => gs.map(g => ({ id: g.id, first: g.querySelector('.answer-section h4').textContent.slice(0, 2), n: g.querySelectorAll('.answer-section').length, count: g.querySelector('.group-count').textContent })));
-    expect(firsts.map(g => g.first)).toEqual(['A1', 'A3', 'B1', 'C1']);
-    expect(firsts.map(g => g.id)).toEqual(['grp-official-record', 'grp-academic-performance', 'grp-school-life-and-admissions', 'grp-verdict-and-sources']);
+    expect(firsts.map(g => g.first)).toEqual(['A1', 'B1', 'C1']);
+    expect(firsts.map(g => g.id)).toEqual(['grp-official-record', 'grp-school-life-and-admissions', 'grp-verdict-and-sources']);
     for (const g of firsts) expect(g.count).toBe(g.n === 1 ? '1 section' : `${g.n} sections`);
     expect(firsts.reduce((n, g) => n + g.n, 0)).toBe(real['b1-redriff-primary'].sections.length);       // none dropped, none invented
     expect(await site.page.$$eval('#answer-sections .part-divider', d => d.length)).toBe(0);              // the group titles replace the Part labels
   });
 
+  test('the official record keeps A3 in numeric order: no gap from A2 to A4, every A section present, no group of its own for the results', async () => {
+    const nums = await site.page.$$eval('#grp-official-record .answer-section h4', hs => hs.map(h => Number((/^A(\d+)\./.exec(h.textContent) || [])[1])).filter(n => !Number.isNaN(n)));
+    expect([...nums]).toEqual([...nums].sort((a, b) => a - b));                  // A1, A2, A2, A3, A3, A4, ... never out of order
+    expect(nums).toContain(3);
+    expect(await site.page.$('#grp-academic-performance')).toBeNull();
+  });
+
   test('a contents list above the answer links to each group; a link opens its group and moves focus to its heading', async () => {
     const links = await site.page.$$eval('#answer-contents a', as => as.map(a => [a.textContent, a.getAttribute('href')]));
-    expect(links.map(l => l[0])).toEqual(['Official record', 'Academic performance', 'School life and admissions', 'Verdict and sources']);
+    expect(links.map(l => l[0])).toEqual(['Official record', 'School life and admissions', 'Verdict and sources']);
     await site.page.click('#toggle-all-btn');                                                              // close every group first
-    expect(await site.page.$$eval('.answer-group.collapsed', g => g.length)).toBe(4);
-    await site.page.click('#answer-contents a >> nth=3');
+    expect(await site.page.$$eval('.answer-group.collapsed', g => g.length)).toBe(3);
+    await site.page.click('#answer-contents a >> nth=2');
     expect(await site.page.$eval('#grp-verdict-and-sources .group-toggle', b => b.getAttribute('aria-expanded'))).toBe('true');
-    expect(await site.page.$$eval('.answer-group.collapsed', g => g.length)).toBe(3);                     // only that group opened
+    expect(await site.page.$$eval('.answer-group.collapsed', g => g.length)).toBe(2);                     // only that group opened
     expect(await site.page.evaluate(() => document.activeElement.className)).toBe('group-toggle');
     await site.page.click('#toggle-all-btn');                                                              // back to all open for the next tests
   });
@@ -177,7 +184,7 @@ describe('Branch 2 — comparison: the KS2/KS4/KS5 dividers the wiremock asked f
   });
 
   test('the dividers sit between the KS4 and KS5 tables, in page order (not bunched at the start or end)', async () => {
-    const order = await site.page.$$eval('#grp-academic-performance .answer-group-body > *', els => els.map(e => (e.classList.contains('phase-divider') ? 'PHASE' : 'sec')));
+    const order = await site.page.$$eval('#grp-official-record .answer-group-body > *', els => els.map(e => (e.classList.contains('phase-divider') ? 'PHASE' : 'sec')));
     const phases = order.map((k, i) => (k === 'PHASE' ? i : -1)).filter(i => i >= 0);
     expect(phases[1] - phases[0]).toBeGreaterThan(1);              // at least one section between the two
     expect(order.length - phases[1]).toBeGreaterThan(1);           // and at least one after the second
@@ -204,9 +211,9 @@ describe('Branch 2 — comparison: the KS2/KS4/KS5 dividers the wiremock asked f
     expect(normal).toBe(true);                                      // real sections keep their thumbs
   });
 
-  test('every section still draws (KS5 included), in four groups', async () => {
+  test('every section still draws (KS5 included), in three groups', async () => {
     expect(await headings(site.page)).toEqual(drawnOrder(real['b2-caterham-vs-ucs'].sections));
-    expect(await groupTitles(site.page)).toEqual(['Official record', 'Academic performance', 'School life and admissions', 'Verdict and sources']);
+    expect(await groupTitles(site.page)).toEqual(['Official record', 'School life and admissions', 'Verdict and sources']);
   });
 });
 
@@ -704,7 +711,7 @@ describe('the form', () => {
       await ask(site.page, { branch: 'prompt_branch_2', fields: F.b2 });
       await site.page.waitForFunction(() => document.querySelectorAll('#answer-sections .phase-divider').length === 2);
       expect(await headings(site.page)).toEqual(drawnOrder(real['b2-caterham-vs-ucs'].sections));
-      expect(await groupTitles(site.page)).toEqual(['Official record', 'Academic performance', 'School life and admissions', 'Verdict and sources']);
+      expect(await groupTitles(site.page)).toEqual(['Official record', 'School life and admissions', 'Verdict and sources']);
     } finally { await site.close(); }
   }, SLOW);
 });
@@ -841,8 +848,8 @@ describe('on a phone (375 px wide) — the product is mobile-first', () => {
   test('on a phone the groups start closed (a short page), their headings are real buttons, Enter opens one and Space closes it; the sections inside start open', async () => {
     const site = await answered({ branch: 'prompt_branch_1', name: 'b1-redriff-primary', viewport: PHONE });
     try {
-      expect(await groupTitles(site.page)).toEqual(['Official record', 'Academic performance', 'School life and admissions', 'Verdict and sources']);
-      expect(await site.page.$$eval('.group-toggle', b => b.map(x => x.getAttribute('aria-expanded')))).toEqual(['false', 'false', 'false', 'false']);
+      expect(await groupTitles(site.page)).toEqual(['Official record', 'School life and admissions', 'Verdict and sources']);
+      expect(await site.page.$$eval('.group-toggle', b => b.map(x => x.getAttribute('aria-expanded')))).toEqual(['false', 'false', 'false']);
       expect(await site.page.isVisible('.answer-section .answer-section-body >> nth=0')).toBe(false);
       expect(await site.page.textContent('#toggle-all-btn')).toBe('Expand all');                 // the button says what it will do
       expect(await site.page.isVisible('#answer-contents')).toBe(false);                         // on a phone the closed groups ARE the list

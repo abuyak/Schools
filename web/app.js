@@ -759,7 +759,6 @@
   // ── Grouping: the long list of sections becomes a few accordions (the design on the delivery card) ─────────────────
   var GROUPS = {
     official: { id: "official-record", title: "Official record" },
-    academic: { id: "academic-performance", title: "Academic performance" },
     life:     { id: "school-life-and-admissions", title: "School life and admissions" },
     verdict:  { id: "verdict-and-sources", title: "Verdict and sources" },
     schools:  { id: "schools-nearby", title: "Schools nearby" },
@@ -767,7 +766,7 @@
   };
 
   // One group per section, from the Part label the server puts on the first section of each part (A official record, B research or area data,
-  // C verdict). The school-results sections (A3) get their own group; an area report (Branch 3) has its own names. null = do not group.
+  // C verdict). A3 (the school's results) stays in the official record, in numeric order; an area report (Branch 3) has its own names. null = do not group.
   function groupKeys(sections) {
     if (!sections.some(function (x) { return x && x._partLabel; })) return null;
     var area = sections.some(function (x) { return x && /Part B\s*[\u2014-]\s*Area Data/i.test(x._partLabel || ""); });
@@ -775,7 +774,7 @@
     return sections.map(function (x) {
       var m = /^Part\s+([ABC])\b/i.exec((x && x._partLabel) || "");
       if (m) part = m[1].toUpperCase();
-      if (part === "A") return area ? "schools" : (/^A3\b/.test((x && x.heading) || "") ? "academic" : "official");
+      if (part === "A") return area ? "schools" : "official";
       if (part === "B") return area ? "area" : "life";
       return "verdict";
     });
