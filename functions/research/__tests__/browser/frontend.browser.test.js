@@ -73,7 +73,7 @@ describe('Branch 1 — the backend\'s real response, drawn', () => {
   afterAll(() => site?.close());
 
   test('sends the chosen branch and the question typed', () => {
-    expect(site.requests).toEqual([{ branch: 'prompt_branch_1', question: Q.b1 }]);
+    expect(site.requests).toEqual([{ branch: 'prompt_branch_1', question: Q.b1, schools: ['Redriff Primary School'] }]);       // the name as typed rides along with the sentence
   });
 
   test('shows the header: title, summary, and the traffic-light scorecard with its rating colours', async () => {
@@ -657,18 +657,19 @@ describe('the question widget (TD-036): question first, the branch choice inside
   }, SLOW);
 
   test('the fields become the one question text the backend takes, with the optional note only when given', async () => {
+    // [branch, what is typed, the one sentence, the school names sent beside it (none for an area)]
     const cases = [
-      ['prompt_branch_1', { 'f-a': ' Reigate Grammar School. ' }, 'Tell me about Reigate Grammar School.'],
-      ['prompt_branch_1', { 'f-a': 'Reigate Grammar School', 'f-matters': 'my daughter is creative' }, 'Tell me about Reigate Grammar School. What matters to me: my daughter is creative.'],
-      ['prompt_branch_2', { 'f-a': 'Caterham School', 'f-b': 'University College School', 'f-matters': 'Music!' }, 'Compare Caterham School and University College School. What matters to me: Music!'],
-      ['prompt_branch_3', { 'f-area': 'SE16 2TU' }, 'What are the schools like near SE16 2TU?'],
+      ['prompt_branch_1', { 'f-a': ' Reigate Grammar School. ' }, 'Tell me about Reigate Grammar School.', ['Reigate Grammar School']],
+      ['prompt_branch_1', { 'f-a': 'Reigate Grammar School', 'f-matters': 'my daughter is creative' }, 'Tell me about Reigate Grammar School. What matters to me: my daughter is creative.', ['Reigate Grammar School']],
+      ['prompt_branch_2', { 'f-a': 'Caterham School', 'f-b': 'University College School', 'f-matters': 'Music!' }, 'Compare Caterham School and University College School. What matters to me: Music!', ['Caterham School', 'University College School']],
+      ['prompt_branch_3', { 'f-area': 'SE16 2TU' }, 'What are the schools like near SE16 2TU?', undefined],
     ];
-    for (const [branch, fields, expected] of cases) {
+    for (const [branch, fields, expected, schools] of cases) {
       const site = await open();
       try {
         await ask(site.page, { branch, fields });
         await site.page.waitForSelector('#result-card:not([hidden])');
-        expect(site.requests).toEqual([{ branch, question: expected }]);
+        expect(site.requests).toEqual([schools ? { branch, question: expected, schools } : { branch, question: expected }]);
       } finally { await site.close(); }
     }
   }, SLOW * 3);
