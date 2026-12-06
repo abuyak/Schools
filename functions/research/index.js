@@ -3,6 +3,7 @@ import { join, dirname } from 'path';
 import { fileURLToPath } from 'url';
 import { suggestSchools } from './school-suggest.js';
 import { plainQuotes } from './name-match.js';
+import { withTitles } from './section-titles.js';
 import { fetchGovDataForPrompt, renderPartA, renderPartAComparison, computeFlags, getAreaData, renderPartBArea, fetchSchoolsInArea, renderPartASchools, getOfstedData, safeFetchJson, NATIONAL_AVG, correctDeprivationRow, imdDirectionWrong } from './govuk.js';
 import { fetchCrimeSummary, crimeModelBlock } from './police-uk.js';
 import { buildStationRows, stationDestinations, stationsModelBlock } from './stations.js';
@@ -440,7 +441,7 @@ function okResponse(body) {
   return {
     statusCode: body.httpStatus ?? 200,
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ ...body, _v: '2026-05-18-p2-v2' }),
+    body: JSON.stringify({ ...withTitles(body), _v: '2026-05-18-p2-v2' }),     // every section also carries a plain `title` for the reader (no A/B/C prefix or number)
   };
 }
 

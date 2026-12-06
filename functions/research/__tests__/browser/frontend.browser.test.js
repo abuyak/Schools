@@ -57,7 +57,7 @@ function drawnOrder(sections) {
     const m = /^Part\s+([ABC])/i.exec(x._partLabel || ''); if (m) part = m[1].toUpperCase();
     const g = part === 'A' ? (area ? 0 : (/^A3\b/.test(x.heading) ? 1 : 0)) : part === 'B' ? 2 : 3;
     if (g === 1 && /^A3\.\s*Academic Performance\s*$/i.test(x.heading)) return [...x.body.matchAll(/^::phase::\s*(.+)$/gm)].map(mm => ({ g, h: mm[1] }));
-    return [...(g === 1 && x._phaseLabel && /^A3\.\d+/.test(x.heading) ? [{ g, h: x._phaseLabel }] : []), { g, h: x.heading }];
+    return [...(g === 1 && x._phaseLabel && /^A3\.\d+/.test(x.heading) ? [{ g, h: x._phaseLabel }] : []), { g, h: x.title ?? x.heading }];
   });
   return [0, 1, 2, 3].flatMap(g => tagged.filter(t => t.g === g).map(t => t.h));
 }
@@ -97,7 +97,7 @@ describe('Branch 1 — the backend\'s real response, drawn', () => {
   test('groups the sections into four accordions in the design\'s order, each opening on the right first section', async () => {
     expect(await groupTitles(site.page)).toEqual(['Official record', 'Academic performance', 'School life and admissions', 'Verdict and sources']);
     const firsts = await site.page.$$eval('#answer-sections .answer-group', gs => gs.map(g => ({ id: g.id, first: g.querySelector('.answer-section h4').textContent.slice(0, 2), n: g.querySelectorAll(':scope > .answer-group-body > .answer-section').length, count: g.querySelector('.group-count').textContent })));
-    expect(firsts.map(g => g.first)).toEqual(['A1', 'Pr', 'B1', 'C1']);             // Academic performance opens on its first Key Stage area
+    expect(firsts.map(g => g.first)).toEqual(['Sc', 'Pr', 'Pu', 'Sc']);             // School Identity; Academic performance opens on its first Key Stage area (Primary); Pupil Experience; School Character
     expect(firsts.map(g => g.id)).toEqual(['grp-official-record', 'grp-academic-performance', 'grp-school-life-and-admissions', 'grp-verdict-and-sources']);
     for (const g of firsts) expect(g.count).toBe(g.n === 1 ? '1 section' : `${g.n} sections`);
     const a3 = real['b1-redriff-primary'].sections.find(x => /^A3\.\s*Academic Performance\s*$/i.test(x.heading));
@@ -182,7 +182,7 @@ describe('Branch 1 — Academic performance: a collapsible area per Key Stage', 
     await toggle(0).click();
     expect(await body(0).isVisible()).toBe(true);
     const outside = await site.page.$$eval('#grp-academic-performance .answer-group-body > .answer-section:not(.answer-section--stage) h4', hs => hs.map(h => h.textContent));
-    expect(outside).toEqual(['A3. Observations']);
+    expect(outside).toEqual(['Academic Performance - Observations']);
   });
 });
 
@@ -199,14 +199,14 @@ describe('Branch 2 — comparison: the same Key Stage areas as Branch 1', () => 
     expect(areas.map(a => a.label)).toEqual(['Secondary — Key Stage 4 (GCSE)', 'Sixth form — Key Stage 5 (A-level)']);
     expect(areas[0].inside.length).toBeGreaterThanOrEqual(4);
     expect(areas[1].inside.length).toBeGreaterThanOrEqual(3);
-    for (const a of areas) for (const h of a.inside) expect(h).toMatch(/^A3\.\d+\./);
+    for (const a of areas) for (const h of a.inside) expect(h).not.toMatch(/^[ABC]?\d/);                  // plain titles: no A3.1. in front
     expect(areas[0].inside.some(h => /Attainment 8/.test(h))).toBe(true);                         // KS4 tables under KS4
     expect(areas[1].inside.some(h => /A-level Attainment/.test(h))).toBe(true);                   // KS5 tables under KS5
   });
 
   test('the areas are siblings in order, with the "not published" marker and the observations after them, not inside', async () => {
     const order = await site.page.$$eval('#grp-academic-performance .answer-group-body > *', els => els.map(e => (e.classList.contains('answer-section--stage') ? 'STAGE' : e.querySelector('h4').textContent)));
-    expect(order).toEqual(['STAGE', 'STAGE', 'A3. Not published for these schools', 'A3. Observations']);
+    expect(order).toEqual(['STAGE', 'STAGE', 'Not published for these schools', 'Academic Performance - Observations']);
   });
 
   test('Branch 1 and Branch 2 draw Academic performance the same way: group, Key Stage areas, then observations', async () => {
@@ -222,8 +222,8 @@ describe('Branch 2 — comparison: the same Key Stage areas as Branch 1', () => 
   });
 
   test('a section with no data is a compact marker: its heading and one italic line, no thumbs, in numbered order', async () => {
-    const markers = real['b2-caterham-vs-ucs'].sections.filter(s => s._empty).map(s => s.heading);
-    expect(markers).toEqual(['A3. Not published for these schools']);          // ONE line, not a heading and a line for each table
+    const markers = real['b2-caterham-vs-ucs'].sections.filter(s => s._empty).map(s => s.title);
+    expect(markers).toEqual(['Not published for these schools']);                // ONE line, not a heading and a line for each table
     const drawn = await site.page.$$eval('#answer-sections .answer-section--empty', els => els.map(a => ({
       heading: a.querySelector('h4').textContent,
       thumbs: a.querySelectorAll('.section-feedback-mini').length,
@@ -301,14 +301,14 @@ describe('Branch 3 — the area school table: band words become colour chips', (
   }, SLOW);
 
   test('B1 Area Profile shows the census tables (age, qualifications, housing, cars) and no table has an empty-dash cell', async () => {
-    const t = await site.page.$$eval('#answer-sections .answer-section', as => as.filter(a => /^B1\./.test(a.querySelector('h4').textContent)).map(a => ({ heads: [...a.querySelectorAll('thead th:first-child')].map(h => h.textContent), dashes: [...a.querySelectorAll('td')].filter(td => td.textContent.trim() === '—').length })));
+    const t = await site.page.$$eval('#answer-sections .answer-section', as => as.filter(a => /^B1\./.test(a.querySelector('.section-feedback-mini')?.dataset.section ?? '')).map(a => ({ heads: [...a.querySelectorAll('thead th:first-child')].map(h => h.textContent), dashes: [...a.querySelectorAll('td')].filter(td => td.textContent.trim() === '—').length })));
     expect(t).toHaveLength(1);
     expect(t[0].heads).toEqual(expect.arrayContaining(['Location', 'Deprivation', 'Age (Census 2021)', 'Highest qualification, adults 16+ (Census 2021)', 'Housing, households (Census 2021)', 'Cars and vans, households (Census 2021)']));
     expect(t[0].dashes).toBe(0);
   });
 
   test('B2 Crime & Safety: a category table with a total row, then a short comparison table with nearby areas, and the "counts, not rates" warning', async () => {
-    const t = await site.page.$$eval('#answer-sections .answer-section', as => as.filter(a => /^B2\./.test(a.querySelector('h4').textContent)).map(a => ({
+    const t = await site.page.$$eval('#answer-sections .answer-section', as => as.filter(a => /^B2\./.test(a.querySelector('.section-feedback-mini')?.dataset.section ?? '')).map(a => ({
       tables: [...a.querySelectorAll('table')].map(tb => ({ headers: [...tb.querySelectorAll('thead th')].map(h => h.textContent), rows: tb.querySelectorAll('tbody tr').length, last: tb.querySelector('tbody tr:last-child')?.textContent, bold: [...tb.querySelectorAll('tbody td strong')].map(x => x.textContent) })),
       text: a.textContent })));
     expect(t).toHaveLength(1);
@@ -326,7 +326,7 @@ describe('Branch 3 — the area school table: band words become colour chips', (
   });
 
   test('A2 starts with the italic "measured from" line, and the bands text follows', async () => {
-    const a2 = await site.page.$$eval('#answer-sections .answer-section', as => as.filter(a => /^A2\./.test(a.querySelector('h4').textContent)).map(a => ({ first: a.querySelector('em')?.textContent, text: a.textContent })));
+    const a2 = await site.page.$$eval('#answer-sections .answer-section', as => as.filter(a => /^A2\./.test(a.querySelector('.section-feedback-mini')?.dataset.section ?? '')).map(a => ({ first: a.querySelector('em')?.textContent, text: a.textContent })));
     expect(a2[0].first).toMatch(/^Everything on this page is measured from the centre of SE16 5LQ/);
     const i = a2[0].text.indexOf('How the bands work');
     expect(i).toBeGreaterThan(0);
@@ -804,7 +804,7 @@ describe('reading a long report', () => {
   });
 
   test('section thumbs send ONE event naming the section and the rating, then thank the reader', async () => {
-    const heading = await site.page.textContent('.answer-section >> nth=2 >> h4');
+    const heading = await site.page.getAttribute('.answer-section >> nth=2 >> .section-feedback-mini', 'data-section');            // analytics name the section by its internal id, not the plain title on screen
     await site.page.click('.answer-section >> nth=2 >> .sfm-up');
     await site.page.click('.answer-section >> nth=2 >> .sfm-down', { force: true }).catch(() => {});   // a second vote is ignored
     await site.page.waitForSelector('.answer-section >> nth=2 >> .sfm-thanks:not([hidden])');
@@ -927,7 +927,7 @@ describe('on a phone (375 px wide) — the product is mobile-first', () => {
       expect(await site.page.$eval('.answer-section >> nth=1 >> .sfm-up', up => getComputedStyle(up.closest('.section-feedback-mini')).display)).toBe('none');
       await site.page.click('.answer-section >> nth=1 >> .section-toggle');                      // open it again
       expect(await shown('.answer-section >> nth=1 >> .sfm-down')).toBe(true);
-      const heading = await site.page.textContent('.answer-section >> nth=1 >> h4');
+      const heading = await site.page.getAttribute('.answer-section >> nth=1 >> .section-feedback-mini', 'data-section');
       await site.page.click('.answer-section >> nth=1 >> .sfm-down');
       expect(await site.page.$eval('.answer-section >> nth=1', a => a.classList.contains('collapsed'))).toBe(false);   // rating does not close it
       await site.page.waitForSelector('.answer-section >> nth=1 >> .sfm-thanks:not([hidden])');
@@ -1055,7 +1055,7 @@ describe('Branch 3 — header layout, C1 rating chips, housing and stations tabl
   });
 
   test('C1: the Rating column is colour-coded, in the computed colours; other columns get no chip', async () => {
-    const t = await c1.page.$$eval('#answer-sections .answer-section', as => as.filter(a => /^C1\./.test(a.querySelector('h4').textContent)).flatMap(a => [...a.querySelectorAll('tbody tr')].map(r => ({ dim: r.cells[0].textContent, chip: r.cells[1].querySelector('.band-chip')?.className ?? null, text: r.cells[1].textContent, noteChip: !!r.cells[2].querySelector('.band-chip'), dimChip: !!r.cells[0].querySelector('.band-chip') }))));
+    const t = await c1.page.$$eval('#answer-sections .answer-section', as => as.filter(a => /^C1\./.test(a.querySelector('.section-feedback-mini')?.dataset.section ?? '')).flatMap(a => [...a.querySelectorAll('tbody tr')].map(r => ({ dim: r.cells[0].textContent, chip: r.cells[1].querySelector('.band-chip')?.className ?? null, text: r.cells[1].textContent, noteChip: !!r.cells[2].querySelector('.band-chip'), dimChip: !!r.cells[0].querySelector('.band-chip') }))));
     expect(t).toHaveLength(3);
     for (const r of t) { expect(r.chip).toMatch(/band-chip rating-(strong|good|mixed|weak)/); expect(r.noteChip).toBe(false); expect(r.dimChip).toBe(false); }
     expect(t.find(r => r.dim === 'Commute practicality').chip).toContain('rating-mixed');
@@ -1064,7 +1064,7 @@ describe('Branch 3 — header layout, C1 rating chips, housing and stations tabl
   test('B3 Housing is a table with the median, the number of sales and their share, a rough-guide marker and the explanation', async () => {
     const h = await answered({ branch: 'prompt_branch_3', name: 'b3-housing' });
     try {
-      const t = await h.page.$$eval('#answer-sections .answer-section', as => as.filter(a => /^B3\./.test(a.querySelector('h4').textContent)).map(a => ({ heads: [...a.querySelectorAll('thead th')].map(x => x.textContent), rows: [...a.querySelectorAll('tbody tr')].map(r => r.textContent), text: a.textContent })));
+      const t = await h.page.$$eval('#answer-sections .answer-section', as => as.filter(a => /^B3\./.test(a.querySelector('.section-feedback-mini')?.dataset.section ?? '')).map(a => ({ heads: [...a.querySelectorAll('thead th')].map(x => x.textContent), rows: [...a.querySelectorAll('tbody tr')].map(r => r.textContent), text: a.textContent })));
       expect(t).toHaveLength(1);
       expect(t[0].heads).toEqual(['Property type', 'Median price', 'Sales', 'Share of sales']);
       expect(t[0].rows[0]).toContain('All sales');
@@ -1074,7 +1074,7 @@ describe('Branch 3 — header layout, C1 rating chips, housing and stations tabl
   }, SLOW);
 
   test('B4 Connectivity is a real table of stations with a walk column, and the "stations only" caveat is on the page', async () => {
-    const t = await site.page.$$eval('#answer-sections .answer-section', as => as.filter(a => /^B4\./.test(a.querySelector('h4').textContent)).map(a => ({ heads: [...a.querySelectorAll('thead th')].map(h => h.textContent), rows: a.querySelectorAll('tbody tr').length, first: a.querySelector('tbody tr')?.textContent, text: a.textContent })));
+    const t = await site.page.$$eval('#answer-sections .answer-section', as => as.filter(a => /^B4\./.test(a.querySelector('.section-feedback-mini')?.dataset.section ?? '')).map(a => ({ heads: [...a.querySelectorAll('thead th')].map(h => h.textContent), rows: a.querySelectorAll('tbody tr').length, first: a.querySelector('tbody tr')?.textContent, text: a.textContent })));
     expect(t).toHaveLength(1);
     expect(t[0].heads).toEqual(['Station', 'Type', 'Walk']);
     expect(t[0].rows).toBeGreaterThanOrEqual(4);
@@ -1114,6 +1114,23 @@ describe('C1 on a phone: the Dimension / Evidence level / Notes table stacks, so
     try {
       expect(await site.page.$eval('table.table-stack thead', el => getComputedStyle(el).position)).not.toBe('absolute');
       expect(await site.page.$$eval('table.table-stack thead th', ths => ths.map(th => th.textContent))).toEqual(['Dimension', 'Evidence level', 'Notes']);
+    } finally { await site.close(); }
+  }, SLOW);
+});
+
+describe('no section name on screen starts with a letter and a number (owner feedback: remove the A/B/C prefixes and numbering)', () => {
+  test.each([
+    ['prompt_branch_1', 'b1-caterham-independent'],
+    ['prompt_branch_2', 'b2-caterham-vs-ucs'],
+    ['prompt_branch_3', 'b3-se16-area'],
+  ])('%s', async (branch, name) => {
+    const site = await answered({ branch, name });
+    try {
+      const shown = await site.page.$$eval('#answer-sections .answer-section h4', hs => hs.map(h => h.textContent.trim()));
+      expect(shown.length).toBeGreaterThan(8);
+      for (const h of shown) expect(h).not.toMatch(/^(?:[ABC]\d+(?:\.\d+)*|\d+)\.\s/);
+      if (branch !== 'prompt_branch_3') expect(shown).toContain('Inspection Outcomes - Observations');       // an observations section is named after the section it comments on
+      expect(shown.some(h => /^[ABC]\d/.test(h))).toBe(false);
     } finally { await site.close(); }
   }, SLOW);
 });

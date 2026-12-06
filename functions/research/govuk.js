@@ -19,6 +19,7 @@ import { readFileSync } from 'fs';
 import { getEesSchoolPerformance, getEesLookup, KS4_LA_COLUMNS } from './ees-school.js';
 import { getSchoolEthnicity, findSchoolsNear } from './local-data.js';
 import { SCHOOL_WORDS, plainQuotes, withoutMatters, wordSimilarity, sameWord, distinctiveWords } from './name-match.js';
+import { PART_A_NAMES as PART_A } from './section-titles.js';   // the section names live in section-titles.js (the page's titles are built from them too)
 export { SCHOOL_WORDS, plainQuotes, withoutMatters, wordSimilarity, sameWord, distinctiveWords };
 import { renderCrimeSection } from './police-uk.js';
 import { fetchCensusProfile, areaQualifications, renderCensusB1 } from './census-area.js';
@@ -177,17 +178,6 @@ export const NATIONAL_AVG = {
 // ─── Part A section registry — single source of truth ────────────────────────
 // Every renderer, flag computer, and slim-block builder references these labels.
 // To change a section heading, edit here and nowhere else.
-
-const PART_A = {
-  A1: 'School Identity',
-  A2: 'Inspection Outcomes',
-  A3: 'Academic Performance',
-  A4: 'Intake & Cohort',
-  A5: 'Absence & Engagement',
-  A6: 'Financial Health',
-  A7: 'Area Context',
-  improvement: 'What the School Needs to Improve',  // unnumbered, between A2 and A3
-};
 
 /** "A2. Inspection Outcomes" */
 const pa = (key) => /^A\d/.test(key) ? `${key}. ${PART_A[key]}` : PART_A[key];

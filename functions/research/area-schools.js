@@ -589,7 +589,10 @@ export function watchOut(r) {
   const w = [];
   if (r.restrictions?.length) w.push(`entry criteria: ${r.restrictions.join(', ')}`);
   if (r.bands.basis === 'results only') w.push('no current graded inspection');
-  if (r.bands.basis === 'inspection only') w.push(r.independent ? 'no comparable results figure (independent schools sit IGCSEs)' : 'no results yet');
+  if (r.bands.basis === 'inspection only') {
+    const hi = Number(String(r.ages ?? '').split('–')[1]);
+    w.push(!r.independent ? 'no results yet' : hi >= 16 ? 'no comparable results figure (independent schools sit IGCSEs)' : 'no published results (independent schools do not report national tests)');
+  }
   if (['mixed', 'weak'].includes(r.bands.results)) w.push(`results ${r.bands.results === 'weak' ? 'well below' : 'a little below'} England`);
   if (['mixed', 'weak'].includes(r.bands.inspection)) w.push(`inspection ${r.bands.inspection}`);
   if (r.detour) w.push('the walk is much longer than the map suggests');

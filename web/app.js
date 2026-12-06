@@ -939,7 +939,8 @@
       }
       buildArticle({
         target: target,
-        title: section.heading || "",
+        title: section.title || section.heading || "",         // the plain name (no A/B/C prefix or number); the heading is the internal id
+
         flag: section.flag || "none",
         className: (section._partLabel ? "answer-section--has-part-label" : "") + (section._phaseLabel ? " answer-section--has-phase-label" : "") + (section._empty ? " answer-section--empty" : ""),
         rateAs: section._empty ? null : (section.heading || ""),          // nothing to rate on a "no data" marker
