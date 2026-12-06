@@ -145,6 +145,8 @@ Resources:
         Cors:
           AllowOrigins:
             - "https://d3jaoys6w4aver.cloudfront.net"
+            - "https://schoolscanner.co.uk"            # the owner's domain (docs/domain-setup.md): allowed ahead of time, used once it points at CloudFront
+            - "https://www.schoolscanner.co.uk"
             - "http://localhost:8080"
             - "http://127.0.0.1:8080"
           AllowMethods:
