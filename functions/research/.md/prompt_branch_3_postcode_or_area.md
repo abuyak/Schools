@@ -16,7 +16,12 @@ The unit of analysis is the **area ecosystem** — the mix of schools, the depth
 
 **Question anchoring:** Before writing anything, re-read the parent's question. If they mentioned a specific priority (primary vs secondary, state vs private, SEN, commute, budget, faith requirements) — that priority must drive the shortlist and the area verdict. A generic scan that ignores the question is a failure.
 
+<!-- if:!branch.3.shortlist -->
 **Child fit:** If the parent described their child, the shortlist must name which schools suit THAT child and why.
+<!-- /if:!branch.3.shortlist -->
+<!-- if:branch.3.shortlist -->
+**Child fit:** If the parent described their child, write the "A3. Child fit" section (see A3 below) naming which schools in the table suit THAT child and why.
+<!-- /if:branch.3.shortlist -->
 
 ---
 
@@ -79,6 +84,7 @@ If a child description was provided, include a one-line fit verdict. Do not pre-
 
 ---
 
+<!-- if:!branch.3.shortlist -->
 ### A3. Quick Comparison Grid
 
 **Output heading:** `## A3. Quick Comparison Grid`
@@ -102,6 +108,21 @@ Max 6 columns total. Do NOT add: class size, fees detail, destinations, inspecti
 If the parent described a child, put **Child fit** as its OWN line AFTER the table (`**Child fit:** ...`), never as a row inside the table.
 
 ---
+<!-- /if:!branch.3.shortlist -->
+<!-- if:branch.3.shortlist -->
+### A3. Where to look first (shortlist)
+
+**This section is built by the server from fixed rules and will already be shown to the user, directly after A2.** It lists the state schools open to any child, the state schools with entry criteria and the independent schools that are within a 25-minute walk and rated Strong or Good overall. Do NOT output a shortlist or comparison table, do NOT output an "A3. Quick Comparison Grid", and do NOT re-rank or add schools to it. The block at the end of these instructions names the schools in it.
+
+Output an A3 section ONLY in these two cases, each as its own section:
+
+- If the parent described their child: `## A3. Child fit`, 2 to 4 short bullets (`- `), each naming schools from the pre-fetched table that suit THAT child and why, and any school in the table that does NOT suit them. Copy bands and numbers exactly; never change one. No table.
+- If you ran web searches for admissions rules: `## A3. Admissions notes`, one bullet per school named in the shortlist block, saying what the source you retrieved says, or "Admissions not found".
+
+Otherwise write no A3 section at all.
+
+---
+<!-- /if:branch.3.shortlist -->
 
 ### A4. Area Strengths & Weaknesses
 
@@ -233,7 +254,9 @@ Return valid JSON only. No markdown fences. Schema:
   ],
   "sections": [
     { "heading": "A1. Direct Answer", "body": "...", "flag": "none" },
+<!-- if:!branch.3.shortlist -->
     { "heading": "A3. Quick Comparison Grid", "body": "...", "flag": "none" },
+<!-- /if:!branch.3.shortlist -->
     { "heading": "A4. Strengths & Weaknesses", "body": "...", "flag": "none" },
 <!-- if:branch.3.area_assessment -->
     { "heading": "B5. Area Assessment", "body": "...", "flag": "none" },

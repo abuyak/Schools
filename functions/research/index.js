@@ -25,7 +25,7 @@ const call2RetryNote = (missing, allMissing) => (allMissing || !missing?.length
   ? '[Note: your previous reply left out the Part B and Part C sections. Write every section the instructions list, in full, even if the question above asks for a short answer.]'
   : `[Note: your previous reply left out these sections: ${missing.join(', ')}. Write every section the instructions list, in full, even if the question above asks for a short answer.]`);
 import { resolveFeatures, isOn, applyPromptFeatures, publicFeatures, BRANCH_FEATURES, featureForEvent } from './features.js';
-import { buildAreaSchoolRows, missingPhases, nearestOfPhases, FURTHER_MILES, fetchWalkingBatch, renderAreaSchools, areaSchoolsModelBlock, assessArea, areaScorecard, summaryWithRealityCheck, liftChildFitOut, splitStrengthsWeaknesses, alignC1Ratings, branch3Sources, RADIUS_MILES } from './area-schools.js';
+import { buildAreaSchoolRows, missingPhases, nearestOfPhases, FURTHER_MILES, fetchWalkingBatch, renderAreaSchools, areaSchoolsModelBlock, renderShortlist, shortlistModelBlock, assessArea, areaScorecard, summaryWithRealityCheck, liftChildFitOut, splitStrengthsWeaknesses, alignC1Ratings, branch3Sources, RADIUS_MILES } from './area-schools.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 
@@ -1848,6 +1848,7 @@ async function handleRequest(event) {
   let b5Facts = '';         // the facts text handed to the model for B5 (to check what it wrote against)
   let partASections = null;  // Branch 3 server-rendered A2 school list
   let areaAssessment = null; // Branch 3: the computed critical reading of that table (area-schools.js assessArea)
+  let shortlistShown = false; // Branch 3: A3 "Where to look first" was built in code (branch.3.shortlist)
   let areaSourcesUsed = null; // Branch 3: which government sources actually fed the tables (for the C4 sources list)
 
   if (body.branch === 'prompt_branch_2') {
@@ -1956,6 +1957,13 @@ async function handleRequest(event) {
                 a2Section._partLabel = 'Part A — Official Record';
                 partASections = [a2Section];
                 instructions += areaSchoolsModelBlock(rows, where, NATIONAL_AVG, furtherRows);
+                // A3, "Where to look first" (branch.3.shortlist): the shortlist is chosen by rule from the rows, the model writes nothing in it
+                if (isOn(features, 'branch.3.shortlist')) {
+                  const a3Section = renderShortlist(rows, { where: whereLabel, walkingAvailable });
+                  partASections.push(a3Section);
+                  shortlistShown = true;
+                  instructions += shortlistModelBlock(a3Section);
+                }
                 areaAssessment = assessArea(rows, furtherRows);
                 log('area_schools_ok', { where, candidates: candidates.length, banded: rows.filter(r => r.bands?.overall).length, walkingAvailable, widened });
               }
@@ -2050,6 +2058,8 @@ async function handleRequest(event) {
     result.scorecard = areaScorecard(areaAssessment);
     if (isOn(features, 'platform.verdict_block')) result.verdict = areaVerdict(areaAssessment, body.question);   // computed, no model
     result.summary = summaryWithRealityCheck(result.summary, areaAssessment);
+    // the shortlist is built in code: any shortlist or grid the model wrote anyway is dropped, only its Child fit and Admissions notes stay
+    if (shortlistShown) result.sections = (result.sections ?? []).filter(sec => !/^A3\./i.test(sec.heading ?? '') || /^A3\.\s*(Child fit|Admissions notes)/i.test(sec.heading ?? ''));
     for (const sec of result.sections ?? []) {
       if (/^A3\./i.test(sec.heading ?? '')) sec.body = liftChildFitOut(sec.body);
       if (/^A4\./i.test(sec.heading ?? '')) sec.body = splitStrengthsWeaknesses(sec.body);

@@ -507,3 +507,33 @@ describe('branch.3.further_out: a phase with no state school within a mile is lo
     expect(r.logs.some(l => l.event === 'area_further_out')).toBe(false);
   }, SLOW);
 });
+
+describe('branch.3.shortlist: A3 "Where to look first" is chosen by rule, not written by the model', () => {
+  flagTest('branch.3.shortlist', 'on', 'A3 is built from the A2 rows (open to any child, entry criteria, independent), a grid the model writes anyway is dropped, and the model is told not to write one', async () => {
+    const r = await runScenario('b3-se16-area');
+    expect(r.body.status).toBe('completed');
+    const headings = r.body.sections.map(s => s.heading);
+    expect(headings).toContain('A3. Where to look first');
+    expect(headings).not.toContain('A3. Quick Comparison Grid');                                // the scripted model still writes one: it is dropped
+    expect(headings.indexOf('A3. Where to look first')).toBe(headings.indexOf('A2. Nearby Schools') + 1);
+    const a3 = r.body.sections.find(s => s.heading === 'A3. Where to look first');
+    expect(a3.body).toContain('**State schools open to any child**');
+    expect(a3.body).toMatch(/chosen by rule, not by AI/);
+    expect(a3.body).toMatch(/admissions, catchment areas and oversubscription are not checked/);
+    expect(Object.keys(a3)).not.toContain('_shortlist');
+    const payload = JSON.stringify(r.modelPayloads);
+    expect(payload).toContain('The shortlist (already shown to the reader as section A3');   // the model is told which schools, and not to re-rank
+    expect(payload).not.toContain('Output heading:** `## A3. Quick Comparison Grid`');          // and the old grid instruction is not sent
+    expect(r.unmatched).toEqual([]);
+  }, SLOW);
+
+  flagTest('branch.3.shortlist', 'off', 'switched off, no shortlist is built or shown, the model is asked for the old Quick Comparison Grid again and its grid stays', async () => {
+    const r = await runScenario('b3-se16-area', { env: { FEATURES: 'branch.3.shortlist:off' } });
+    const headings = r.body.sections.map(s => s.heading);
+    expect(headings).not.toContain('A3. Where to look first');
+    expect(headings).toContain('A3. Quick Comparison Grid');
+    const payload = JSON.stringify(r.modelPayloads);
+    expect(payload).not.toContain('The shortlist (already shown to the reader as section A3');
+    expect(payload).toContain('Output heading:** `## A3. Quick Comparison Grid`');
+  }, SLOW);
+});

@@ -368,8 +368,8 @@ describe('Branch 3: a critical headline and a computed scorecard (the model\'s o
     expect(rest.join('\n\n')).toMatch(/^\*\*Reality check\*\*\n- \d+ of \d+ state primaries[^\n]*\n- For secondary the picture is thinner[^\n]*\n- Only \d+ of \d+ state schools have a graded Ofsted inspection[^\n]*results are attainment, not progress/);
   }, SLOW);
 
-  test('Child fit leaves the A3 table and becomes its own line', async () => {
-    const r = await runScenario('b3-se16-area', { model: { analysis: { title: 'T', summary: 's', scorecard: [], sections: [{ heading: 'A1. Direct Answer', body: 'x', flag: 'none' }, { heading: 'A3. Quick Comparison Grid', body: A3_WITH_CHILD_FIT, flag: 'none' }] } } });
+  test('Child fit leaves the A3 table and becomes its own line (the model-written grid, shortlist off)', async () => {
+    const r = await runScenario('b3-se16-area', { env: { FEATURES: 'branch.3.shortlist:off' }, model: { analysis: { title: 'T', summary: 's', scorecard: [], sections: [{ heading: 'A1. Direct Answer', body: 'x', flag: 'none' }, { heading: 'A3. Quick Comparison Grid', body: A3_WITH_CHILD_FIT, flag: 'none' }] } } });
     const a3 = r.body.sections.find(s => /^A3\./.test(s.heading)).body;
     expect(a3.split('\n').filter(l => /^\|\s*child fit/i.test(l))).toEqual([]);
     expect(a3).toMatch(/\n\n\*\*Child fit:\*\* Start with the nearby primaries\.$/);
@@ -628,8 +628,8 @@ describe('Branch 3: ONE walking-route request per search (the free router holds 
 });
 
 
-describe('Branch 3: A3 Child fit and A4 Weaknesses, in the exact shapes the live model produced', () => {
-  const run3 = (sections) => runScenario('b3-se16-area', { model: { analysis: { title: 'T', summary: 's', scorecard: [], sections } } });
+describe('Branch 3: A3 Child fit and A4 Weaknesses, in the exact shapes the live model produced (the model-written grid, shortlist off)', () => {
+  const run3 = (sections) => runScenario('b3-se16-area', { env: { FEATURES: 'branch.3.shortlist:off' }, model: { analysis: { title: 'T', summary: 's', scorecard: [], sections } } });
   const A3_LIVE = "| School | Academic | Access | Fit | Watch-out | Flag |\n|---|---|---|---|---|---|\n| Redriff Primary, City of London Academy | Strong — KS2 RWM expected 89% | Admissions not checked | Parent prioritising a very strong results school | None found in the data | 🟢 |\n| Bacon's College | Good — Attainment 8 49.4 | Admissions not checked | General secondary option | Results are decent but not standout | 🟡 | **Child fit:** For a typical child needing an open-access state place, the primary landscape is the best part of this area; secondary choices are much more conditional.";
 
   test('A3: Child fit run onto the last row comes out as its own paragraph UNDER the table, and every table line is a complete row', async () => {
@@ -760,5 +760,20 @@ describe('no answer repeats a section heading', () => {
     const headings = (body.sections ?? []).map(x => String(x.heading ?? '').trim().toLowerCase()).filter(Boolean);
     const repeated = [...new Set(headings.filter((h, i) => headings.indexOf(h) !== i))];
     expect(repeated).toEqual([]);
+  }, SLOW);
+});
+
+describe('Branch 3 with the shortlist on: only Child fit and Admissions notes survive from the model\'s A3', () => {
+  test('a grid the model writes anyway is dropped; "A3. Child fit" and "A3. Admissions notes" stay, after the code-built A3', async () => {
+    const r = await runScenario('b3-se16-area', { model: { analysis: { title: 'T', summary: 's', scorecard: [], sections: [
+      { heading: 'A1. Direct Answer', body: 'x', flag: 'none' },
+      { heading: 'A3. Quick Comparison Grid', body: '| School | Academic |\n|---|---|\n| Invented School | Strong |', flag: 'none' },
+      { heading: 'A3. Child fit', body: '- Redriff suits a creative child.', flag: 'none' },
+      { heading: 'A3. Admissions notes', body: '- Admissions not found.', flag: 'none' },
+      { heading: 'A4. Strengths & Weaknesses', body: 'Strengths: x', flag: 'none' },
+    ] } } });
+    const headings = r.body.sections.map(x => x.heading);
+    expect(headings.filter(h => /^A[1-4]\./.test(h))).toEqual(['A1. Direct Answer', 'A2. Nearby Schools', 'A3. Where to look first', 'A3. Child fit', 'A3. Admissions notes', 'A4. Strengths & Weaknesses']);
+    expect(JSON.stringify(r.body)).not.toContain('Invented School');
   }, SLOW);
 });
