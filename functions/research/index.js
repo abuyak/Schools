@@ -641,6 +641,7 @@ export function normaliseC1Table(sections) {
       // Detect the C1 table header row
       if (/\bDimension\b/i.test(trimmed) && /\bEvidence\s*level\b/i.test(trimmed)) {
         // Use the fixed line for the table, but keep original trimmed for header detection
+        if (out.length && out[out.length - 1] !== '') out.push('');           // the model runs its intro sentence straight onto the table: a table needs its own paragraph
         inTable = true;
         out.push('| Dimension | Evidence level | Notes |');
         out.push('|---|---|---|');
@@ -668,6 +669,7 @@ export function normaliseC1Table(sections) {
           // Everything before the evidence level = dimension name
           let dimension = trimmed.slice(0, kwStart).trim();
           dimension = dimension.replace(/^[\s|]+/, '').replace(/[\s|]+$/, '');
+          dimension = dimension.replace(/\*\*|__/g, '').trim();                   // the model bolds some dimension names and not others: the page styles the column the same on every row
 
           // Everything after the full match (after any closing **) = notes
           let notes = trimmed.slice(matchEnd).trim();

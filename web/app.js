@@ -534,7 +534,7 @@
         tbody.appendChild(tr);
       }
     });
-    table.className = "md-table cols-" + colCount;
+    table.className = "md-table cols-" + colCount + (isEvidenceTable && colCount === 3 ? " table-stack" : "");   // C1: on a phone each row stacks (dimension, evidence level, note) so no note is cut off
     decorateTable(table);
     var scroll = document.createElement("div");
     scroll.className = "table-scroll";

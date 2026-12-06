@@ -1075,7 +1075,25 @@ input[type="email"]:focus,
     color: var(--muted);
   }
   .md-table.cols-2 td:last-child { width: 100%; margin-top: 0.15rem; font-size: 1rem; }
+
+  /* C1 (Dimension, Evidence level, Notes): three columns would cut the notes off at phone width, so each row stacks: the dimension, the evidence level, then the note */
+  .md-table.table-stack { min-width: 0; }
+  .md-table.table-stack thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  .md-table.table-stack,
+  .md-table.table-stack tbody,
+  .md-table.table-stack tr,
+  .md-table.table-stack td { display: block; width: 100%; max-width: none; min-width: 0; }
+  .md-table.table-stack tr { padding: 0.6rem 0; border-bottom: 1px solid var(--line); }
+  .md-table.table-stack td,
+  .md-table.table-stack td:first-child { border: 0; padding: 0; background: none; text-align: left; position: static; box-shadow: none; }
+  .md-table.table-stack tbody tr:nth-child(even) td,
+  .md-table.table-stack tbody tr:nth-child(even) td:first-child { background: none; }
+  .md-table.table-stack td:first-child { font-size: 1rem; line-height: 1.35; }
+  .md-table.table-stack td:nth-child(2) { margin: 0.25rem 0; }
+  .md-table.table-stack td:last-child { margin-top: 0.1rem; font-size: 1rem; }
 }
+/* C1: the dimension name is the row label, bold on every row (the model's own ** came and went) */
+.md-table.table-stack td:first-child { font-weight: 700; }
 
 
 /* ── The waiting state ───────────────────────────────────────────────────────────────────────────────────────────── */
