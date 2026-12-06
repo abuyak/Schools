@@ -567,6 +567,91 @@ export function areaSchoolsModelBlock(rows, where, national, further = null) {
   return `\n\n---\n## Pre-fetched school table for ${where} (already shown to the user as section A2; do NOT repeat or re-derive it)\n${lines.join('\n')}${farLines.length ? `\n\n## Nearest state schools of a phase with none within a mile (1 to ${FURTHER_MILES} miles, straight-line; need a bus or a bike; also shown in A2)\n${farLines.join('\n')}` : ''}\n\n## Computed area assessment (fixed rules; your summary, A1, A4 and C1 MUST agree with these ratings; never call an area good where they say mixed or weak)\n${facts}\n---\n`;
 }
 
+// ── "Where to look first": the shortlist, chosen by rule (the model writes nothing in it) ────────────────────────────
+// Candidates are schools within the same 25-minute walk the scorecard uses, banded Strong or Good overall. Three lists that are never ranked against
+// each other: state schools open to any child; state schools with entry criteria (faith, single-sex, selective), the restriction shown; independent
+// schools (banded on different evidence). Within a list: Overall band, then the results figure for the phase, then walking time. At most three a phase.
+export const SHORTLIST_PER_PHASE = 3;
+export const SHORTLIST_INDEPENDENT_MAX = 4;
+const BAND_RANK = { strong: 3, good: 2 };
+const PHASE_ORDER = { primary: 0, secondary: 1, 'all-through': 2 };
+const resultsFigure = (r) => (r.group === 'primary' ? r.ks2?.rwm : r.group === 'secondary' ? r.ks4?.att8 : null) ?? -Infinity;   // comparable only within a phase
+
+function shortlistRank(a, b) {
+  return (BAND_RANK[b.bands.overall] ?? 0) - (BAND_RANK[a.bands.overall] ?? 0)
+    || (resultsFigure(b) - resultsFigure(a)) || 0
+    || minutesOf(a) - minutesOf(b)
+    || a.name.localeCompare(b.name);
+}
+
+/** The honest caveats for one row, from the data alone. */
+export function watchOut(r) {
+  const w = [];
+  if (r.restrictions?.length) w.push(`entry criteria: ${r.restrictions.join(', ')}`);
+  if (r.bands.basis === 'results only') w.push('no current graded inspection');
+  if (r.bands.basis === 'inspection only') w.push(r.independent ? 'no comparable results figure (independent schools sit IGCSEs)' : 'no results yet');
+  if (['mixed', 'weak'].includes(r.bands.results)) w.push(`results ${r.bands.results === 'weak' ? 'well below' : 'a little below'} England`);
+  if (['mixed', 'weak'].includes(r.bands.inspection)) w.push(`inspection ${r.bands.inspection}`);
+  if (r.detour) w.push('the walk is much longer than the map suggests');
+  if (r.roll && r.roll < 100) w.push(`small school (${r.roll} pupils)`);
+  return w.length ? w.join('; ') : 'none found in the data';
+}
+
+/** The three lists and, for the state lists, which phases have no school at all within a mile. */
+export function chooseShortlist(rows) {
+  const near = rows.filter(r => isBanded(r) && BAND_RANK[r.bands?.overall] && minutesOf(r) <= REACHABLE_MINUTES);
+  const state = near.filter(r => GROUPS[r.group].scored);
+  const perPhase = (list) => Object.keys(PHASE_ORDER).flatMap(g => list.filter(r => r.group === g).sort(shortlistRank).slice(0, SHORTLIST_PER_PHASE));
+  const has = (g) => rows.some(r => r.group === g);
+  const open = perPhase(state.filter(r => !r.restrictions?.length));
+  return {
+    open, restricted: perPhase(state.filter(r => r.restrictions?.length)),
+    independent: near.filter(r => r.group === 'independent').sort(shortlistRank).slice(0, SHORTLIST_INDEPENDENT_MAX),
+    noneOpen: { primary: has('primary') && !open.some(r => r.group === 'primary'), secondary: (has('secondary')) && !open.some(r => r.group === 'secondary') },
+    noSchool: { primary: !has('primary'), secondary: !has('secondary') && !has('all-through') },
+  };
+}
+
+/** The A3 section. */
+export function renderShortlist(rows, { where, walkingAvailable } = {}) {
+  const sl = chooseShortlist(rows);
+  const lines = [];
+  lines.push(`_Where to look first: schools within a ${REACHABLE_MINUTES}-minute walk of ${where ?? 'the postcode'} that are open and rated Strong or Good overall in the table above, chosen by rule, not by AI. Within each list they are ordered by Overall band, then results (reading, writing and maths, or Attainment 8), then walking time. This is where the evidence is strongest, not a ranking of the best schools: the results are attainment, not progress, so they partly reflect who each school admits, and **admissions, catchment areas and oversubscription are not checked**._\n`);
+  const table = (list, { phase = true } = {}) => {
+    lines.push('| School | Phase · ages | Walk | Overall | Results | Watch-out |');
+    lines.push('|---|---|---:|---|---|---|');
+    for (const r of list) lines.push(`| ${schoolCell(r)} | ${r.label}${r.ages ? ` · ${r.ages}` : ''} | ${walkCell(r, walkingAvailable)} | ${cap(r.bands.overall)}${r.bands.basis === 'both' ? '' : ` (${r.bands.basis})`} | ${resultsCell(r)} | ${watchOut(r)} |`);
+    lines.push('');
+  };
+  lines.push('**State schools open to any child**\n');
+  if (sl.open.length) table(sl.open);
+  for (const ph of ['primary', 'secondary']) {
+    if (sl.noSchool[ph]) lines.push(`_There is no state ${ph} school within a mile; see the nearest further out in the table above, if one is listed._\n`);
+    else if (sl.noneOpen[ph]) lines.push(`_No state ${ph} school within a ${REACHABLE_MINUTES}-minute walk is both rated Strong or Good overall and open to any child._\n`);
+  }
+  if (sl.restricted.length) {
+    lines.push('**State schools with entry criteria**\n');
+    lines.push('_Rated Strong or Good, but a child must meet the faith, single-sex or selective criteria to get in. Each is shown with its restriction; none counts as open to any child._\n');
+    table(sl.restricted);
+  }
+  if (sl.independent.length) {
+    lines.push('**Independent schools**\n');
+    lines.push('_Banded on inspection and A-level results only, and never ranked against the state schools above. Fees and admissions are not checked._\n');
+    table(sl.independent);
+  }
+  const section = { heading: 'A3. Where to look first', body: lines.join('\n').replace(/\n+$/, ''), flag: 'none' };
+  Object.defineProperty(section, '_shortlist', { value: sl, enumerable: false });      // for the model block; never serialised into the response
+  return section;
+}
+
+/** What the model is told about the shortlist (names only: the table is shown to the reader and the model must not repeat or re-rank it). */
+export function shortlistModelBlock(section) {
+  const sl = section?._shortlist;
+  if (!sl) return '';
+  const names = (l) => (l.length ? l.map(r => r.name).join('; ') : 'none');
+  return `\n\n---\n## The shortlist (already shown to the reader as section A3 "Where to look first", chosen by fixed rules: do NOT output a shortlist table, do NOT re-rank it)\n- State schools open to any child: ${names(sl.open)}\n- State schools with entry criteria: ${names(sl.restricted)}\n- Independent schools: ${names(sl.independent)}\n---\n`;
+}
+
 /**
  * "Child fit" is a comment about the child, not a school, so it belongs UNDER the shortlist table as its own paragraph. The model puts it
  * in the table in three ways, all handled here (a prompt rule alone is not reliable):
