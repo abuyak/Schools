@@ -97,3 +97,40 @@ describe('Branch 1 A3 uses the same phase dividers as Branch 2', () => {
     expect(buildSlimBlock(fx('125427'))).not.toContain(PHASE_MARK);
   });
 });
+
+describe('independent school with no DfE results at all (visitor feedback: "Academic Performance for a KS2 independent school is non-existent")', () => {
+  // Caterham's capture with every exam table removed: what an independent PRIMARY school looks like (only the school's own details remain)
+  const noResults = ({ ageHigh, academic = 'Excellent' } = {}) => {
+    const f = structuredClone(fx('125427'));
+    f.performance = { L: f.performance.L.map(r => (r.variable === 'AGEHIGH' && ageHigh ? { ...r, value: String(ageHigh) } : r)) };
+    f.subjectEntries = null; f.ks5SubjectEntries = null;
+    f.ofsted = { ...f.ofsted, academicJudgment: academic, date: 'May 2019', reportUrl: 'https://reports.isi.net/DownloadReport.aspx?x=1' };
+    return f;
+  };
+
+  test('not one empty line: it says why there are no results, shows the ISI academic judgment with date and report, and what to ask the school', () => {
+    const body = a3(noResults({ ageHigh: 11 }));
+    expect(body).not.toBe('_No performance data available._');
+    expect(body).toMatch(/Independent schools do not report their national test results to the DfE/);
+    expect(body).toContain("judged pupils' academic achievement **Excellent** (May 2019) — [report](https://reports.isi.net/DownloadReport.aspx?x=1)");
+    expect(body).toMatch(/About three in four inspected schools are rated Excellent/);
+    expect(body).toContain('**Worth asking the school**');
+    expect(body).toMatch(/Where do its pupils go at 11/);               // a primary school: the 11+ question
+  });
+  test('an older age range asks about GCSE / A-level results instead', () => {
+    expect(a3(noResults({ ageHigh: 18 }))).toMatch(/GCSE or IGCSE and A-level results/);
+  });
+  test('no ISI academic judgment could be read: it says so and points to the inspection section, never invents one', () => {
+    const f = noResults({ ageHigh: 11 }); f.ofsted.academicJudgment = null;
+    const body = a3(f);
+    expect(body).toMatch(/No ISI judgment on academic achievement could be read/);
+    expect(body).not.toMatch(/judged pupils' academic achievement/);
+  });
+  test('a STATE school with no results keeps the plain line (the note is only for independent schools)', () => {
+    const f = structuredClone(fx('145217')); f.performance = { L: f.performance.L }; f.subjectEntries = null; f.ks5SubjectEntries = null;
+    expect(a3(f)).toBe('_No performance data available._');
+  });
+  test('an independent school that DOES have results is unchanged (no note)', () => {
+    expect(a3(fx('125427'))).not.toContain('Worth asking the school');
+  });
+});

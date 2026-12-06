@@ -2777,7 +2777,7 @@ function fmtAcademicResults(perf, phase) {
       blocks.push(`**${label}**\n| Metric | Value |\n|---|---|\n${tableRows.join('\n')}`);
     }
   }
-  return blocks.length ? blocks.join('\n\n') : '_No performance data available._';
+  return blocks.length ? blocks.join('\n\n') : NO_PERFORMANCE_DATA;
 }
 
 function fmtFinancial(fin, isIndependent) {
@@ -3696,9 +3696,39 @@ const KS5_TOPICS = [
 
   return lines.filter(l => l !== '').length > 1
     ? lines.join('\n')
-    : '_No performance data available._';
+    : NO_PERFORMANCE_DATA;
 
 }
+const NO_PERFORMANCE_DATA = '_No performance data available._';
+
+/**
+ * A3 for an independent school with no DfE results (most independent primary schools: they do not report key stage tests to the DfE). One empty
+ * line told the reader nothing, so say why there is none, show what IS published (the ISI judgment on academic achievement, with its date and
+ * report) and what to ask the school. `ageHigh` is the top of the school's age range.
+ */
+export function independentAcademicNote(ofsted, ageHigh) {
+  const hi = Number(ageHigh);
+  const stage = hi && hi <= 11 ? 'primary' : 'other';
+  const lines = ['_Independent schools do not report their national test results to the DfE, so there are no published results for this school to compare with England._', ''];
+  lines.push('**What is published about its academic quality**');
+  const j = ofsted?.academicJudgment;
+  if (j) {
+    lines.push(`- The independent schools inspectorate (ISI) judged pupils' academic achievement **${j}**${ofsted.date ? ` (${ofsted.date})` : ''}${ofsted.reportUrl ? ` — [report](${ofsted.reportUrl})` : ''}. About three in four inspected schools are rated Excellent, so the report says more than the label.`);
+  } else {
+    lines.push('- No ISI judgment on academic achievement could be read for this school: see the inspection section above for the report that was found.');
+  }
+  lines.push('', '**Worth asking the school**');
+  if (stage === 'primary') {
+    lines.push('- Where do its pupils go at 11 (which schools, and how many win scholarships or places at selective schools)?',
+      '- How does it check progress, and will it share standardised results (reading, maths, reasoning) for its pupils?');
+  } else {
+    lines.push('- Its GCSE or IGCSE and A-level results, and where its leavers go next.',
+      '- How it checks progress, and any standardised assessment results it will share.');
+  }
+  lines.push('- Class sizes, and how its curriculum differs from the national curriculum.');
+  return lines.join('\n');
+}
+
 function fmtOfstedSlim(ofsted, isIndependent) {
   // For independent schools with ISI data, render ISI grades + narrative.
   // For independent schools without ISI data, tell the AI to web-search.
@@ -5727,7 +5757,9 @@ export function renderPartA(school, flags = {}) {
   // A3. Academic Performance
   // ────────────────────────────────────────────────────────────────────────────
   {
-    const body = fmtAcademicResultsSlim(performance, identity?.phase, null, laPerf ?? null, true, identity?.isIndependent ?? false, null, subjectEntries, ks5SubjectEntries);
+    let body = fmtAcademicResultsSlim(performance, identity?.phase, null, laPerf ?? null, true, identity?.isIndependent ?? false, null, subjectEntries, ks5SubjectEntries);
+    // an independent school with no DfE results: not one empty line, but why, what is published and what to ask
+    if (body === NO_PERFORMANCE_DATA && identity?.isIndependent) body = independentAcademicNote(ofsted, lv('AGEHIGH'));
     sections.push({ heading: pa('A3'), body: phaseDividers(body), flag: flags[paFlag('A3')] ?? 'none' });
   }
 
