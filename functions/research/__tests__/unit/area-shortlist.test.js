@@ -76,7 +76,8 @@ describe('watchOut: the caveats come from the data', () => {
   ])('%s: %s', (n, expected) => expect(watchOut(by(n))).toBe(expected));
   test('a long detour and an independent school with no comparable results say so', () => {
     expect(watchOut(row({ name: 'D', min: 10, rwm: 80, insp: 'good', res: 'strong', overall: 'strong', detour: true }))).toBe('the walk is much longer than the map suggests');
-    expect(watchOut(row({ name: 'I', group: 'independent', min: 5, insp: 'good', overall: 'good' }))).toMatch(/IGCSEs/);
+    expect(watchOut(row({ name: 'I', group: 'independent', ages: '11–18', min: 5, insp: 'good', overall: 'good' }))).toMatch(/IGCSEs/);                 // a senior school sits IGCSEs
+    expect(watchOut(row({ name: 'P', group: 'independent', ages: '4–13', min: 5, insp: 'good', overall: 'good' }))).toBe('no published results (independent schools do not report national tests)');   // a prep school sits none
   });
 });
 

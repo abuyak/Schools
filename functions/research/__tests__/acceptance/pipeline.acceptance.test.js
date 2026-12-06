@@ -777,3 +777,24 @@ describe('Branch 3 with the shortlist on: only Child fit and Admissions notes su
     expect(JSON.stringify(r.body)).not.toContain('Invented School');
   }, SLOW);
 });
+
+// The reader sees a plain `title` for every section: no A/B/C letter or number (owner feedback 2026-12-06), and an observations section is named after
+// the section it comments on. The `heading` stays as the internal id the pipeline works with.
+describe('every section carries a plain title', () => {
+  test.each(SCENARIOS.map(sc => [sc.name]))('%s', async (name) => {
+    const { body } = await run(name);
+    for (const sec of body.sections ?? []) {
+      expect(typeof sec.title).toBe('string');
+      expect(sec.title).not.toMatch(/^(?:[ABC]\d+(?:\.\d+)*|\d+)\.\s/);                  // no "A3.", "B2.", "C1.", "2." in front
+      if (/^A\d+\.\s*Observations?$/i.test(sec.heading)) expect(sec.title).toMatch(/ - Observations$/);
+    }
+  }, SLOW);
+
+  test('Branch 1 reads "Inspection Outcomes - Observations", Branch 3 "Where to look first" (heading kept as the id)', async () => {
+    const b1 = (await run('b1-redriff-primary')).body.sections;
+    expect(b1.find(s => s.heading === 'A2. Observations').title).toBe('Inspection Outcomes - Observations');
+    expect(b1.find(s => s.heading === 'A2. Inspection Outcomes').title).toBe('Inspection Outcomes');
+    const b3 = (await run('b3-se16-area')).body.sections;
+    expect(b3.find(s => s.heading === 'A3. Where to look first').title).toBe('Where to look first');
+  }, SLOW);
+});

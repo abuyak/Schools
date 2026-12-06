@@ -19,6 +19,7 @@ import { readFileSync } from 'fs';
 import { getEesSchoolPerformance, getEesLookup, KS4_LA_COLUMNS } from './ees-school.js';
 import { getSchoolEthnicity, findSchoolsNear } from './local-data.js';
 import { SCHOOL_WORDS, plainQuotes, withoutMatters, wordSimilarity, sameWord, distinctiveWords } from './name-match.js';
+import { PART_A_NAMES as PART_A } from './section-titles.js';   // the section names live in section-titles.js (the page's titles are built from them too)
 export { SCHOOL_WORDS, plainQuotes, withoutMatters, wordSimilarity, sameWord, distinctiveWords };
 import { renderCrimeSection } from './police-uk.js';
 import { fetchCensusProfile, areaQualifications, renderCensusB1 } from './census-area.js';
@@ -178,17 +179,6 @@ export const NATIONAL_AVG = {
 // Every renderer, flag computer, and slim-block builder references these labels.
 // To change a section heading, edit here and nowhere else.
 
-const PART_A = {
-  A1: 'School Identity',
-  A2: 'Inspection Outcomes',
-  A3: 'Academic Performance',
-  A4: 'Intake & Cohort',
-  A5: 'Absence & Engagement',
-  A6: 'Financial Health',
-  A7: 'Area Context',
-  improvement: 'What the School Needs to Improve',  // unnumbered, between A2 and A3
-};
-
 /** "A2. Inspection Outcomes" */
 const pa = (key) => /^A\d/.test(key) ? `${key}. ${PART_A[key]}` : PART_A[key];
 
@@ -293,6 +283,15 @@ export async function safeFetchJson(url, extraHeaders = {}) {
  *
  * Returns { pupilExperience, nextSteps } or null on failure.
  */
+/**
+ * An ungraded inspection of a good or outstanding school carries no overall grade, but its first page says the school "continues to be a good
+ * school" (or "an outstanding school"). Returns 'Good' / 'Outstanding' from that statement, or null. Looked for in the opening of the report only.
+ */
+export function confirmedGradeFromText(text) {
+  const m = /\bcontinues\s+to\s+be\s+an?\s+(good|outstanding)\s+school\b/i.exec(String(text ?? '').slice(0, 4000));     // the exact phrase only: "behaviour remains good" is not a rating
+  return m ? m[1].charAt(0).toUpperCase() + m[1].slice(1).toLowerCase() : null;
+}
+
 export async function fetchAndParseOfstedPdf(reportUrl) {
   if (!reportUrl) return null;
 
@@ -425,6 +424,7 @@ export async function fetchAndParseOfstedPdf(reportUrl) {
   }
 
   return {
+    confirmedGrade: confirmedGradeFromText(text),       // 'Good' / 'Outstanding' when an ungraded report says the school "continues to be" one
     // PDF-extracted sub-grades (fallback when HTML scrape finds none)
     pdfSubGrades: Object.keys(pdfSubGrades).length > 0 ? pdfSubGrades : null,
 
@@ -1903,7 +1903,12 @@ export function overallFromReportGrades(sg) {
 /** The line that says which grade the school last had when its latest inspection was ungraded ("" if there is none to show). */
 export function lastGradedLine(ofsted) {
   const g = ofsted?.lastGraded;
-  return g?.overall ? `Latest graded inspection: **${g.overall}**${g.date ? ` (${g.date})` : ''}${g.reportUrl ? ` — [report](${g.reportUrl})` : ''}` : '';
+  if (!g?.overall) return '';
+  const link = g.reportUrl ? ` — [report](${g.reportUrl})` : '';
+  // an earlier ungraded inspection that confirmed the rating ("continues to be a good school") is shown as that, not as a graded inspection
+  return g.confirmed
+    ? `Last rated: **${g.overall}**, confirmed as continuing at the ungraded inspection${g.date ? ` of ${g.date}` : ''}${link}`
+    : `Latest graded inspection: **${g.overall}**${g.date ? ` (${g.date})` : ''}${link}`;
 }
 
 /**
@@ -1914,7 +1919,7 @@ export function lastGradedCell(school) {
   const o = school?.ofsted;
   if (!o) return '—';
   const g = o.lastGraded;
-  if (g?.overall) return `${g.overall}${g.date ? ` (${g.date})` : ''}${g.reportUrl ? ` · [report](${g.reportUrl})` : ''}`;
+  if (g?.overall) return `${g.overall}${g.date ? ` (${g.confirmed ? 'confirmed ' : ''}${g.date})` : ''}${g.reportUrl ? ` · [report](${g.reportUrl})` : ''}`;
   return o.overall === 'Ungraded inspection' ? 'none found' : '—';
 }
 
@@ -2086,7 +2091,9 @@ export async function getOfstedData(urn, { light = false } = {}) {
     const found = await Promise.all(earlierGradedCandidates(parseOfstedTimeline(html), latest).map(async (c) => {
       const parsed = await fetchAndParseOfstedPdf(c.url).catch(() => null);
       const overall = overallFromReportGrades(parsed?.pdfSubGrades);
-      return overall ? { overall, date: c.date, reportUrl: c.url } : null;
+      if (overall) return { overall, date: c.date, reportUrl: c.url };
+      // an earlier UNGRADED inspection of a good or outstanding school says so ("continues to be a good school"): that is still the school's rating
+      return parsed?.confirmedGrade ? { overall: parsed.confirmedGrade, date: c.date, reportUrl: c.url, confirmed: true } : null;
     }));
     lastGraded = found.find(Boolean) ?? null;
   }
