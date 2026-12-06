@@ -1906,6 +1906,18 @@ export function lastGradedLine(ofsted) {
   return g?.overall ? `Latest graded inspection: **${g.overall}**${g.date ? ` (${g.date})` : ''}${g.reportUrl ? ` — [report](${g.reportUrl})` : ''}` : '';
 }
 
+/**
+ * The "last graded inspection" cell of a comparison table: the grade, date and report when the school's LATEST inspection was ungraded
+ * (so the reader still sees what it was last judged), "none found" when no earlier graded report could be read, "—" when the latest was graded.
+ */
+export function lastGradedCell(school) {
+  const o = school?.ofsted;
+  if (!o) return '—';
+  const g = o.lastGraded;
+  if (g?.overall) return `${g.overall}${g.date ? ` (${g.date})` : ''}${g.reportUrl ? ` · [report](${g.reportUrl})` : ''}`;
+  return o.overall === 'Ungraded inspection' ? 'none found' : '—';
+}
+
 export async function getOfstedData(urn, { light = false } = {}) {
   // light: the inspection grade only (one page, no report PDF). Used for area tables of 20+ schools.
   // Provider 23 is the current Ofsted URL but is increasingly JS-rendered
@@ -4348,7 +4360,7 @@ const A3_STATE_ONLY = new Set(['A3.2. Progress 8', 'A3.6. Post-16 Destinations']
 export const A3_MISSING_HEADING = 'A3. Not published for these schools';
 
 
-function buildComparisonBlock(schools) {
+export function buildComparisonBlock(schools) {
   if (!schools.length) return '';
 
   const names = schools.map(s => s.identity?.officialName ?? s.input);
@@ -4380,6 +4392,8 @@ function buildComparisonBlock(schools) {
     ['Ofsted / ISI',     s => s.identity?.isIndependent ? (s.ofsted?.overall ?? '—') : (s.ofsted?.overall ?? '—')],
     ['Inspection date',  s => s.ofsted?.date                                  ?? '—'],
   ];
+  // a school whose latest inspection is ungraded still has a rating: give the last graded one so the model does not say "no grade"
+  if (schools.some(s => s.ofsted?.overall === 'Ungraded inspection')) rows.push(['Last graded inspection (use this when the latest is ungraded)', lastGradedCell]);
 
   if (hasKS2) {
     rows.push(nsRow('KS2 RWM expected %', 'PTRWM_EXP', '%'));
@@ -4822,7 +4836,9 @@ export function renderPartAComparison(schools) {
       body: '| | ' + names.join(' | ') + ' |\n' +
         '|---|---:|---:|\n' +
         '| Overall grade | ' + schools.map(s => val(() => s.ofsted?.overall)).join(' | ') + ' |\n' +
-        '| Inspection date | ' + schools.map(s => val(() => s.ofsted?.date)).join(' | ') + ' |',
+        '| Inspection date | ' + schools.map(s => val(() => s.ofsted?.date)).join(' | ') + ' |' +
+        // an ungraded visit says nothing about the rating: show what each school was last JUDGED (only when one of them has an ungraded latest)
+        (schools.some(s => s.ofsted?.overall === 'Ungraded inspection') ? '\n| Last graded inspection | ' + schools.map(lastGradedCell).join(' | ') + ' |' : ''),
       flag: 'none',
     });
   } else {
