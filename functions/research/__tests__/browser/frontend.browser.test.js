@@ -1082,3 +1082,38 @@ describe('Branch 3 — header layout, C1 rating chips, housing and stations tabl
     expect(t[0].text).toMatch(/Stations only\./);
   });
 });
+
+describe('C1 on a phone: the Dimension / Evidence level / Notes table stacks, so no note is cut off (owner feedback: "C1 formatting looks broken")', () => {
+  const PHONE = { width: 390, height: 844 };
+  const c1Body = async () => {
+    const live = JSON.parse((await import('fs')).readFileSync(new URL('../fixtures/c1-live-micklefield.json', import.meta.url), 'utf8'));
+    const { normaliseC1Table } = await import('../../index.js');
+    const c1 = normaliseC1Table([{ heading: live.heading, body: live.body, flag: 'none' }])[0];
+    return { ...real['b1-redriff-primary'], sections: real['b1-redriff-primary'].sections.map(x => (/^C1\./.test(x.heading) ? { ...x, body: c1.body } : x)) };
+  };
+
+  test('at 390 px the table is no wider than the screen, every note is fully visible, and the dimension column is bold on every row', async () => {
+    const site = await answered({ branch: 'prompt_branch_1', name: 'b1-redriff-primary', viewport: PHONE, body: await c1Body() });
+    try {
+      await openAll(site.page);
+      const t = site.page.locator('table.table-stack').first();
+      expect(await t.count()).toBe(1);
+      expect((await t.boundingBox()).width).toBeLessThanOrEqual(390);                      // fits the screen: nothing to swipe
+      expect(await site.page.$eval('table.table-stack', el => { const s = el.closest('.table-scroll'); return s.scrollWidth - s.clientWidth; })).toBeLessThanOrEqual(1);
+      const notes = await site.page.$$eval('table.table-stack td:last-child', tds => tds.map(td => { const r = td.getBoundingClientRect(); return r.right <= window.innerWidth + 1 && r.left >= 0; }));
+      expect(notes.length).toBeGreaterThanOrEqual(8);
+      expect(notes.every(Boolean)).toBe(true);                                             // every note starts and ends inside the screen
+      const weights = await site.page.$$eval('table.table-stack td:first-child', tds => tds.map(td => getComputedStyle(td).fontWeight));
+      expect(new Set(weights).size).toBe(1);                                               // the same weight on every row
+      expect(Number(weights[0])).toBeGreaterThanOrEqual(600);
+    } finally { await site.close(); }
+  }, SLOW);
+
+  test('on a wide screen the same table stays an ordinary three-column table with its header', async () => {
+    const site = await answered({ branch: 'prompt_branch_1', name: 'b1-redriff-primary', body: await c1Body() });
+    try {
+      expect(await site.page.$eval('table.table-stack thead', el => getComputedStyle(el).position)).not.toBe('absolute');
+      expect(await site.page.$$eval('table.table-stack thead th', ths => ths.map(th => th.textContent))).toEqual(['Dimension', 'Evidence level', 'Notes']);
+    } finally { await site.close(); }
+  }, SLOW);
+});

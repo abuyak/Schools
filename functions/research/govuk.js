@@ -1906,6 +1906,18 @@ export function lastGradedLine(ofsted) {
   return g?.overall ? `Latest graded inspection: **${g.overall}**${g.date ? ` (${g.date})` : ''}${g.reportUrl ? ` — [report](${g.reportUrl})` : ''}` : '';
 }
 
+/**
+ * The "last graded inspection" cell of a comparison table: the grade, date and report when the school's LATEST inspection was ungraded
+ * (so the reader still sees what it was last judged), "none found" when no earlier graded report could be read, "—" when the latest was graded.
+ */
+export function lastGradedCell(school) {
+  const o = school?.ofsted;
+  if (!o) return '—';
+  const g = o.lastGraded;
+  if (g?.overall) return `${g.overall}${g.date ? ` (${g.date})` : ''}${g.reportUrl ? ` · [report](${g.reportUrl})` : ''}`;
+  return o.overall === 'Ungraded inspection' ? 'none found' : '—';
+}
+
 export async function getOfstedData(urn, { light = false } = {}) {
   // light: the inspection grade only (one page, no report PDF). Used for area tables of 20+ schools.
   // Provider 23 is the current Ofsted URL but is increasingly JS-rendered
@@ -2765,7 +2777,7 @@ function fmtAcademicResults(perf, phase) {
       blocks.push(`**${label}**\n| Metric | Value |\n|---|---|\n${tableRows.join('\n')}`);
     }
   }
-  return blocks.length ? blocks.join('\n\n') : '_No performance data available._';
+  return blocks.length ? blocks.join('\n\n') : NO_PERFORMANCE_DATA;
 }
 
 function fmtFinancial(fin, isIndependent) {
@@ -3684,9 +3696,39 @@ const KS5_TOPICS = [
 
   return lines.filter(l => l !== '').length > 1
     ? lines.join('\n')
-    : '_No performance data available._';
+    : NO_PERFORMANCE_DATA;
 
 }
+const NO_PERFORMANCE_DATA = '_No performance data available._';
+
+/**
+ * A3 for an independent school with no DfE results (most independent primary schools: they do not report key stage tests to the DfE). One empty
+ * line told the reader nothing, so say why there is none, show what IS published (the ISI judgment on academic achievement, with its date and
+ * report) and what to ask the school. `ageHigh` is the top of the school's age range.
+ */
+export function independentAcademicNote(ofsted, ageHigh) {
+  const hi = Number(ageHigh);
+  const stage = hi && hi <= 11 ? 'primary' : 'other';
+  const lines = ['_Independent schools do not report their national test results to the DfE, so there are no published results for this school to compare with England._', ''];
+  lines.push('**What is published about its academic quality**');
+  const j = ofsted?.academicJudgment;
+  if (j) {
+    lines.push(`- The independent schools inspectorate (ISI) judged pupils' academic achievement **${j}**${ofsted.date ? ` (${ofsted.date})` : ''}${ofsted.reportUrl ? ` — [report](${ofsted.reportUrl})` : ''}. About three in four inspected schools are rated Excellent, so the report says more than the label.`);
+  } else {
+    lines.push('- No ISI judgment on academic achievement could be read for this school: see the inspection section above for the report that was found.');
+  }
+  lines.push('', '**Worth asking the school**');
+  if (stage === 'primary') {
+    lines.push('- Where do its pupils go at 11 (which schools, and how many win scholarships or places at selective schools)?',
+      '- How does it check progress, and will it share standardised results (reading, maths, reasoning) for its pupils?');
+  } else {
+    lines.push('- Its GCSE or IGCSE and A-level results, and where its leavers go next.',
+      '- How it checks progress, and any standardised assessment results it will share.');
+  }
+  lines.push('- Class sizes, and how its curriculum differs from the national curriculum.');
+  return lines.join('\n');
+}
+
 function fmtOfstedSlim(ofsted, isIndependent) {
   // For independent schools with ISI data, render ISI grades + narrative.
   // For independent schools without ISI data, tell the AI to web-search.
@@ -4348,7 +4390,7 @@ const A3_STATE_ONLY = new Set(['A3.2. Progress 8', 'A3.6. Post-16 Destinations']
 export const A3_MISSING_HEADING = 'A3. Not published for these schools';
 
 
-function buildComparisonBlock(schools) {
+export function buildComparisonBlock(schools) {
   if (!schools.length) return '';
 
   const names = schools.map(s => s.identity?.officialName ?? s.input);
@@ -4380,6 +4422,8 @@ function buildComparisonBlock(schools) {
     ['Ofsted / ISI',     s => s.identity?.isIndependent ? (s.ofsted?.overall ?? '—') : (s.ofsted?.overall ?? '—')],
     ['Inspection date',  s => s.ofsted?.date                                  ?? '—'],
   ];
+  // a school whose latest inspection is ungraded still has a rating: give the last graded one so the model does not say "no grade"
+  if (schools.some(s => s.ofsted?.overall === 'Ungraded inspection')) rows.push(['Last graded inspection (use this when the latest is ungraded)', lastGradedCell]);
 
   if (hasKS2) {
     rows.push(nsRow('KS2 RWM expected %', 'PTRWM_EXP', '%'));
@@ -4822,7 +4866,9 @@ export function renderPartAComparison(schools) {
       body: '| | ' + names.join(' | ') + ' |\n' +
         '|---|---:|---:|\n' +
         '| Overall grade | ' + schools.map(s => val(() => s.ofsted?.overall)).join(' | ') + ' |\n' +
-        '| Inspection date | ' + schools.map(s => val(() => s.ofsted?.date)).join(' | ') + ' |',
+        '| Inspection date | ' + schools.map(s => val(() => s.ofsted?.date)).join(' | ') + ' |' +
+        // an ungraded visit says nothing about the rating: show what each school was last JUDGED (only when one of them has an ungraded latest)
+        (schools.some(s => s.ofsted?.overall === 'Ungraded inspection') ? '\n| Last graded inspection | ' + schools.map(lastGradedCell).join(' | ') + ' |' : ''),
       flag: 'none',
     });
   } else {
@@ -5711,7 +5757,9 @@ export function renderPartA(school, flags = {}) {
   // A3. Academic Performance
   // ────────────────────────────────────────────────────────────────────────────
   {
-    const body = fmtAcademicResultsSlim(performance, identity?.phase, null, laPerf ?? null, true, identity?.isIndependent ?? false, null, subjectEntries, ks5SubjectEntries);
+    let body = fmtAcademicResultsSlim(performance, identity?.phase, null, laPerf ?? null, true, identity?.isIndependent ?? false, null, subjectEntries, ks5SubjectEntries);
+    // an independent school with no DfE results: not one empty line, but why, what is published and what to ask
+    if (body === NO_PERFORMANCE_DATA && identity?.isIndependent) body = independentAcademicNote(ofsted, lv('AGEHIGH'));
     sections.push({ heading: pa('A3'), body: phaseDividers(body), flag: flags[paFlag('A3')] ?? 'none' });
   }
 

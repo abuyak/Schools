@@ -12,7 +12,7 @@
 import { readFileSync } from 'fs';
 import { fileURLToPath } from 'url';
 import { dirname, join } from 'path';
-import { renderPartAComparison, COMPARISON_A3_HEADINGS, INDEPENDENT_GCSE_READER_NOTE, A3_MISSING_HEADING } from '../../govuk.js';
+import { renderPartAComparison, buildComparisonBlock, COMPARISON_A3_HEADINGS, INDEPENDENT_GCSE_READER_NOTE, A3_MISSING_HEADING } from '../../govuk.js';
 import { normaliseComparisonTable, tagPartLabels } from '../../index.js';
 
 const __dir = dirname(fileURLToPath(import.meta.url));
@@ -231,5 +231,28 @@ describe('A3.14: the national column', () => {
     const b = renderPartAComparison(['125427', '100065'].map(fx)).find(s => /^A3\.14\./.test(s.heading)).body;
     const row = b.split('\n').find(l => l.startsWith('| % AAB in ≥2 facilitating subjects'));
     expect(row.trim().endsWith('| — |')).toBe(true);
+  });
+});
+
+describe('A2: an ungraded latest inspection says what the school was last judged (visitor feedback, Reigate School vs Highgate Wood)', () => {
+  const a2 = (secs) => secs.find(s => /^A2\./.test(s.heading)).body;
+  const ungraded = (urn, lastGraded) => { const f = structuredClone(fx(urn)); f.ofsted = { ...f.ofsted, overall: 'Ungraded inspection', date: '27 January 2026', lastGraded }; return f; };
+  const graded = { overall: 'Good', date: '14 June 2019', reportUrl: 'https://files.ofsted.gov.uk/v1/file/111' };
+
+  test('a "Last graded inspection" row gives the earlier grade, date and report for the ungraded school and a dash for the graded one', () => {
+    const body = a2(renderPartAComparison([fx('145217'), ungraded('137648', graded)]));
+    expect(body).toContain('| Overall grade | Good | Ungraded inspection |');
+    expect(body).toContain('| Last graded inspection | — | Good (14 June 2019) · [report](https://files.ofsted.gov.uk/v1/file/111) |');
+  });
+  test('no earlier graded report could be read: it says "none found" rather than leaving the reader with nothing', () => {
+    expect(a2(renderPartAComparison([fx('145217'), ungraded('137648', null)]))).toContain('| Last graded inspection | — | none found |');
+  });
+  test('both latest inspections graded: no extra row', () => {
+    expect(a2(renderPartAComparison([fx('145217'), fx('137648')]))).not.toContain('Last graded inspection');
+  });
+  test('the model is given the same fact (so it does not write "no comparable grade yet")', () => {
+    const block = buildComparisonBlock([fx('145217'), ungraded('137648', graded)]);
+    expect(block).toMatch(/Last graded inspection \(use this when the latest is ungraded\)[^\n]*Good \(14 June 2019\)/);
+    expect(buildComparisonBlock([fx('145217'), fx('137648')])).not.toContain('Last graded inspection');
   });
 });
