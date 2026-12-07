@@ -1,4 +1,5 @@
 import { readFileSync } from 'fs';
+import { isIP } from 'net';
 import { join, dirname } from 'path';
 import { fileURLToPath } from 'url';
 import { suggestSchools } from './school-suggest.js';
@@ -482,8 +483,17 @@ export function schoolNotFoundResult(schools = []) {
   };
 }
 
+// The visitor's address, for the log lines of a question and of feedback, ONLY when the feature platform.log_ip is on (it is off by default:
+// an address is personal data). Set once per request after the features are known; one request runs at a time in a Lambda instance.
+let requestIp = null;
+const IP_LOG_EVENTS = new Set(['research_request', 'feedback']);
+const addressFor = (event, flags) => {
+  if (!isOn(flags, 'platform.log_ip')) return null;
+  const ip = event?.requestContext?.http?.sourceIp;
+  return typeof ip === 'string' && isIP(ip) ? ip : null;      // only a real address: nothing else a caller could put there is logged
+};
 function log(event, props = {}) {
-  console.log(JSON.stringify({ event, ts: new Date().toISOString(), ...props }));
+  console.log(JSON.stringify({ event, ts: new Date().toISOString(), ...(requestIp && IP_LOG_EVENTS.has(event) ? { ip: requestIp } : {}), ...props }));
 }
 
 // Normalises the C1 table when the AI outputs it without markdown pipes.
@@ -1097,6 +1107,7 @@ async function processCall2(job, event, body, t0) {
 // that the counter really counts, since a counter that fails open would otherwise look exactly like one that works.
 let rateNote = null;
 export const handler = async (event) => {
+  requestIp = null;                         // set again below once the features are known
   rateNote = null;
   const res = await handleRequest(event);
   if (rateNote && res && typeof res === 'object') res.headers = { ...(res.headers ?? {}), 'X-Answers-Used': rateNote };
@@ -1141,6 +1152,7 @@ async function handleRequest(event) {
     // Analytics, the feedback form and the section thumbs are separate features: an event whose feature is off is dropped, not logged
     const eventFeature = featureForEvent(fbBody.event);
     const feedbackFlags = resolveFeatures().flags;
+    requestIp = addressFor(event, feedbackFlags);
     if (!isOn(feedbackFlags, eventFeature)) return okResponse({ status: 'ignored', httpStatus: 200 });
     const fb = {
       name: (fbBody.event || 'feedback').slice(0, 64),
@@ -1205,6 +1217,7 @@ async function handleRequest(event) {
   const featureState = resolveFeatures({ requestSetting: isAdmin ? body._features : null });
   if (featureState.warnings.length) log('features_warning', { warnings: featureState.warnings });
   const features = featureState.flags;
+  requestIp = addressFor(event, features);
   const branchFeature = BRANCH_FEATURES[body.branch];
   if (branchFeature && !isOn(features, branchFeature)) {
     log('research_request', { status: 'feature_off', httpStatus: 404, branch: body.branch, feature: branchFeature });
