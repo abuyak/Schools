@@ -537,3 +537,21 @@ describe('branch.3.shortlist: A3 "Where to look first" is chosen by rule, not wr
     expect(payload).toContain('Output heading:** `## A3. Quick Comparison Grid`');
   }, SLOW);
 });
+
+describe('platform.log_ip: the visitor address in the question log line (off by default)', () => {
+  const IP = '203.0.113.7';
+  flagTest('platform.log_ip', 'on', 'the question\'s log line carries the address; no other line does; the answer is unchanged', async () => {
+    const r = await runScenario('b3-se16-area', { env: { FEATURES: 'platform.log_ip:on' }, sourceIp: IP });
+    expect(r.statusCode).toBe(200);
+    expect(r.logs.find(l => l.event === 'research_request')).toMatchObject({ status: 'completed', ip: IP });
+    expect(r.logs.filter(l => l.event !== 'research_request' && l.event !== 'feedback' && 'ip' in l)).toEqual([]);
+  }, SLOW);
+  flagTest('platform.log_ip', 'off', 'off (the default): the address is in no log line, and not in the answer', async () => {
+    for (const env of [{ FEATURES: 'platform.log_ip:off' }, {}]) {
+      const r = await runScenario('b3-se16-area', { env, sourceIp: IP });
+      expect(r.statusCode).toBe(200);
+      expect(JSON.stringify(r.logs)).not.toContain(IP);
+      expect(JSON.stringify(r.body)).not.toContain(IP);
+    }
+  }, SLOW);
+});
