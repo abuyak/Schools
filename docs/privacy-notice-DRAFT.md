@@ -71,7 +71,7 @@ If we change this notice we will update the date below. Last updated: [date].
 
 ## For the owner: what I could not check, and what the code says that the notice should reflect
 
-1. **"Approximate location" on the page is wrong today.** The page says "Your question and approximate location are logged anonymously". The code does not log the visitor's location. The only location in it is a fixed "London" hint sent with web searches. The wording should be corrected when the notice is linked (step 4 of the UI work).
+1. **The page sentence about location: fixed 2026-12-07.** It said "Your question and approximate location are logged anonymously ... No personal information is collected". The code does not log location, and a question can contain personal details. It now reads: "Your question is saved, without your name or contact details, to help us improve the service. Please do not put personal details in it." The only location in the code is a fixed "London" hint sent to OpenAI's web search, the same for every visitor.
 2. **Logs have no end date.** The AWS log group for the Lambda has no retention set in `template.yaml`, so question text (first 200 characters) is kept indefinitely. A retention period (for example 90 days) should be set; it is a deploy-settings change, so I would ask first.
 3. **AWS access logs.** I found no CloudFront or S3 access logging configured in the template, so no addresses are kept there by us. I cannot see account settings outside the repository: please confirm no access logging was switched on in the AWS console.
 4. **OpenAI.** I do not know your OpenAI organisation's data settings (retention, whether data may be used for training). Please check and, if needed, adjust the "OpenAI" row.

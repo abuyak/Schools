@@ -62,6 +62,13 @@ describe('SEO basics in index.html', () => {
     const ph = html.match(/id="feedback-email"[^>]*placeholder="([^"]*)"/)[1];
     expect(ph.length).toBeLessThanOrEqual(20);
   });
+  test('the sentence under the form says only what the code does (no location is stored; no claim that no personal information is collected)', () => {
+    const note = html.match(/<p class="privacy-notice">([^<]*)<\/p>/)[1];
+    expect(note).not.toMatch(/location/i);
+    expect(note).not.toMatch(/no personal information/i);
+    expect(note).toMatch(/saved/i);
+    expect(note).toMatch(/personal details/i);
+  });
   test('the page can be indexed; the API docs page cannot', () => {
     expect(html).not.toMatch(/noindex/);
     expect(fs.readFileSync(path.join(WEB, 'api-docs.html'), 'utf8')).toMatch(/<meta name="robots" content="noindex/);
