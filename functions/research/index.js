@@ -2,7 +2,7 @@ import { readFileSync } from 'fs';
 import { join, dirname } from 'path';
 import { fileURLToPath } from 'url';
 import { suggestSchools } from './school-suggest.js';
-import { plainQuotes } from './name-match.js';
+import { plainQuotes, cleanTypedName } from './name-match.js';
 import { withTitles } from './section-titles.js';
 import { fetchGovDataForPrompt, renderPartA, renderPartAComparison, computeFlags, getAreaData, renderPartBArea, fetchSchoolsInArea, renderPartASchools, getOfstedData, safeFetchJson, NATIONAL_AVG, correctDeprivationRow, imdDirectionWrong } from './govuk.js';
 import { fetchCrimeSummary, crimeModelBlock } from './police-uk.js';
@@ -280,7 +280,7 @@ export function explicitSchoolNames(body, branch) {
   if (!Array.isArray(raw)) return null;
   const want = branch === 'prompt_branch_2' ? 2 : branch === 'prompt_branch_1' ? 1 : 0;
   if (!want) return null;
-  const names = raw.slice(0, want).map(x => (typeof x === 'string' ? plainQuotes(x).replace(/\s+/g, ' ').trim() : '')).filter(n => n && n.length <= 100);
+  const names = raw.slice(0, want).map(x => (typeof x === 'string' ? cleanTypedName(x) : '')).filter(n => n && n.length <= 100);
   return names.length === want ? names : null;
 }
 

@@ -59,3 +59,19 @@ export function distinctiveWords(name) {
   return plainQuotes(name).toLowerCase().replace(/'/g, '').split(/[^a-z0-9]+/)
     .filter(w => w.length >= 3 && !SCHOOL_WORDS.has(w) && !/^(the|and|for|of)$/.test(w));
 }
+
+/**
+ * The school name box is for a school's name, but visitors type a sentence into it ("Tell me about Fortismere School",
+ * "Is Reigate Grammar any good?"). Take off the request wrapped around the name; leave the name alone when there is no such wrapper.
+ */
+const LEAD_INS = /^(?:(?:please\s+)?(?:can you\s+|could you\s+)?(?:tell me (?:all )?about|tell me more about|what(?:'s| is| are) (?:the )?(?:\w+ )?(?:about|like at)|what about|how (?:good|is|are)(?: is| are)?|is|are|evaluate|review|assess|check|look up|find|research|information (?:on|about)|info (?:on|about)|about|show me))\s+/i;
+const TAIL_INS = /\s+(?:any good|good|a good school|worth (?:it|considering)|ok(?:ay)?|like)\s*\??$|\s*[?.!]+$/i;
+export function cleanTypedName(text) {
+  let n = plainQuotes(String(text ?? '')).replace(/\s+/g, ' ').trim();
+  for (let i = 0; i < 3; i++) {
+    const before = n;
+    n = n.replace(LEAD_INS, '').replace(TAIL_INS, '').trim();
+    if (n === before) break;
+  }
+  return n || plainQuotes(String(text ?? '')).replace(/\s+/g, ' ').trim();
+}
