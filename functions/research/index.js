@@ -4,6 +4,7 @@ import { fileURLToPath } from 'url';
 import { suggestSchools } from './school-suggest.js';
 import { plainQuotes, cleanTypedName } from './name-match.js';
 import { withTitles } from './section-titles.js';
+import { adminKeyMatches } from './admin-key.js';
 import { fetchGovDataForPrompt, renderPartA, renderPartAComparison, computeFlags, getAreaData, renderPartBArea, fetchSchoolsInArea, renderPartASchools, getOfstedData, safeFetchJson, NATIONAL_AVG, correctDeprivationRow, imdDirectionWrong } from './govuk.js';
 import { fetchCrimeSummary, crimeModelBlock } from './police-uk.js';
 import { buildStationRows, stationDestinations, stationsModelBlock } from './stations.js';
@@ -1196,7 +1197,7 @@ async function handleRequest(event) {
 
   // Admin overrides — only honoured when _adminKey matches ADMIN_KEY env var
   const adminKey = process.env.ADMIN_KEY;
-  const isAdmin  = adminKey && body._adminKey === adminKey;
+  const isAdmin  = adminKeyMatches(body._adminKey, adminKey);
   const model     = (isAdmin && body._model)      ? body._model      : (process.env.OPENAI_MODEL ?? 'gpt-5.4-mini');
   const promptFile= (isAdmin && body._promptFile) ? body._promptFile : null;
 
