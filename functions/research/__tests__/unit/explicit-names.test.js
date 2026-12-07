@@ -1,4 +1,5 @@
 import { explicitSchoolNames } from '../../index.js';
+import { cleanTypedName } from '../../name-match.js';
 import { extractSchoolNames } from '../../govuk.js';
 import { jest } from '@jest/globals';
 
@@ -25,5 +26,27 @@ describe('why they are sent: the sentence alone can be mis-split (live: "Reigate
   test('from the sentence alone the two lower-case names are cut short', async () => {
     const names = await extractSchoolNames('Compare Reigate st marys and Reigate parish.', 'prompt_branch_2', 'k', 'https://model.test/v1', 'm');
     expect(names).not.toEqual(['Reigate st marys', 'Reigate parish']);   // documents the fault the explicit names remove
+  });
+});
+
+describe('a sentence typed into the school name box (live: "Tell me about Fortismere School" was "not found")', () => {
+  test.each([
+    ['Tell me about Fortismere School', 'Fortismere School'],
+    ['tell me about fortismere school', 'fortismere school'],
+    ['Can you tell me about Fortismere School?', 'Fortismere School'],
+    ['What about Reigate Grammar School', 'Reigate Grammar School'],
+    ['How good is Highgate Wood Secondary School?', 'Highgate Wood Secondary School'],
+    ['Is Fortismere School any good?', 'Fortismere School'],
+    ['Evaluate Redriff Primary School', 'Redriff Primary School'],
+    ['Fortismere School', 'Fortismere School'],
+    ['Is Hope Academy', 'Hope Academy'],
+  ])('%s -> %s', (typed, name) => { expect(cleanTypedName(typed)).toBe(name); });
+  test('a school whose own name starts like a request is left alone when nothing is left to strip', () => {
+    expect(cleanTypedName('About')).toBe('About');
+    expect(cleanTypedName('')).toBe('');
+  });
+  test('the page-sent names are cleaned the same way', () => {
+    expect(explicitSchoolNames({ schools: ['Tell me about Fortismere School'] }, 'prompt_branch_1')).toEqual(['Fortismere School']);
+    expect(explicitSchoolNames({ schools: ['Is Reigate School any good?', 'How good is Highgate Wood School'] }, 'prompt_branch_2')).toEqual(['Reigate School', 'Highgate Wood School']);
   });
 });
