@@ -190,6 +190,8 @@ const paFlag = (key) => pa(key);
 // null/undefined must be NaN, not 0: Number(null) === 0 made every MISSING figure render as "0.0" / "0.0%".
 const _parseNum = v => v == null ? NaN : (typeof v === 'string' ? parseFloat(v.replace(/[%,£\s,]/g, '')) : Number(v));
 const _fmtVal = v => { const n = _parseNum(v); return !isNaN(n) ? n.toFixed(1) : null; };
+// value added is a small number around 0 (0.04 is not 0.0): two decimals
+const _fmtVa = v => { const n = _parseNum(v); return !isNaN(n) ? n.toFixed(2) : null; };
 const _fmtPct = v => { const n = _parseNum(v); return !isNaN(n) ? n.toFixed(1) + '%' : null; };
 const _val = (v, fallback) => v != null ? v : (fallback ?? '—');
 const _isState = s => !(s?.identity?.isIndependent ?? false);
@@ -4450,7 +4452,7 @@ export function buildComparisonBlock(schools) {
   if (hasKS5) {
     rows.push(nsRow('A-level avg grade', 'TALLPPEGRD_ALEV_1618'));
     // value-added can legitimately be 0.0, so no zero-marker rule here
-    rows.push(['A-level progress (VA)', s => { const v = _nsField(s, 'VA_INS_ALEV'); return v != null && String(v).trim() !== '' ? (_fmtVal(v) ?? '—') : '—'; }]);
+    rows.push(['A-level progress (VA)', s => { const v = _nsField(s, 'VA_INS_ALEV'); return v != null && String(v).trim() !== '' ? (_fmtVa(v) ?? '—') : '—'; }]);
     rows.push(nsRow('% to higher education', 'TOT_HEPER', '%'));
   }
 
