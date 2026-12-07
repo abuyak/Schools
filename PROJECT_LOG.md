@@ -961,3 +961,7 @@ docs and stray `tests/async_test.txt`.
 ## 2026-12-07 — A model-written title can carry the wrong local authority (found in a live check of the name-box fix)
 - **Symptom:** a live answer for Fortismere School (Haringey) was titled "Fortismere School (Merton)". The lookup had the right school (the summary and the second run said Haringey). The Branch 1 title is written by the model in the first call and went to the visitor unchecked.
 - **Fix:** `title-guard.js` `titleWithOwnAuthority`: if the title's final brackets name a local authority other than the register's one for that school, the register's is put in. A bracket that is not a local authority name ("(Academy)") or no brackets: untouched. Branch 1 only (Branch 2 titles name two schools). `unit/title-guard.test.js` (6 cases). Not proved: whether the first run's Merton came from the model slipping or from something else; one repeat of that live check was stopped by the owner, so a single further run after the deploy will show it.
+
+## 2026-12-07 — CORS list tightened (owner: "do the CORS lists" item 8 of `docs/security-review.md`)
+- `template.yaml`, the API's `FunctionUrlConfig.Cors`: `http://localhost:8080` and `http://127.0.0.1:8080` (the retired local server) are no longer allowed origins, and the allowed methods go from `*` to `GET` and `POST` (all the page uses; the preflight is answered by the Function URL itself). The three real origins stay: the CloudFront address, `schoolscanner.co.uk` and `www.schoolscanner.co.uk`. cfn-lint passes.
+- Checked after the deploy: see the live check below.
