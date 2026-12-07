@@ -1,6 +1,6 @@
 # School Scanner — privacy notice (DRAFT for the owner's approval)
 
-> **Status: draft. Not published, not linked from the site. The owner said on 2026-12-04 "i'm not ready for privacy notice": parked until they are. The operator's name and address are now filled in (owner, 2026-12-07: Diligent QA Limited, company number 11303851, from Companies House). Still blank: the contact email. Log retention is decided for now: indefinite (owner, 2026-12-07).** Written from what the code does on 2026-12-04, in plain language. It is not legal advice: have it read by someone who can give it (the Information Commissioner's Office, ico.org.uk, has a free privacy-notice checklist for small organisations). Items in [square brackets] need the owner's input. The last section lists what I could not check.
+> **Status: draft. Not published, not linked from the site. The owner said on 2026-12-04 "i'm not ready for privacy notice": parked until they are. The operator's name and address are now filled in (owner, 2026-12-07: Diligent QA Limited, company number 11303851, from Companies House). The contact address is hello@schoolscanner.co.uk (owner, 2026-12-07; the mailbox must exist before the notice is published). Log retention is decided: indefinite (owner, 2026-12-07).** Written from what the code does on 2026-12-04, in plain language. It is not legal advice: have it read by someone who can give it (the Information Commissioner's Office, ico.org.uk, has a free privacy-notice checklist for small organisations). The last section lists what I could not check.
 
 ---
 
@@ -9,12 +9,12 @@
 - You do not need an account, and we do not use cookies or store anything on your device.
 - We keep what you ask and a short record of how the site is used, so we can fix problems and improve it.
 - If you send feedback, we keep what you write, and your email address only if you give one.
-- IP addresses are now kept in the logs, next to your question or feedback, to keep the service secure and to see roughly where in the country it is used. [Applies once the feature `platform.log_ip` is switched on: see the owner's note 10.] We do not know who you are or what device you use, and we do not sell or share your information for advertising.
+- IP addresses are now kept in the logs, next to your question or feedback, to keep the service secure and to see roughly where in the country it is used. We do not know who you are or what device you use, and we do not sell or share your information for advertising.
 - Your question is sent to an AI service (OpenAI) and to public data services so we can build your answer.
 
 ## Who we are
 
-School Scanner is run by **Diligent QA Limited**, a private limited company registered in England and Wales (company number 11303851). Our registered office, and the address for letters, is Apollo House, Hallam Way, Whitehills Business Park, Blackpool, FY4 5FS. We decide how the information described here is used, so under UK data-protection law we are the "controller". You can contact us at [contact email].
+School Scanner is run by **Diligent QA Limited**, a private limited company registered in England and Wales (company number 11303851). Our registered office, and the address for letters, is Apollo House, Hallam Way, Whitehills Business Park, Blackpool, FY4 5FS. We decide how the information described here is used, so under UK data-protection law we are the "controller". You can contact us at hello@schoolscanner.co.uk, or through the feedback form at the bottom of any page.
 
 ## What we collect, and why
 
@@ -25,12 +25,12 @@ School Scanner is run by **Diligent QA Limited**, a private limited company regi
 | **Section ratings** (👍 / 👎): which section and which way you voted | When you press a thumb | To find the sections that help and the ones that need work. |
 | **Feedback you write**: your text, the section and rating if any, the date, the version of the site, and your email address **only if you choose to give one** | When you send feedback | To read and act on it, and to reply if you asked us to. It is copied to a private Trello board our team uses to track fixes. |
 | **A daily count to limit use**: a scrambled (hashed) form of your internet address combined with the date, and how many answers it has asked for that day | When you ask a question | So no one can run up the cost of the service. We cannot turn the scrambled value back into your address, it is different every day, and it is deleted after about three days. |
-| **Your internet (IP) address** [applies once `platform.log_ip` is switched on] | When you ask a question or send feedback: IP addresses are now kept in the logs, in the record for that request | To keep the service secure and prevent abuse, and to see roughly where in the country the service is used. We do not use it to identify you. |
+| **Your internet (IP) address** | When you ask a question or send feedback: IP addresses are now kept in the logs, in the record for that request | To keep the service secure and prevent abuse, and to see roughly where in the country the service is used. We do not use it to identify you. |
 
 ## What we do not collect
 
 - We do not use cookies, and we do not store anything in your browser.
-- We do not record your precise location, and we do not collect your name or any account details. (Your internet address is kept in the logs only as described above once that feature is on; until then it is not kept at all, apart from the scrambled daily count below.)
+- We do not record your precise location, and we do not collect your name or any account details. Your internet address is kept in the logs only, as described above.
 - We do not ask for your name, your child's name, your address or any account details, and we ask you not to put them in your question or feedback. If you do, they will be in our records until we delete them.
 - We do not use advertising or tracking services.
 
@@ -50,14 +50,14 @@ We do not sell your information. We do not share it with anyone else except wher
 
 ## How long we keep it
 
-- Usage and question records, and the IP addresses kept with them in the logs: **kept indefinitely for now.** There is no automatic end date. If this changes we will say so here.
-- Feedback cards: until the issue is resolved, then 12 months (owner's choice, 2026-12-04).
-- The scrambled daily count: about 3 days, then deleted automatically.
-- IP addresses are now kept in the logs, so they are kept for as long as the logs are: indefinitely for now (see the first line above).
+- Usage and question records, and the IP addresses kept with them in the logs: **kept indefinitely.** There is no automatic end date.
+- Feedback cards: kept indefinitely, for tracking and audit purposes.
+- The daily answer count (how many answers one visitor has asked for today, used to limit use): about 3 days, then deleted automatically.
+- IP addresses are kept in the logs, so they are kept for as long as the logs are: indefinitely.
 
 ## Your rights
 
-Under UK data-protection law you can ask us what we hold about you, ask us to correct or delete it, and object to how we use it. Because we do not know who you are, we can only find your information if you give us something to search for, such as the email address you used in feedback. Contact [contact email]. If you are not happy with how we handle your information you can complain to the Information Commissioner's Office: ico.org.uk, 0303 123 1113.
+Under UK data-protection law you can ask us what we hold about you, ask us to correct or delete it, and object to how we use it. Because we do not know who you are, we can only find your information if you give us something to search for, such as the email address you used in feedback. Contact hello@schoolscanner.co.uk, or use the feedback form at the bottom of any page. If you are not happy with how we handle your information you can complain to the Information Commissioner's Office: ico.org.uk, 0303 123 1113.
 
 ## Our legal basis
 
@@ -65,7 +65,7 @@ We use this information because it is in our legitimate interest to run, secure 
 
 ## Changes
 
-If we change this notice we will update the date below. Last updated: [date].
+If we change this notice we will update the date below. Last updated: 7 December 2026.
 
 ---
 
@@ -80,4 +80,4 @@ If we change this notice we will update the date below. Last updated: [date].
 7. **Who is the controller.** Filled in on 2026-12-07 from the owner's instruction and the Companies House record (https://find-and-update.company-information.service.gov.uk/company/11303851): **Diligent QA Limited**, private limited company, company number 11303851, status Active at the time of reading, registered office Apollo House, Hallam Way, Whitehills Business Park, Blackpool, England, FY4 5FS. Please confirm (a) this is the company that runs School Scanner and the name it should trade under, (b) that "registered in England and Wales" is right (the record shows an English registered office), and (c) the **contact email** (still blank: it should be an address on the domain, not a personal inbox, once one exists). **Data-protection fee:** organisations that handle personal data, even a little, usually have to register with the ICO and pay a yearly fee (the smallest tier is a few tens of pounds) unless an exemption applies; I cannot tell from here whether the company already pays it, so please check at ico.org.uk/fee-checker.
 8. **Third-party services.** The list matches today's code. If a service is added (for example analytics tools, payments for the paywall), this notice must change first.
 9. **Accounts, when the paywall arrives (owner, 2026-12-07: "We may need users to have an account later").** Today the notice says, correctly, that there is no account. Before any account or payment goes live, this notice must change, in the same release: (a) the short version's first line ("You do not need an account") and "What we do not collect" (it says we do not ask for account details); (b) a new row in the collection table: email address, a sign-in secret (stored only as a one-way hash, or handled entirely by a sign-in provider, whichever is built), the date the account was made, what was bought and when, and which answers an account has unlocked; (c) a new row in "Who else sees your information" for the payment provider (it takes the card details: we should never see or store them) and for any sign-in or email-sending service; (d) a retention line for accounts (kept while the account is open, then deleted on request; purchase records may have to be kept for tax, commonly six years); (e) the rights section: how to delete an account and get a copy of its data; (f) the legal basis for purchases (a contract with the customer) and for tax records (a legal duty); (g) the analytics card's "internal traffic" tag and visitor counts, if built, described honestly (no cookie is needed for them; if a cookie is ever added, a consent banner is needed first). Also: the site must keep working without an account for the free part, and the privacy notice must be linked from the page before any sign-up form exists.
-10. **Visitor addresses (owner, 2026-12-07: "I'll be storing IPs for now" and "ip logging - go for it"; and earlier "I need to know where my customers are coming from" and "change the policy wording accordingly").** The wording marked "[applies once `platform.log_ip` is switched on]" describes the feature built on 2026-12-07 and **switched off by default** (PR "platform.log_ip"): with it on, the log lines for a question and for feedback carry the visitor's address. **Before it is switched on:** (a) set the retention of the Lambda's log group (today logs are kept forever; the owner has chosen to leave retention as it is for now, 2026-12-07, and the notice says "indefinitely for now") in the AWS console; (b) publish this notice and link it from the page (the page's sentence under the form already says the question is saved); (c) check the ICO fee; (d) take the square brackets out (the notice carries no end date for addresses: per the owner they fall under the overall log retention, which the owner has set to indefinite for now, 2026-12-07). **Until then do not publish the lines about the address, and do not switch the feature on.** The reason to give is preventing abuse and keeping the service secure (a recognised legitimate interest); where the visitor comes from is the second use, so say both. If the coarse place lookup ("country, region or town, address dropped") is built later, the address lines change to the rough area and the retention could be shorter. If a hosted analytics service is chosen instead (for example a cookieless one), it needs its own row in "Who else sees your information".
+10. **Visitor addresses (owner, 2026-12-07).** The notice now says plainly that visitors' internet (IP) addresses are kept in the logs, indefinitely, and that records and feedback cards are kept indefinitely (the owner asked for "for now" and internal wording to be removed: nobody needs to know them). **The notice and the behaviour must go live together:** do not publish the notice until address logging is switched on (the switch is in `PROJECT_LOG.md`, entry "platform.log_ip", 2026-12-07), and do not switch it on before the notice is published and linked from the page. Before that day: check the ICO fee, fill in the contact email and the date. The reasons the notice gives are keeping the service secure and preventing abuse, and seeing roughly where in the country the service is used. If a coarse place lookup (country, region or town, address dropped) is built later, the address lines change to the rough area. If a hosted analytics service is chosen instead (for example a cookieless one), it needs its own row in "Who else sees your information".
