@@ -51,6 +51,6 @@ export async function resolvePlace(phrase, fetchJson) {
 
 /** Words for a place we could not find: no model is asked, nothing is invented. */
 export const NEEDS_POSTCODE = {
-  title: 'I could not find that place',
-  summary: 'I could not match that to a place in the UK, and I will not guess where you mean. Please give a postcode instead (for example NW3 4JH), or check the spelling of the area. Everything on this page is measured from a postcode, so a postcode gives the most exact answer.',
+  title: 'Place not found',
+  summary: 'That could not be matched to a place in the UK, and no guess is made about where is meant. Please give a postcode instead (for example NW3 4JH), or check the spelling of the area. Everything on this page is measured from a postcode, so a postcode gives the most exact answer.',
 };

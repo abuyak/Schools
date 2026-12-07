@@ -467,7 +467,7 @@ describe('Branch 3: B4 Connectivity from the bundled station register (real reco
   });
 
   test('says what it does not know: no timetables, frequency, lines or journey times', async () => {
-    expect((await b4()).body).toMatch(/\*\*Stations only\.\*\* We do not have timetables, how often trains run, which lines call, or journey times/);
+    expect((await b4()).body).toMatch(/\*\*Stations only\.\*\* No timetables, train frequencies, calling lines or journey times are available here/);
   });
 
   test('the model is told the nearest stations and that it has no service information', async () => {

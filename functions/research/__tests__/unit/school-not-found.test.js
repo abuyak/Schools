@@ -5,7 +5,7 @@ import { extractSchoolNames } from '../../govuk.js';
 describe('schoolNotFoundResult', () => {
   test('names what was asked, says no answer was written, and suggests what to try', () => {
     const r = schoolNotFoundResult([{ input: 'Dunsmow School', identity: null, lookupOutcome: {} }]);
-    expect(r).toMatchObject({ status: 'school_not_found', reason: 'no_match', title: "I couldn't find that school" });
+    expect(r).toMatchObject({ status: 'school_not_found', reason: 'no_match', title: 'School not found' });
     expect(r.summary).toContain('"Dunsmow School"');
     expect(r.summary).toMatch(/guess/);
     expect(r.sections[0].body).toMatch(/town or the postcode/);
@@ -32,7 +32,7 @@ describe('schoolNotFoundResult', () => {
     expect(r.summary).not.toMatch(/[<>\[\]*]/);
   });
   test('no names at all still answers sensibly', () => {
-    expect(schoolNotFoundResult([]).summary).toContain('that school');
+    expect(schoolNotFoundResult([]).summary).toMatch(/^That school could not be matched/);
   });
 });
 

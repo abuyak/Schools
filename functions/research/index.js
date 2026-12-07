@@ -56,11 +56,15 @@ const BRANCH_FILES = {
 // This file drives Call 2 for branch 1.
 const BRANCH_1_BC_FILE = 'prompt_branch_1_bc_v1.md';
 
+// Voice (feedback ticket z8HkCRTm, owner 2026-12-07): the answer never speaks as "I" or "we". One sentence, shared by every model call (both quick takes and every full prompt).
+export const VOICE_RULE = `- **Voice: write in the third person, never as "I" or "we".** Do not use I, I'm, I've, me, my, we, our or us for the assistant or the service, and do not describe what you did. State what the data or sources show, in the passive or about the thing itself: "No figure was found", "The source could not be verified", "The data does not show", "The report says" (never "I could not find", "I checked", "We did not find"). A first-person word is allowed only inside a direct quotation from a source.`;
+
 const OUTPUT_CONSTRAINTS = `
 ---
 ## Output Constraints (do not override)
 - Never ask the user clarifying questions. The user has paid for this query. Instead, make the most reasonable assumptions given the question, state them briefly at the start of the first section, and produce a complete answer based on those assumptions. If the question is genuinely unanswerable (e.g. no matching schools exist), say so clearly and redirect to the closest useful answer.
 - Return valid JSON only. No markdown fences, no prose outside the JSON object.
+${VOICE_RULE}
 - Populate the scorecard array with 4-6 key dimensions. Each item: dimension (label), rating (strong|good|mixed|weak|unknown), note (one short sentence). Do not repeat scorecard content verbatim in the sections.
 - Cite each fact inline using markdown link format: [source name](url).
 - For fee-paying schools always search for current fees. If not found on first search, try "[school name] fees" as a dedicated search.
@@ -214,6 +218,7 @@ Rules:
 - Use the official school name and local authority exactly as they appear in the pre-fetched block.
 - Do not generate any Part A, Part B, or Part C sections.
 - Never ask clarifying questions.
+${VOICE_RULE}
 - **Never include a dimension where the data is missing, NaN, or "not retrieved."** If Ofsted data exists, include it. If attendance data exists, include it. If financial data shows NaN or —, skip it. Build the scorecard from what's available, not from a fixed template. A scorecard with 3 well-supported dimensions is better than 5 with gaps.
 `;
 
@@ -247,6 +252,7 @@ Rules:
 - Do not generate any sections (no Verdict, no Comparison Table, no What Matters Most).
 - Never ask clarifying questions.
 - If the parent asked about a specific concern (SEN, sports, arts, faith, etc.), that concern must appear in the scorecard IF data exists.
+${VOICE_RULE}
 - **Never include a dimension where data is missing for either school.** If KS2 results aren't in the pre-fetched block, don't create a "Primary outcomes" row. If SEN data is missing, skip it. A scorecard with 3 solid data-backed dimensions is far better than 5 with gaps and question marks. Only rate what you can see.
 `;
 
@@ -459,8 +465,8 @@ export function schoolNotFoundResult(schools = []) {
   if (registerDown) {
     return {
       status: 'school_not_found', reason: 'register_unavailable',
-      title: "I can't check that school right now",
-      summary: `The government school register (Get Information About Schools) did not answer, so I could not look up ${named}. I have not written an answer, because without the official record it would be a guess. Please try again in a minute.`,
+      title: "The school register could not be reached",
+      summary: `The government school register (Get Information About Schools) did not answer, so ${named} could not be looked up. No answer has been written, because without the official record it would be a guess. Please try again in a minute.`,
       sections: [],
     };
   }
@@ -470,9 +476,9 @@ export function schoolNotFoundResult(schools = []) {
   const didYouMean = suggestions.slice(0, 3).map(x => `- **${x.name}**${[x.la, x.postcode].filter(Boolean).length ? ` (${[x.la, x.postcode].filter(Boolean).join(', ')})` : ''}`);
   return {
     status: 'school_not_found', reason: 'no_match',
-    title: "I couldn't find that school",
+    title: "School not found",
     suggestions: suggestions.slice(0, 3).map(x => ({ name: x.name, urn: x.urn, la: x.la, postcode: x.postcode })),
-    summary: `I could not match ${named} to a school in the government register (Get Information About Schools), so I have not written an answer: without the official record it would be a guess.`
+    summary: `${named[0].toUpperCase() + named.slice(1)} could not be matched to a school in the government register (Get Information About Schools), so no answer has been written: without the official record it would be a guess.`
       + (didYouMean.length ? `\n\n**Did you mean:**\n${didYouMean.join('\n')}\n\nType the full name to ask about it.` : ''),
     sections: [{
       heading: 'What to try',

@@ -54,6 +54,6 @@ describe('nearestPostcode', () => {
 });
 
 test('the words for an unfound place ask for a postcode and give an example', () => {
-  expect(NEEDS_POSTCODE.title).toBe('I could not find that place');
+  expect(NEEDS_POSTCODE.title).toBe('Place not found');
   expect(NEEDS_POSTCODE.summary).toMatch(/postcode/);
 });
