@@ -856,7 +856,7 @@ input[type="email"]:focus,
 }
 
 .feedback-email {
-  width: 14rem;
+  width: 16rem;
   min-width: 10rem;
   border: 1.5px solid var(--line);
   border-radius: 6px;
@@ -1186,14 +1186,15 @@ input[type="email"]:focus,
   .answer-contents { display: none; }
 }
 
-/* ── About (static text under the widget: what the service does and where the data comes from) ── */
+/* ── About (static text under the feedback form: what the service does and where the data comes from) ──
+   Small print, inside the results card so it is exactly as wide as the feedback form above it. */
 .about {
-  margin-top: 2rem;
-  padding: 0 0.25rem 1rem;
-  color: var(--ink);
-  line-height: 1.65;
-  max-width: 46rem;
+  margin-top: 1.5rem;
+  padding: 0 0.25rem;
+  font-size: 0.78rem;
+  line-height: 1.55;
+  color: var(--muted);
 }
-.about h2 { font-family: var(--sans); font-size: 1.25rem; margin: 1.5rem 0 0.5rem; }
-.about h3 { font-family: var(--sans); font-size: 1rem; margin: 1.1rem 0 0.25rem; }
-.about p { margin: 0 0 0.6rem; color: var(--muted); }
+.about h2 { font-family: var(--sans); font-size: 0.85rem; margin: 0 0 0.35rem; color: var(--ink); }
+.about h3 { font-family: var(--sans); font-size: 0.78rem; margin: 0.7rem 0 0.1rem; color: var(--ink); }
+.about p { margin: 0 0 0.3rem; }

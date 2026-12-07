@@ -226,7 +226,7 @@
     prompt_branch_1: {
       hint: "For questions like \"Is this school actually good?\"",
       fields: [
-        { id: "f-a", label: "School", placeholder: "e.g. Reigate Grammar School", max: 100, missing: "Please enter the name of the school." },
+        { id: "f-a", label: "School", placeholder: "e.g. Bexley Grammar School", max: 100, missing: "Please enter the name of the school." },
         Object.assign({ placeholder: "e.g. my daughter is creative, sporty and finds exam pressure hard" }, MATTERS)
       ],
       schools: function (v) { return [bare(v["f-a"])]; },
