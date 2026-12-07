@@ -2,6 +2,7 @@
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
+import { FEATURES } from '../../features.js';
 
 const WEB = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../../web');
 const html = fs.readFileSync(path.join(WEB, 'index.html'), 'utf8');
@@ -38,11 +39,28 @@ describe('SEO basics in index.html', () => {
     expect(data['@type']).toBe('WebApplication');
     expect(data.inLanguage).toBe('en-GB');
   });
-  test('the page has real text for search engines: one h1, section headings for the four paths and the sources, 200+ words', () => {
+  test('the page has real text for search engines: one h1, a heading for each path that is switched on and for the sources, 150+ words', () => {
     expect(html.match(/<h1[ >]/g)).toHaveLength(1);
     const about = html.match(/<section class="about"[\s\S]*?<\/section>/)[0];
-    for (const h of ['Check a school', 'Compare two schools', 'Check an area', 'Plan back-up school options', 'Where the information comes from']) expect(about).toContain(h);
-    expect(about.replace(/<[^>]+>/g, ' ').split(/\s+/).filter(Boolean).length).toBeGreaterThanOrEqual(200);
+    for (const h of ['Check a school', 'Compare two schools', 'Check an area', 'Where the information comes from']) expect(about).toContain(h);
+    expect(about.replace(/<[^>]+>/g, ' ').split(/\s+/).filter(Boolean).length).toBeGreaterThanOrEqual(150);
+  });
+  test('the page never advertises a path that is switched off (live feedback: the back-up option was listed while Branch 4 was off)', () => {
+    // Branch 4 is "Plan backup options". While it is off by default nothing in the page text, description or structured data may offer it.
+    // When it is switched on by default this fails: add the path back to the text on purpose.
+    // (the Branch 4 tab button itself is in the page and the page hides it while the feature is off, so it is left out of this check)
+    const withoutTab = html.replace(/<button[^>]*data-branch="prompt_branch_4"[^>]*>[^<]*<\/button>/, '');
+    if (FEATURES['branch.4'].default === false) expect(withoutTab).not.toMatch(/back-?up/i);
+  });
+  test('the About text sits inside the results card, so it is as wide as the feedback form, and is small print', () => {
+    const results = html.match(/<section class="results"[\s\S]*<\/section>\s*<\/main>/)[0];
+    expect(results).toContain('class="about"');
+    expect(results.indexOf('id="feedback-panel"')).toBeLessThan(results.indexOf('class="about"'));
+    expect(fs.readFileSync(path.join(WEB, 'styles.css'), 'utf8')).toMatch(/\.about \{[^}]*font-size: 0\.78rem/);
+  });
+  test('the email box shows its whole hint (a long placeholder was cut off in the narrow box)', () => {
+    const ph = html.match(/id="feedback-email"[^>]*placeholder="([^"]*)"/)[1];
+    expect(ph.length).toBeLessThanOrEqual(20);
   });
   test('the page can be indexed; the API docs page cannot', () => {
     expect(html).not.toMatch(/noindex/);
