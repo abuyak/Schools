@@ -1185,3 +1185,15 @@ input[type="email"]:focus,
 @media (max-width: 700px) {
   .answer-contents { display: none; }
 }
+
+/* ── About (static text under the widget: what the service does and where the data comes from) ── */
+.about {
+  margin-top: 2rem;
+  padding: 0 0.25rem 1rem;
+  color: var(--ink);
+  line-height: 1.65;
+  max-width: 46rem;
+}
+.about h2 { font-family: var(--sans); font-size: 1.25rem; margin: 1.5rem 0 0.5rem; }
+.about h3 { font-family: var(--sans); font-size: 1rem; margin: 1.1rem 0 0.25rem; }
+.about p { margin: 0 0 0.6rem; color: var(--muted); }
