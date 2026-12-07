@@ -5,6 +5,7 @@ import { fileURLToPath } from 'url';
 import { suggestSchools } from './school-suggest.js';
 import { plainQuotes, cleanTypedName } from './name-match.js';
 import { withTitles } from './section-titles.js';
+import { withOfficialSources } from './official-sources.js';
 import { titleWithOwnAuthority } from './title-guard.js';
 import { fetchGovDataForPrompt, renderPartA, renderPartAComparison, computeFlags, getAreaData, renderPartBArea, fetchSchoolsInArea, renderPartASchools, getOfstedData, safeFetchJson, NATIONAL_AVG, correctDeprivationRow, imdDirectionWrong } from './govuk.js';
 import { fetchCrimeSummary, crimeModelBlock } from './police-uk.js';
@@ -1015,6 +1016,7 @@ async function processCall2(job, event, body, t0) {
         partASections
       )
     )));
+    finalSections = withOfficialSources(finalSections, [govukSchool]);      // the government sources behind the tables, listed by the server
 
     if (Object.keys(partAFlags).length) {
       for (const s of finalSections) {
@@ -1094,7 +1096,7 @@ async function processCall2(job, event, body, t0) {
   // Server-render Part A tables and interleave with AI observations
   const partATables = schools.length >= 1 ? renderPartAComparison(schools) : [];
   const interleaved = interleaveVerdicts(partATables, aiSections);
-  const finalSections = tagPartLabels(normaliseComparisonTable(interleaved, schoolNames.length >= 2 ? schoolNames : qt2Title.split(/\s+vs\.?\s+/i)));
+  const finalSections = withOfficialSources(tagPartLabels(normaliseComparisonTable(interleaved, schoolNames.length >= 2 ? schoolNames : qt2Title.split(/\s+vs\.?\s+/i))), schools);
 
   const call2Searches = (call2Response.output ?? []).filter(i => i.type === 'web_search_call').map(i => i.action?.query ?? null).filter(Boolean);
   const ms = Date.now() - t0;
@@ -1544,6 +1546,7 @@ async function handleRequest(event) {
         partASections
       )
     )));
+    finalSections = withOfficialSources(finalSections, govukSchools ?? []);      // the government sources behind the tables, listed by the server
 
     // Apply deterministic flag overrides to AI-generated verdict sections.
     // partAFlags keys are like 'A5. Academic Performance'; verdict headings
@@ -1820,7 +1823,7 @@ async function handleRequest(event) {
     const br2Schools = govukResult?.schools ?? [];
     const partATables = br2Schools.length >= 1 ? renderPartAComparison(br2Schools) : [];
     const interleavedB2 = interleaveVerdicts(partATables, call2Sections);
-    let finalSections = tagPartLabels(normaliseComparisonTable(interleavedB2, br2Schools.length >= 2 ? br2Schools.map(s => s.identity?.officialName).filter(Boolean) : qt2Title.split(/\s+vs\.?\s+/i)));
+    let finalSections = withOfficialSources(tagPartLabels(normaliseComparisonTable(interleavedB2, br2Schools.length >= 2 ? br2Schools.map(s => s.identity?.officialName).filter(Boolean) : qt2Title.split(/\s+vs\.?\s+/i))), br2Schools);
 
     const ms = Date.now() - t0;
     const call2Usage = call2Response?.usage ?? {};

@@ -113,7 +113,7 @@ describe('the school cannot be found', () => {
   test('the response tells the user the school was not found, and the model is not asked to write about it', async () => {
     const r = await runScenario('b1-unknown-school');
     expect(r.body.status).toBe('school_not_found');
-    expect(r.body.title).toMatch(/couldn.t find that school/i);
+    expect(r.body.title).toBe('School not found');
     expect(r.body.summary).toMatch(/Zzqx Vwrp Academy/);
     expect(r.body.sections.map(x => x.heading)).toEqual(['What to try']);
     expect(r.modelPayloads).toHaveLength(0);
@@ -124,7 +124,7 @@ describe('the school cannot be found', () => {
     const r = await runScenario('b1-redriff-primary', { override: (e) => (/get-information-schools/.test(e.url) ? { ...e, status: 503, blob: undefined } : null) });
     expect(r.body.status).toBe('school_not_found');
     expect(r.body.reason).toBe('register_unavailable');
-    expect(r.body.title).toMatch(/can.t check that school right now/i);
+    expect(r.body.title).toBe('The school register could not be reached');
     expect(r.modelPayloads).toHaveLength(0);
   }, SLOW);
 
