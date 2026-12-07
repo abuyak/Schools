@@ -965,3 +965,6 @@ docs and stray `tests/async_test.txt`.
 ## 2026-12-07 — CORS list tightened (owner: "do the CORS lists" item 8 of `docs/security-review.md`)
 - `template.yaml`, the API's `FunctionUrlConfig.Cors`: `http://localhost:8080` and `http://127.0.0.1:8080` (the retired local server) are no longer allowed origins, and the allowed methods go from `*` to `GET` and `POST` (all the page uses; the preflight is answered by the Function URL itself). The three real origins stay: the CloudFront address, `schoolscanner.co.uk` and `www.schoolscanner.co.uk`. cfn-lint passes.
 - Checked after the deploy: see the live check below.
+
+## 2026-12-07 — Extra browser security headers (approved by the owner: "ok, merge 126") — item 13 of `docs/security-review.md`
+- `SecurityHeadersPolicy`: adds `Permissions-Policy` (camera, microphone, geolocation, payment, USB off), `Cross-Origin-Opener-Policy: same-origin` and CSP `frame-ancestors 'none'`; removes the deprecated `X-XSS-Protection`. The other headers are unchanged. cfn-lint passes. Split from the CORS change (which the owner approved first); approved afterwards, merged after the CORS deploy. Cost: none (response headers policies are free).
