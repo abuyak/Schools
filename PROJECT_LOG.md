@@ -965,3 +965,9 @@ docs and stray `tests/async_test.txt`.
 ## 2026-12-07 — CORS list tightened (owner: "do the CORS lists" item 8 of `docs/security-review.md`)
 - `template.yaml`, the API's `FunctionUrlConfig.Cors`: `http://localhost:8080` and `http://127.0.0.1:8080` (the retired local server) are no longer allowed origins, and the allowed methods go from `*` to `GET` and `POST` (all the page uses; the preflight is answered by the Function URL itself). The three real origins stay: the CloudFront address, `schoolscanner.co.uk` and `www.schoolscanner.co.uk`. cfn-lint passes.
 - Checked after the deploy: see the live check below.
+
+## 2026-12-07 — Privacy notice draft: the company and address filled in; accounts noted (owner: "Use this info as limited company and postal address ... We may need users to have an account later (when paywall is in)")
+- `docs/privacy-notice-DRAFT.md` "Who we are" now names **Diligent QA Limited** (private limited company, number 11303851, registered office Apollo House, Hallam Way, Whitehills Business Park, Blackpool, FY4 5FS), read from the Companies House page the owner gave. Still blank: the contact email and the log retention period. The notice stays a **draft**: not published and not linked from the site (the owner parked it on 2026-12-04; nothing here changes that).
+- For the owner to confirm (in the draft, item 7): that this company runs School Scanner and the trading name; "registered in England and Wales" (inferred from the English registered office); the contact email; and the ICO data-protection fee.
+- New item 9 in the draft: what must change in the notice, in the same release, when accounts and the paywall arrive (what is collected, the payment provider, retention, rights, legal basis, and "no account needed" no longer being true).
+- No code or site change; documentation only.
