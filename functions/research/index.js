@@ -4,6 +4,7 @@ import { fileURLToPath } from 'url';
 import { suggestSchools } from './school-suggest.js';
 import { plainQuotes, cleanTypedName } from './name-match.js';
 import { withTitles } from './section-titles.js';
+import { titleWithOwnAuthority } from './title-guard.js';
 import { fetchGovDataForPrompt, renderPartA, renderPartAComparison, computeFlags, getAreaData, renderPartBArea, fetchSchoolsInArea, renderPartASchools, getOfstedData, safeFetchJson, NATIONAL_AVG, correctDeprivationRow, imdDirectionWrong } from './govuk.js';
 import { fetchCrimeSummary, crimeModelBlock } from './police-uk.js';
 import { buildStationRows, stationDestinations, stationsModelBlock } from './stations.js';
@@ -1351,7 +1352,8 @@ async function handleRequest(event) {
       log('research_request', { status: 'upstream_invalid_format', httpStatus: qt1Parsed.httpStatus ?? 502, branch: body.branch, model, question: body.question.slice(0, 200), ms: Date.now() - t0 });
       return okResponse(qt1Parsed);
     }
-    const qt1Title    = qt1Parsed.title    || '';
+    // The model writes the title; the local authority in its brackets is a fact from the register (a wrong one is put right)
+    const qt1Title    = titleWithOwnAuthority(qt1Parsed.title || '', govukSchool?.identity?.la);
     const qt1Summary  = qt1Parsed.summary  || '';
     // The deprivation row comes from the data, not the model (it has read "decile 10" as the worst); a wrong direction in the prose is logged
     const imdDecile = govukSchool?.area?.imd?.imdDecile ?? null;
