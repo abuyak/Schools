@@ -21,10 +21,16 @@ describe('SEO basics in index.html', () => {
     expect(d).toMatch(/Ofsted/);
     expect(d).toMatch(/compare/i);
   });
-  test('Open Graph and Twitter tags are present and carry no absolute address (the domain is not fixed yet)', () => {
+  test('Open Graph and Twitter tags are present, and the page names its one canonical address', () => {
     for (const k of ['og:title', 'og:description', 'og:type', 'og:locale']) expect(meta('property', k)).toBeTruthy();
     expect(meta('name', 'twitter:card')).toBeTruthy();
-    expect(html).not.toMatch(/property="og:(url|image)"/);
+    expect(html).toContain('<link rel="canonical" href="https://schoolscanner.co.uk/">');
+    expect(meta('property', 'og:url')).toBe('https://schoolscanner.co.uk/');
+  });
+  test('sitemap.xml lists the home page on the canonical domain, and robots.txt points to it', () => {
+    const x = fs.readFileSync(path.join(WEB, 'sitemap.xml'), 'utf8');
+    expect(x).toContain('<loc>https://schoolscanner.co.uk/</loc>');
+    expect(fs.readFileSync(path.join(WEB, 'robots.txt'), 'utf8')).toContain('Sitemap: https://schoolscanner.co.uk/sitemap.xml');
   });
   test('schema.org JSON-LD parses and describes a web application', () => {
     const raw = html.match(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/)[1];
