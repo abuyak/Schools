@@ -17,7 +17,7 @@ import { imdPlain } from '../../govuk.js';
 
 const spec2 = loadSectionOrder('output-wiremock-branch-2-v2.md');
 const spec3 = loadSectionOrder('output-wiremock-branch-3-v1.md');
-const UNNUMBERED = new Set(['Primary Sources', 'Secondary Sources']);
+const UNNUMBERED = new Set(['Official Sources', 'Primary Sources', 'Secondary Sources']);   // the sources sections carry no A/B/C number
 
 // A scenario parses ~2 MB of recorded pages and a PDF, so it takes a few seconds. Run each at most once per file,
 // and never overlap two (they swap the global fetch).
