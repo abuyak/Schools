@@ -37,6 +37,12 @@ listed in "Needs the owner's eyes", because it cannot be checked from the code. 
 | 15 | The page reaches only the API | `connect-src 'self' https://*.lambda-url.eu-west-2.on.aws`: any Lambda URL in London, not only ours. Tightening it to our own URL means a template parameter and a redeploy whenever the URL changes. | parked (low risk: the page's own script is the only thing running) |
 | 16 | `api-docs.html` | Marked `noindex`, disallowed in `robots.txt`. It is documentation only. | pass |
 
+## The website bucket
+
+| # | Item | Finding | Status |
+|---|---|---|---|
+| 19 | The bucket is public and the site can be read straight from S3 | Everything in `school-scanner-web` is world-readable (bucket policy `Principal: "*"`, Block Public Access off). Nothing secret is in it (the deploy copies `web/` and leaves out `admin/`), so today this exposes nothing that is not already on the site. The harm is: (a) the same pages are served from three S3 addresses without the security headers or a custom domain (a visitor or a search engine can land on a copy that CloudFront's protections do not cover; the page's canonical link tells Google which copy counts, which is why it matters that the link is there); (b) anything ever put in that bucket by mistake is public at once; (c) any future protection placed at CloudFront (a password on a test site, a firewall) can be walked around by going to S3. The standard fix is a private bucket that only CloudFront may read (an origin access control, OAC): Block Public Access on, the bucket policy replaced by one that names this distribution. The distribution is not in `template.yaml`, so it is a set of console steps by the owner (about 15 minutes; no downtime if done in the right order); the order is in the delivery card. | proposed as its own card; owner's console steps |
+
 ## Logs and privacy
 
 | # | Item | Finding | Status |
@@ -50,7 +56,7 @@ These are quick checks in the console. If any is not as described, tell me and I
 
 1. **Root user has MFA**, and daily work is done with a separate user (IAM Identity Center or an IAM user), not root. IAM > Dashboard shows "Add MFA for root user" if it is missing.
 2. **Spending limits.** (a) *AWS*: **done**: the account has "My Monthly Cost Budget", US$10 a month, healthy, $0.77 spent so far (the owner's screenshot, 2026-12-07). Check that it emails you (open it > Alert thresholds: at least one alert at 80% or "forecasted 100%" with your address). (b) **OpenAI, which is where the real money goes and which an AWS budget cannot see**: at 1.5 to 5.5 US cents an answer, the 500-a-day cap allows $7.50 to $27 a day (up to about $800 in a month if every day hit the cap). In the OpenAI dashboard set a **monthly spend limit** (Settings > Limits) with an email alert below it, so a surprise stops at a number you chose. Tell me the limit you pick and I will make the site say "back tomorrow" instead of an error if OpenAI refuses.
-3. **The website bucket (`school-scanner-web`) is not public**: S3 > the bucket > Permissions: "Block all public access" should be ON and access should come only through CloudFront (an origin access control). If the bucket policy names `Principal: "*"`, tell me.
+3. **The website bucket (`school-scanner-web`) is not public**: **checked by the owner, 2026-12-07: it IS public** ("Block all public access" is Off; the bucket policy `PublicReadGetObject` allows anyone to read every object). Confirmed from here: `https://school-scanner-web.s3.eu-west-2.amazonaws.com/index.html`, the `s3.amazonaws.com` form and the `s3-website` address all return the page, with none of the security headers CloudFront adds. See item 19.
 4. **The deploy role** (the one named in the GitHub secret `AWS_DEPLOY_ROLE_ARN`): its trust policy should name only this repository and the `master` branch (`repo:abuyak/Schools:ref:refs/heads/master`), not `*`. Pull-request runs must not be able to assume it. (The workflow only needs the role for the deploy job, which runs only on master.)
 5. **Domain**: Route 53 > Registered domains > schoolscanner.co.uk: auto-renew ON, transfer lock ON. DNSSEC is optional (Route 53 > the hosted zone > DNSSEC signing); skip unless wanted.
 6. **Email on the domain**: none exists yet. When it does, add SPF, DKIM and DMARC records so nobody can send mail as you; I will give the exact records then.
@@ -61,5 +67,5 @@ These are quick checks in the console. If any is not as described, tell me and I
 
 * Fixed and merged: item 4 (constant-time admin key).
 * Proposed, not merged because it edits `template.yaml` (needs the owner's yes): items 8 and 13.
-* New cards: "Move the OpenAI and admin keys to SecureString parameters read at start-up" (item 9) and, as notes on existing cards, the privacy sentence (item 17).
+* New cards: "Make the website bucket private (CloudFront origin access control)" (item 19) and "Move the OpenAI and admin keys to SecureString parameters read at start-up" (item 9) and, as notes on existing cards, the privacy sentence (item 17).
 * Parked with reasons: 3, 14, 15.
