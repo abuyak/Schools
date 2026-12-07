@@ -97,10 +97,6 @@ Resources:
           ReferrerPolicy:
             ReferrerPolicy: strict-origin-when-cross-origin
             Override: true
-          XSSProtection:
-            ModeBlock: true
-            Protection: true
-            Override: true
           ContentSecurityPolicy:
             ContentSecurityPolicy: >-
               default-src 'none';
@@ -109,8 +105,17 @@ Resources:
               img-src 'self' data:;
               connect-src 'self' https://*.lambda-url.eu-west-2.on.aws;
               form-action 'self';
-              base-uri 'self'
+              base-uri 'self';
+              frame-ancestors 'none'
             Override: true
+        CustomHeadersConfig:
+          Items:
+            - Header: Permissions-Policy
+              Value: camera=(), microphone=(), geolocation=(), payment=(), usb=()
+              Override: true
+            - Header: Cross-Origin-Opener-Policy
+              Value: same-origin
+              Override: true
 
   # Daily answer counters (rate-limit.js): one row per visitor-day (a hash, never the address) and one per site-day; rows expire by themselves.
   RateLimitTable:
@@ -147,10 +152,9 @@ Resources:
             - "https://d3jaoys6w4aver.cloudfront.net"
             - "https://schoolscanner.co.uk"            # the owner's domain (docs/domain-setup.md): allowed ahead of time, used once it points at CloudFront
             - "https://www.schoolscanner.co.uk"
-            - "http://localhost:8080"
-            - "http://127.0.0.1:8080"
           AllowMethods:
-            - "*"
+            - GET
+            - POST
           AllowHeaders:
             - Content-Type
             - Accept
