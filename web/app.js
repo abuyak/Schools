@@ -350,12 +350,66 @@
 
   var RATING_LABELS = { strong: "Strong", good: "Good", mixed: "Mixed", weak: "Weak", unknown: "?" };
 
+  // "What is this?" taps (glossary.js): a small button next to a term that opens a plain-English explanation written by hand, never by the model.
+  var glossarySeq = 0;
+  function glossaryTap(parent, buttonText, ariaLabel, buildPanel) {
+    var id = "gl-" + (++glossarySeq);
+    var btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "what-is";
+    btn.setAttribute("aria-expanded", "false");
+    btn.setAttribute("aria-controls", id);
+    if (ariaLabel) btn.setAttribute("aria-label", ariaLabel);
+    btn.textContent = buttonText;
+    var panel = document.createElement("span");
+    panel.className = "what-is-text";
+    panel.id = id;
+    panel.hidden = true;
+    buildPanel(panel);
+    btn.addEventListener("click", function (e) {
+      e.preventDefault();
+      var open = panel.hidden;
+      panel.hidden = !open;
+      btn.setAttribute("aria-expanded", open ? "true" : "false");
+    });
+    parent.appendChild(document.createTextNode(" "));
+    parent.appendChild(btn);
+    parent.appendChild(panel);
+  }
+  // `label` is the text that carries the term; `seen` stops the same term being offered twice in one scorecard or table
+  function addGlossary(el, label, inTable, seen) {
+    var G = window.SS_GLOSSARY;
+    if (!G) return;
+    var t = G.find(label, inTable, seen);
+    if (!t) return;
+    glossaryTap(el, "What is this?", "What is " + t.name + "?", function (panel) { panel.textContent = t.text; });
+  }
+  function addRatingKey(container) {
+    var G = window.SS_GLOSSARY;
+    if (!G) return;
+    var key = document.createElement("div");
+    key.className = "scorecard-key";
+    glossaryTap(key, "What do these ratings mean?", null, function (panel) {
+      G.ratingKey.forEach(function (pair) {
+        var line = document.createElement("span");
+        line.className = "what-is-line";
+        var b = document.createElement("strong");
+        b.textContent = pair[0];
+        line.appendChild(b);
+        line.appendChild(document.createTextNode(": " + pair[1]));
+        panel.appendChild(line);
+      });
+    });
+    container.appendChild(key);
+  }
+
   function renderScorecard(items) {
     scorecardEl.replaceChildren();
     if (!items || items.length === 0) {
       scorecardEl.hidden = true;
       return;
     }
+    var seenTerms = {};
     items.forEach(function (item) {
       var row = document.createElement("div");
       row.className = "scorecard-row";
@@ -372,12 +426,14 @@
       var note = document.createElement("span");
       note.className = "scorecard-note";
       appendTextWithLinks(note, item.note || "");
+      addGlossary(note, (item.dimension || "") + " " + (item.note || ""), false, seenTerms);
 
       row.appendChild(dim);
       row.appendChild(badge);
       row.appendChild(note);
       scorecardEl.appendChild(row);
     });
+    addRatingKey(scorecardEl);
     scorecardEl.hidden = false;
   }
 
@@ -483,6 +539,7 @@
     var colCount = 0;
     var isEvidenceTable = false; // only C1 has "Evidence level" column
     var bandCols = [];           // area school table: columns whose cells start with a band word get a colour chip
+    var tableTerms = {};         // each glossary term is offered once per table
 
     tableLines.forEach(function (line, i) {
       if (isTableSeparator(line)) return;
@@ -529,6 +586,7 @@
           }
           if (bandCols.indexOf(ci) !== -1 && appendBandChip(td, cell)) { tr.appendChild(td); return; }
           appendTextWithLinks(td, cell);
+          if (ci === 0 && colCount >= 2 && !isEvidenceTable) addGlossary(td, cell, true, tableTerms);      // the row label: "Attainment 8 score", "Progress score (VA)"
           tr.appendChild(td);
         });
         tbody.appendChild(tr);
