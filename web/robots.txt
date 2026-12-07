@@ -1,3 +1,5 @@
 User-agent: *
 Allow: /
 Disallow: /api-docs.html
+
+Sitemap: https://schoolscanner.co.uk/sitemap.xml
