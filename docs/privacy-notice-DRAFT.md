@@ -1,6 +1,6 @@
 # School Scanner — privacy notice (DRAFT for the owner's approval)
 
-> **Status: draft. Not published, not linked from the site. The owner said on 2026-12-04 "i'm not ready for privacy notice": parked until they are. The operator's name and address are now filled in (owner, 2026-12-07: Diligent QA Limited, company number 11303851, from Companies House). Still blank: the contact email. Log retention is decided: indefinite (owner, 2026-12-07).** Written from what the code does on 2026-12-04, in plain language. It is not legal advice: have it read by someone who can give it (the Information Commissioner's Office, ico.org.uk, has a free privacy-notice checklist for small organisations). Items in [square brackets] need the owner's input. The last section lists what I could not check.
+> **Status: draft. Not published, not linked from the site. The owner said on 2026-12-04 "i'm not ready for privacy notice": parked until they are. The operator's name and address are now filled in (owner, 2026-12-07: Diligent QA Limited, company number 11303851, from Companies House). The contact address is hello@schoolscanner.co.uk (owner, 2026-12-07; the mailbox must exist before the notice is published). Log retention is decided: indefinite (owner, 2026-12-07).** Written from what the code does on 2026-12-04, in plain language. It is not legal advice: have it read by someone who can give it (the Information Commissioner's Office, ico.org.uk, has a free privacy-notice checklist for small organisations). Items in [square brackets] need the owner's input. The last section lists what I could not check.
 
 ---
 
@@ -14,7 +14,7 @@
 
 ## Who we are
 
-School Scanner is run by **Diligent QA Limited**, a private limited company registered in England and Wales (company number 11303851). Our registered office, and the address for letters, is Apollo House, Hallam Way, Whitehills Business Park, Blackpool, FY4 5FS. We decide how the information described here is used, so under UK data-protection law we are the "controller". You can contact us at [contact email].
+School Scanner is run by **Diligent QA Limited**, a private limited company registered in England and Wales (company number 11303851). Our registered office, and the address for letters, is Apollo House, Hallam Way, Whitehills Business Park, Blackpool, FY4 5FS. We decide how the information described here is used, so under UK data-protection law we are the "controller". You can contact us at hello@schoolscanner.co.uk, or through the feedback form at the bottom of any page.
 
 ## What we collect, and why
 
@@ -57,7 +57,7 @@ We do not sell your information. We do not share it with anyone else except wher
 
 ## Your rights
 
-Under UK data-protection law you can ask us what we hold about you, ask us to correct or delete it, and object to how we use it. Because we do not know who you are, we can only find your information if you give us something to search for, such as the email address you used in feedback. Contact [contact email]. If you are not happy with how we handle your information you can complain to the Information Commissioner's Office: ico.org.uk, 0303 123 1113.
+Under UK data-protection law you can ask us what we hold about you, ask us to correct or delete it, and object to how we use it. Because we do not know who you are, we can only find your information if you give us something to search for, such as the email address you used in feedback. Contact hello@schoolscanner.co.uk, or use the feedback form at the bottom of any page. If you are not happy with how we handle your information you can complain to the Information Commissioner's Office: ico.org.uk, 0303 123 1113.
 
 ## Our legal basis
 
@@ -65,7 +65,7 @@ We use this information because it is in our legitimate interest to run, secure 
 
 ## Changes
 
-If we change this notice we will update the date below. Last updated: [date].
+If we change this notice we will update the date below. Last updated: 7 December 2026.
 
 ---
 
