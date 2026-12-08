@@ -1,4 +1,4 @@
-/** platform.log_ip: the visitor's internet address in the log lines for feedback (and questions), OFF by default. */
+/** platform.log_ip: the visitor's internet address in the log lines for feedback (and questions). ON by default since 2026-12-08 (with the privacy notice). */
 import { handler } from '../../index.js';
 import { flagTest } from '../support/flag-test.js';
 
@@ -36,12 +36,16 @@ describe('platform.log_ip: the address in the feedback log line', () => {
       expect(lines.some(l => l.event === 'fake')).toBe(false);
     }
   });
-  flagTest('platform.log_ip', 'off', 'off (and by default): no address anywhere in any log line', async () => {
-    for (const features of ['platform.log_ip:off', undefined, 'defaults']) {
+  flagTest('platform.log_ip', 'off', 'switched off (FEATURES=platform.log_ip:off): no address anywhere in any log line', async () => {
+    const lines = await sendFeedback(IP, 'platform.log_ip:off');
+    expect(lines.find(l => l.event === 'feedback')).toBeDefined();
+    expect(JSON.stringify(lines)).not.toContain(IP);
+    expect(lines.some(l => 'ip' in l)).toBe(false);
+  });
+  test('it is ON by default (released with the privacy notice on 2026-12-08): with no setting at all, or "defaults", the address is logged', async () => {
+    for (const features of [undefined, 'defaults']) {
       const lines = await sendFeedback(IP, features);
-      expect(lines.find(l => l.event === 'feedback')).toBeDefined();
-      expect(JSON.stringify(lines)).not.toContain(IP);
-      expect(lines.some(l => 'ip' in l)).toBe(false);
+      expect(lines.find(l => l.event === 'feedback')).toMatchObject({ ip: IP });
     }
   });
 });
