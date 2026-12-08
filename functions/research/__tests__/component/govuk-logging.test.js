@@ -59,6 +59,8 @@ async function loadGovuk({ verbose = false } = {}) {
       getGiasSchool: jest.fn().mockReturnValue(null),
       getGiasMeta: jest.fn().mockReturnValue(null),
       haversineMiles: jest.fn().mockReturnValue(0),
+      fetchSubjectEntries: jest.fn().mockReturnValue(null),       // govuk.js re-exports these two from local-data.js
+      fetchKS5SubjectEntries: jest.fn().mockReturnValue(null),
     }));
     mod = await import('../../govuk.js');
   });

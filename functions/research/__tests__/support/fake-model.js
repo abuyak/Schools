@@ -33,12 +33,13 @@ const sectionsFor = (branch, { withB5 = false } = {}) => {
 };
 
 /**
- * @param {{branch:string, quickTake?:object|'malformed'|number, analysis?:object|'malformed'|number}} script
+ * @param {{branch:string, quickTake?:object|'malformed'|number, analysis?:object|'malformed'|number, planner?:object|'malformed'|number}} script
+ *   planner: the tailoring plan the planner call returns (see tailoring.js validatePlan)
  *   quickTake / analysis: an object overrides the default JSON; 'malformed' returns text that is not JSON;
  *   a number returns that HTTP status (e.g. 429, 500).
  * @returns {(payload:object)=>Response} for installHttp({ model })
  */
-export function fakeModel({ branch, names, quickTake, analysis } = {}) {
+export function fakeModel({ branch, names, quickTake, analysis, planner } = {}) {
   let analysisCalls = 0;            // `analysis` may be an ARRAY: the research call's reply on each attempt in turn (the last one repeats)
   const calls = [];
   const payloads = [];   // what each model call was sent, in order (to test what the model is fed)
@@ -53,6 +54,11 @@ export function fakeModel({ branch, names, quickTake, analysis } = {}) {
     if (typeof payload?.instructions === 'string' && /^Extract (all )?school name/i.test(payload.instructions)) {
       calls.push('names');
       return ok(names ?? []);
+    }
+    // the tailoring planner (tailoring.js) is recognised by its instructions: it returns the scripted plan, or an empty one
+    if (typeof payload?.instructions === 'string' && /^You plan which facts a UK school-search answer needs/i.test(payload.instructions)) {
+      calls.push('planner');
+      return respond(planner, { facts: [], rank: null, not_covered: [] });
     }
     const isQuickTake = payload?.tool_choice === 'none';
     calls.push(isQuickTake ? 'call1' : 'call2');

@@ -6,6 +6,7 @@ import { suggestSchools } from './school-suggest.js';
 import { plainQuotes, cleanTypedName } from './name-match.js';
 import { withTitles } from './section-titles.js';
 import { withOfficialSources } from './official-sources.js';
+import { mattersFrom, planTailoring, applyTailoring, renderRankedList, renderWishes, forTier, coveredWords, scrubInabilityClaims, tailoringModelBlock } from './tailoring.js';
 import { titleWithOwnAuthority } from './title-guard.js';
 import { fetchGovDataForPrompt, renderPartA, renderPartAComparison, computeFlags, getAreaData, renderPartBArea, fetchSchoolsInArea, renderPartASchools, getOfstedData, safeFetchJson, NATIONAL_AVG, correctDeprivationRow, imdDirectionWrong } from './govuk.js';
 import { fetchCrimeSummary, crimeModelBlock } from './police-uk.js';
@@ -1875,6 +1876,7 @@ async function handleRequest(event) {
   let b5Facts = '';         // the facts text handed to the model for B5 (to check what it wrote against)
   let partASections = null;  // Branch 3 server-rendered A2 school list
   let areaAssessment = null; // Branch 3: the computed critical reading of that table (area-schools.js assessArea)
+  let tailoringUse = null;    // Branch 3: { plan, t, tier } once the parent's wishes have been planned and looked up (branch.3.tailoring)
   let shortlistShown = false; // Branch 3: A3 "Where to look first" was built in code (branch.3.shortlist)
   let areaSourcesUsed = null; // Branch 3: which government sources actually fed the tables (for the C4 sources list)
 
@@ -1894,6 +1896,9 @@ async function handleRequest(event) {
   if (body.branch === 'prompt_branch_3') {
     try {
       const govukT0 = Date.now();
+      // What matters to the parent (branch.3.tailoring): a small model plans which facts the wishes need. Started NOW so it runs while the schools are fetched.
+      const matters = isOn(features, 'branch.3.tailoring') ? mattersFrom(body.question) : '';
+      const planP = matters ? planTailoring({ matters, apiKey, baseUrl, model: process.env.OPENAI_PLANNER_MODEL || model, log }) : Promise.resolve(null);
       // Extract a UK postcode from the question.
       let postcode = null;
       const fullPcMatch = body.question?.match(/\b([A-Z]{1,2}\d{1,2}[A-Z]?)\s*(\d[A-Z]{2})\b/i);
@@ -1979,7 +1984,13 @@ async function handleRequest(event) {
                   log('area_further_out', { missing, found: furtherRows.length });
                 } catch (err) { log('area_further_out_error', { error: String(err?.message ?? err).slice(0, 160) }); furtherRows = null; }
               }
-              const a2Section = renderAreaSchools(rows, { where: whereLabel, walkingAvailable, walkingReason, widened, origin, further: furtherRows ?? [] });
+              const plan = matters ? await planP : null;
+              const tailoring = plan ? applyTailoring(plan, rows, furtherRows ?? []) : null;
+              // FREE or FULL (platform.paywall): the free answer shows no extra columns and no ranked list, only the wish lines; it is a true subset of the full one
+              const tier = isOn(features, 'platform.paywall') ? 'free' : 'full';
+              const shown = forTier(tailoring, tier);
+              if (tailoring) tailoringUse = { plan, t: shown, tier };
+              const a2Section = renderAreaSchools(rows, { where: whereLabel, walkingAvailable, walkingReason, widened, origin, further: furtherRows ?? [], extra: shown?.columns ?? [] });
               if (a2Section) {
                 a2Section._partLabel = 'Part A — Official Record';
                 partASections = [a2Section];
@@ -1991,6 +2002,12 @@ async function handleRequest(event) {
                   shortlistShown = true;
                   instructions += shortlistModelBlock(a3Section);
                 }
+                // The parent's own priority: a ranked list by the one figure they asked about (code, never the model), and what the model may say about it
+                const ranked = renderRankedList(shown, { walkingAvailable });
+                if (ranked) partASections.push(ranked);
+                const wishes = renderWishes(plan, tailoring, tier);
+                if (wishes) partASections.push(wishes);
+                if (tailoring && (tailoring.columns.length || tailoring.unmet.length)) instructions += tailoringModelBlock(matters, tailoring, [...rows, ...(furtherRows ?? [])], tier);
                 areaAssessment = assessArea(rows, furtherRows);
                 log('area_schools_ok', { where, candidates: candidates.length, banded: rows.filter(r => r.bands?.overall).length, walkingAvailable, widened });
               }
@@ -2079,6 +2096,15 @@ async function handleRequest(event) {
   }
 
   const result = parseOpenAIResponse(apiResponse);
+
+  // Whatever the model wrote, a sentence saying it cannot see a fact we hold (or are keeping for the full report) is taken out: the wish lines say the true thing
+  if (tailoringUse) {
+    const words = coveredWords(tailoringUse.plan, { columns: tailoringUse.tier === 'full' ? tailoringUse.t.columns : [], withheld: tailoringUse.t.withheld ?? [] });
+    let removed = 0;
+    if (typeof result.summary === 'string') { const r = scrubInabilityClaims(result.summary, words); result.summary = r.text; removed += r.removed; }
+    for (const sec of result.sections ?? []) { if (typeof sec.body === 'string') { const r = scrubInabilityClaims(sec.body, words); sec.body = r.text; removed += r.removed; } }
+    if (removed) log('inability_claim_removed', { count: removed, tier: tailoringUse.tier });
+  }
 
   // Branch 3: the headline and scorecard are COMPUTED from the table (the model's were too kind), and "Child fit" is not a table row
   if (areaAssessment) {
