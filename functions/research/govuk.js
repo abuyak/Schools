@@ -17,7 +17,7 @@
 
 import { readFileSync } from 'fs';
 import { getEesSchoolPerformance, getEesLookup, KS4_LA_COLUMNS } from './ees-school.js';
-import { getSchoolEthnicity, findSchoolsNear } from './local-data.js';
+import { getSchoolEthnicity, findSchoolsNear, fetchSubjectEntries, fetchKS5SubjectEntries } from './local-data.js';
 import { SCHOOL_WORDS, plainQuotes, withoutMatters, wordSimilarity, sameWord, distinctiveWords } from './name-match.js';
 import { PART_A_NAMES as PART_A } from './section-titles.js';   // the section names live in section-titles.js (the page's titles are built from them too)
 export { SCHOOL_WORDS, plainQuotes, withoutMatters, wordSimilarity, sameWord, distinctiveWords };
@@ -2577,41 +2577,8 @@ export async function getLAPerformanceKS5(laCode) {
   return Object.keys(result).length ? result : null;
 }
 
-// ─── KS4 Subject entries (bundled EES CSV lookup) ─────────────────────────
-
-let _subjectEntriesIndex = null;
-
-function loadSubjectEntriesIndex() {
-  if (!_subjectEntriesIndex) {
-    const path = new URL('./sources/subject-entries-by-urn.json', import.meta.url);
-    _subjectEntriesIndex = JSON.parse(readFileSync(path, 'utf8'));
-  }
-  return _subjectEntriesIndex;
-}
-
-export function fetchSubjectEntries(urn) {
-  if (!urn) return null;
-  const index = loadSubjectEntriesIndex();
-  return index[String(urn)] || null;
-}
-
-// ─── KS5 Subject entries (bundled EES CSV lookup) ─────────────────────────
-
-let _ks5SubjectIndex = null;
-
-function loadKS5SubjectIndex() {
-  if (!_ks5SubjectIndex) {
-    const path = new URL('./sources/ks5-subject-entries-by-urn.json', import.meta.url);
-    _ks5SubjectIndex = JSON.parse(readFileSync(path, 'utf8'));
-  }
-  return _ks5SubjectIndex;
-}
-
-export function fetchKS5SubjectEntries(urn) {
-  if (!urn) return null;
-  const index = loadKS5SubjectIndex();
-  return index[String(urn)] || null;
-}
+// ─── KS4 and KS5 subject entries: the bundled lookups live in local-data.js (the tailoring step uses them too) ───
+export { fetchSubjectEntries, fetchKS5SubjectEntries };
 
 export async function getFinancialData(urn) {
   const [spendRes, censusRes] = await Promise.allSettled([

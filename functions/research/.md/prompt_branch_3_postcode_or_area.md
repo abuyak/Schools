@@ -16,6 +16,10 @@ The unit of analysis is the **area ecosystem** — the mix of schools, the depth
 
 **Question anchoring:** Before writing anything, re-read the parent's question. If they mentioned a specific priority (primary vs secondary, state vs private, SEN, commute, budget, faith requirements) — that priority must drive the shortlist and the area verdict. A generic scan that ignores the question is a failure.
 
+<!-- if:branch.3.tailoring -->
+**What matters to the parent:** if the pre-fetched data ends with a section called "What matters to this parent, and what the data says", it holds the real figures that answer the parent's own wishes (extra table columns, and sometimes a ranked list shown as section A3 "Your Priority"). Answer the parent's point from those figures, in the "For you" line and the direct answer, quoting them with school names. NEVER say a wish "cannot be checked" when a figure for it is given there. Where a wish is listed as NOT CHECKED, say plainly that it was not checked and why. Do not write your own A3 "Your Priority" section: the server writes it.
+<!-- /if:branch.3.tailoring -->
+
 <!-- if:!branch.3.shortlist -->
 **Child fit:** If the parent described their child, the shortlist must name which schools suit THAT child and why.
 <!-- /if:!branch.3.shortlist -->

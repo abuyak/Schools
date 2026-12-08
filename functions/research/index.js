@@ -6,6 +6,7 @@ import { suggestSchools } from './school-suggest.js';
 import { plainQuotes, cleanTypedName } from './name-match.js';
 import { withTitles } from './section-titles.js';
 import { withOfficialSources } from './official-sources.js';
+import { mattersFrom, planTailoring, applyTailoring, renderRankedList, tailoringModelBlock } from './tailoring.js';
 import { titleWithOwnAuthority } from './title-guard.js';
 import { fetchGovDataForPrompt, renderPartA, renderPartAComparison, computeFlags, getAreaData, renderPartBArea, fetchSchoolsInArea, renderPartASchools, getOfstedData, safeFetchJson, NATIONAL_AVG, correctDeprivationRow, imdDirectionWrong } from './govuk.js';
 import { fetchCrimeSummary, crimeModelBlock } from './police-uk.js';
@@ -1894,6 +1895,9 @@ async function handleRequest(event) {
   if (body.branch === 'prompt_branch_3') {
     try {
       const govukT0 = Date.now();
+      // What matters to the parent (branch.3.tailoring): a small model plans which facts the wishes need. Started NOW so it runs while the schools are fetched.
+      const matters = isOn(features, 'branch.3.tailoring') ? mattersFrom(body.question) : '';
+      const planP = matters ? planTailoring({ matters, apiKey, baseUrl, model: process.env.OPENAI_PLANNER_MODEL || model, log }) : Promise.resolve(null);
       // Extract a UK postcode from the question.
       let postcode = null;
       const fullPcMatch = body.question?.match(/\b([A-Z]{1,2}\d{1,2}[A-Z]?)\s*(\d[A-Z]{2})\b/i);
@@ -1979,7 +1983,9 @@ async function handleRequest(event) {
                   log('area_further_out', { missing, found: furtherRows.length });
                 } catch (err) { log('area_further_out_error', { error: String(err?.message ?? err).slice(0, 160) }); furtherRows = null; }
               }
-              const a2Section = renderAreaSchools(rows, { where: whereLabel, walkingAvailable, walkingReason, widened, origin, further: furtherRows ?? [] });
+              const plan = matters ? await planP : null;
+              const tailoring = plan ? applyTailoring(plan, rows, furtherRows ?? []) : null;
+              const a2Section = renderAreaSchools(rows, { where: whereLabel, walkingAvailable, walkingReason, widened, origin, further: furtherRows ?? [], extra: tailoring?.columns ?? [] });
               if (a2Section) {
                 a2Section._partLabel = 'Part A — Official Record';
                 partASections = [a2Section];
@@ -1991,6 +1997,10 @@ async function handleRequest(event) {
                   shortlistShown = true;
                   instructions += shortlistModelBlock(a3Section);
                 }
+                // The parent's own priority: a ranked list by the one figure they asked about (code, never the model), and what the model may say about it
+                const ranked = renderRankedList(tailoring, { walkingAvailable });
+                if (ranked) partASections.push(ranked);
+                if (tailoring && (tailoring.columns.length || tailoring.unmet.length)) instructions += tailoringModelBlock(matters, tailoring, [...rows, ...(furtherRows ?? [])]);
                 areaAssessment = assessArea(rows, furtherRows);
                 log('area_schools_ok', { where, candidates: candidates.length, banded: rows.filter(r => r.bands?.overall).length, walkingAvailable, widened });
               }

@@ -142,3 +142,19 @@ export function getGiasMeta() {
   const index = loadGiasIndex();
   return index._meta ?? null;
 }
+
+// ── GCSE and A-level subject entries per school (bundled EES CSV lookups; scripts/build-*subject-entries-index.mjs) ──
+// [{ subject, qualification, entries, grade7Plus, grade7PlusPct }, ...] for one school, or null when the school is not in the index.
+const _subjectIndexes = {};
+function loadSubjectIndex(file) {
+  if (!_subjectIndexes[file]) _subjectIndexes[file] = JSON.parse(readFileSync(new URL(`./sources/${file}`, import.meta.url), 'utf8'));
+  return _subjectIndexes[file];
+}
+export function fetchSubjectEntries(urn) {
+  if (!urn) return null;
+  return loadSubjectIndex('subject-entries-by-urn.json')[String(urn)] || null;
+}
+export function fetchKS5SubjectEntries(urn) {
+  if (!urn) return null;
+  return loadSubjectIndex('ks5-subject-entries-by-urn.json')[String(urn)] || null;
+}

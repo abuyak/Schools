@@ -508,21 +508,25 @@ function schoolCell(r) {
 }
 
 /** The A2 section: intro, one sorted table, criteria and distance notes. */
-export function renderAreaSchools(rows, { where, walkingAvailable, walkingReason, widened = false, origin = '', further = [] }) {
+export function renderAreaSchools(rows, { where, walkingAvailable, walkingReason, widened = false, origin = '', further = [], extra = [] }) {
   if (!rows.length) return null;
   const lines = [];
   const scored = rows.filter(isBanded).length;
   if (origin) lines.push(`_${origin}_\n`);
   lines.push(`${rows.length} schools within ${widened ? '2 miles' : 'a mile'} of ${where} as the crow flies (${scored} schools banded; the rest are listed, not scored). Sorted by phase, then by walking distance, which is the number that matters.\n`);
-  lines.push('| School | Phase · ages | Walk | Inspection | Results | Overall |');
-  lines.push('|---|---|---:|---|---|---|');
+  // Extra columns the tailoring step asked for (the parent's "what matters"): one per fact, after the standard ones; a school without the figure shows a dash
+  const extraHead = extra.map(c => ` ${c.header} |`).join('');
+  const extraSep = extra.map(() => '---|').join('');
+  const extraCells = (r) => extra.map(c => ` ${c.cells.get(r.urn) ?? '—'} |`).join('');
+  lines.push(`| School | Phase · ages | Walk | Inspection | Results | Overall |${extraHead}`);
+  lines.push(`|---|---|---:|---|---|---|${extraSep}`);
   const cellsOf = (r) => {
     const sc = isBanded(r);
     return `${sc ? inspectionCell(r) : '—'} | ${sc ? resultsCell(r) : '—'} | ${sc ? (r.bands.overall ? `${cap(r.bands.overall)}${r.bands.basis === 'both' ? '' : ` (${r.bands.basis})`}` : '—') : 'not scored'}`;
   };
   for (const r of rows) {
     const phase = `${r.label}${r.ages ? ` · ${r.ages}` : ''}`;
-    lines.push(`| ${schoolCell(r)} | ${phase} | ${walkCell(r, walkingAvailable)} | ${cellsOf(r)} |`);
+    lines.push(`| ${schoolCell(r)} | ${phase} | ${walkCell(r, walkingAvailable)} | ${cellsOf(r)} |${extraCells(r)}`);
   }
   lines.push('');
   if (rows.some(r => r.detour)) lines.push('⚠ The walk is at least 1.5 times the straight-line distance (a river, railway or tunnel is in the way), so it is further than it looks on a map.\n');
@@ -532,9 +536,9 @@ export function renderAreaSchools(rows, { where, walkingAvailable, walkingReason
     const phases = [...new Set(further.map(r => (/^(primary)$/.test(r.group) ? 'primary' : 'secondary')))];
     lines.push(`**Nearest state ${phases.join(' and ')} schools, ${RADIUS_MILES} to ${FURTHER_MILES} miles away**`);
     lines.push(`_There is no state ${phases.join(' or ')} school within a mile, so the nearest are listed here, with the same bands. Distances are straight-line, not walking routes: the real journey is longer and takes a bus or a bike. These are used for the area ratings, which are capped at Good because they are not within walking reach._\n`);
-    lines.push('| School | Phase · ages | Distance | Inspection | Results | Overall |');
-    lines.push('|---|---|---:|---|---|---|');
-    for (const r of further) lines.push(`| ${schoolCell(r)} | ${r.label}${r.ages ? ` · ${r.ages}` : ''} | ${r.straightMi} mi (straight line) | ${cellsOf(r)} |`);
+    lines.push(`| School | Phase · ages | Distance | Inspection | Results | Overall |${extraHead}`);
+    lines.push(`|---|---|---:|---|---|---|${extraSep}`);
+    for (const r of further) lines.push(`| ${schoolCell(r)} | ${r.label}${r.ages ? ` · ${r.ages}` : ''} | ${r.straightMi} mi (straight line) | ${cellsOf(r)} |${extraCells(r)}`);
     lines.push('');
   }
   lines.push(walkingAvailable
