@@ -377,10 +377,10 @@ describe('when the backend degrades, the page says so and keeps what it has', ()
   }, SLOW);
 
   test('Branch 3 with a place nobody can find shows a plain request for a postcode, not an empty answer', async () => {
-    const body = { status: 'needs_postcode', httpStatus: 200, title: 'I could not find that place', summary: 'I could not match that to a place in the UK, and I will not guess where you mean. Please give a postcode instead (for example NW3 4JH), or check the spelling of the area.', scorecard: [], sections: [] };
+    const body = { status: 'needs_postcode', httpStatus: 200, title: 'Place not found', summary: 'That could not be matched to a place in the UK, and no guess is made about where is meant. Please give a postcode instead (for example NW3 4JH), or check the spelling of the area.', scorecard: [], sections: [] };
     const site = await answered({ branch: 'prompt_branch_3', name: 'unused', status: 200, body });
     try {
-      expect(await site.page.textContent('#result-title')).toBe('I could not find that place');
+      expect(await site.page.textContent('#result-title')).toBe('Place not found');
       expect(await site.page.textContent('#result-summary')).toMatch(/give a postcode instead \(for example NW3 4JH\)/);
       expect(await site.page.isDisabled('#submit-button')).toBe(false);          // the user can try again
     } finally { await site.close(); }

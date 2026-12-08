@@ -455,7 +455,7 @@ describe('branch.3.place_lookup: an area NAME instead of a postcode', () => {
   flagTest('branch.3.place_lookup', 'on', 'a name nobody can find gets a plain request for a postcode and NO model call', async () => {
     const r = await runScenario('b3-se16-area', { stubs: LOST, bodyExtras: { question: 'What are the schools like near Bellsize Park?' } });
     expect(r.statusCode).toBe(200);
-    expect(r.body).toMatchObject({ status: 'needs_postcode', title: 'I could not find that place', sections: [], scorecard: [] });
+    expect(r.body).toMatchObject({ status: 'needs_postcode', title: 'Place not found', sections: [], scorecard: [] });
     expect(r.body.summary).toMatch(/give a postcode/i);
     expect(r.modelCalls).toHaveLength(0);
     expect(r.logs.find(l => l.event === 'place_lookup')).toMatchObject({ found: false });

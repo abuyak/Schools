@@ -67,13 +67,13 @@ const walkCell = (r, walkingAvailable) => {
 export function renderStationsSection(result, where = 'the postcode') {
   if (!result) return '_Stations could not be looked up for this area right now. Check the nearest station and bus routes yourself before relying on a commute._';
   const { rows, walkingAvailable, walkingReason } = result;
-  if (!rows.length) return `_No rail, Tube, DLR or tram station within ${STATION_RADIUS_MILES} miles of ${where}. Check bus routes yourself: we do not show buses yet._`;
+  if (!rows.length) return `_No rail, Tube, DLR or tram station within ${STATION_RADIUS_MILES} miles of ${where}. Check bus routes yourself: buses are not shown yet._`;
   const L = [`The nearest rail, Tube, DLR and tram stations to ${where}, by walking time (within ${STATION_RADIUS_MILES} miles as the crow flies).\n`, '| Station | Type | Walk |', '|---|---|---:|'];
   for (const r of rows) L.push(`| **${r.name}** | ${MODE_LABEL[r.mode] ?? r.mode} | ${walkCell(r, walkingAvailable)} |`);
   L.push('');
   if (rows.some(r => r.detour)) L.push('⚠ The walk is at least 1.5 times the straight-line distance (a river, railway or tunnel is in the way).\n');
   if (!walkingAvailable) L.push(`_*Straight-line distances (the walking-route service did not answer${walkingReason ? `: ${walkingReason}` : ''}). Rivers, railways and tunnels can make the real walk much longer._\n`);
-  L.push('_**Stations only.** We do not have timetables, how often trains run, which lines call, or journey times to anywhere, so this shows how close you are to a station, not how good the service is. Some stations also have Underground or DLR services that the register does not list separately. Check the services at your nearest stations before relying on a commute. Bus routes are not shown. Station positions: NaPTAN (Department for Transport); walking routes: OpenStreetMap._');
+  L.push('_**Stations only.** No timetables, train frequencies, calling lines or journey times are available here, so this shows how close you are to a station, not how good the service is. Some stations also have Underground or DLR services that the register does not list separately. Check the services at your nearest stations before relying on a commute. Bus routes are not shown. Station positions: NaPTAN (Department for Transport); walking routes: OpenStreetMap._');
   return L.join('\n');
 }
 
@@ -81,5 +81,5 @@ export function renderStationsSection(result, where = 'the postcode') {
 export function stationsModelBlock(result) {
   if (!result || !result.rows.length) return '\n\n## Stations\nNo station data was retrieved or none is within 2 miles. Make no claim about rail, Tube or tram access.\n';
   const lines = result.rows.slice(0, 5).map(r => `- ${r.name} (${r.mode === 'rail' ? 'rail station' : r.mode === 'tram' ? 'tram stop' : 'Underground/DLR/metro stop'}): ${r.walk ? `${r.walk.miles.toFixed(1)} mi, ${Math.round(r.walk.minutes)} min walk${r.detour ? ' (LONG DETOUR)' : ''}` : `${r.straightMi} mi straight line`}`);
-  return `\n\n## Stations (already shown to the user as section B4)\n${lines.join('\n')}\nThese show where the nearest stations are. We have NO timetables, service frequency, line information or journey times: do not claim any, and do not call the area well or poorly connected on this alone.\n`;
+  return `\n\n## Stations (already shown to the user as section B4)\n${lines.join('\n')}\nThese show where the nearest stations are. There are NO timetables, service frequency, line information or journey times: do not claim any, and do not call the area well or poorly connected on this alone.\n`;
 }

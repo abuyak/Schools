@@ -125,7 +125,7 @@ describe('the section', () => {
     expect(MODE_LABEL.rail).toBe('Rail station');
   });
   test('says plainly what it is NOT: stations only, no timetables, frequency, lines or journey times, no buses', () => {
-    expect(body).toMatch(/\*\*Stations only\.\*\* We do not have timetables, how often trains run, which lines call, or journey times/);
+    expect(body).toMatch(/\*\*Stations only\.\*\* No timetables, train frequencies, calling lines or journey times are available here/);
     expect(body).toMatch(/Some stations also have Underground or DLR services that the register does not list separately/);
     expect(body).toMatch(/Bus routes are not shown/);
   });

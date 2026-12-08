@@ -3379,13 +3379,14 @@ const KS5_TOPICS = [
 
     // Build header — Girls before Boys per wire mock
     const header = ['Category'];
-    if (showAll) header.push('All pupils');
-    if (showG)   header.push('Girls');
-    if (showB)   header.push('Boys');
+    // the school's own columns say so ("School - All Pupils"), so they are not mistaken for the Loc. Authority or England columns beside them
+    if (showAll) header.push('School - All Pupils');
+    if (showG)   header.push('School - Girls');
+    if (showB)   header.push('School - Boys');
     if (showD)   header.push('Disadvantaged');
     if (showN)   header.push('Not Disadv.');
     if (showEal) header.push('EAL');
-    if (showLa)  header.push('Local Authority');
+    if (showLa)  header.push('Loc. Authority');
     if (showEng) header.push('England');
     lines.push('| ' + header.join(' | ') + ' |');
     lines.push('|' + header.map(() => '---:').join('|') + '|');
@@ -3477,7 +3478,7 @@ const KS5_TOPICS = [
 
     lines.push('');
     lines.push('**EBacc subject achievement**');
-    lines.push('| Category | School | LA | England | School | LA | England | School | LA | England |');
+    lines.push('| Category | School | Loc. Authority | England | School | Loc. Authority | England | School | Loc. Authority | England |');
     lines.push('| | 9-4 | 9-4 | 9-4 | 9-5 | 9-5 | 9-5 | 1+ | 1+ | 1+ |');
     lines.push('|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|');
     for (const s of rows) {
@@ -3520,7 +3521,7 @@ const KS5_TOPICS = [
       };
 
       rows.push(`| ${g.label} | ${fmt(s23, g.isPct)} | ${fmt(s24, g.isPct)} | ${fmt(s25, g.isPct)} |`);
-      rows.push(`| Local Authority | ${laVal('yr23')} | ${laVal('yr24')} | ${laVal('yr25')} |`);
+      rows.push(`| Loc. Authority | ${laVal('yr23')} | ${laVal('yr24')} | ${laVal('yr25')} |`);
     }
 
     if (rows.length) {
@@ -3578,7 +3579,7 @@ const KS5_TOPICS = [
       out.push('| Category | 2023 final | 2024 final | 2025 final |');
       out.push('|---|---:|---:|---:|');
       out.push(`| School | ${f(s23)} | ${f(s24)} | ${f(s25)} |`);
-      out.push(`| Local Authority | ${la23 !== '—' ? la23 + sfx : '—'} | ${la24 !== '—' ? la24 + sfx : '—'} | ${la25 !== '—' ? la25 + sfx : '—'} |`);
+      out.push(`| Loc. Authority | ${la23 !== '—' ? la23 + sfx : '—'} | ${la24 !== '—' ? la24 + sfx : '—'} | ${la25 !== '—' ? la25 + sfx : '—'} |`);
       out.push(`| England | ${g.eng[0]}${sfx} | ${g.eng[1]}${sfx} | ${g.eng[2]}${sfx} |`);
     }
 

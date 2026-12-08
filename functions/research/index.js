@@ -5,6 +5,7 @@ import { fileURLToPath } from 'url';
 import { suggestSchools } from './school-suggest.js';
 import { plainQuotes, cleanTypedName } from './name-match.js';
 import { withTitles } from './section-titles.js';
+import { withOfficialSources } from './official-sources.js';
 import { titleWithOwnAuthority } from './title-guard.js';
 import { fetchGovDataForPrompt, renderPartA, renderPartAComparison, computeFlags, getAreaData, renderPartBArea, fetchSchoolsInArea, renderPartASchools, getOfstedData, safeFetchJson, NATIONAL_AVG, correctDeprivationRow, imdDirectionWrong } from './govuk.js';
 import { fetchCrimeSummary, crimeModelBlock } from './police-uk.js';
@@ -56,11 +57,15 @@ const BRANCH_FILES = {
 // This file drives Call 2 for branch 1.
 const BRANCH_1_BC_FILE = 'prompt_branch_1_bc_v1.md';
 
+// Voice (feedback ticket z8HkCRTm, owner 2026-12-07): the answer never speaks as "I" or "we". One sentence, shared by every model call (both quick takes and every full prompt).
+export const VOICE_RULE = `- **Voice: write in the third person, never as "I" or "we".** Do not use I, I'm, I've, me, my, we, our or us for the assistant or the service, and do not describe what you did. State what the data or sources show, in the passive or about the thing itself: "No figure was found", "The source could not be verified", "The data does not show", "The report says" (never "I could not find", "I checked", "We did not find"). A first-person word is allowed only inside a direct quotation from a source.`;
+
 const OUTPUT_CONSTRAINTS = `
 ---
 ## Output Constraints (do not override)
 - Never ask the user clarifying questions. The user has paid for this query. Instead, make the most reasonable assumptions given the question, state them briefly at the start of the first section, and produce a complete answer based on those assumptions. If the question is genuinely unanswerable (e.g. no matching schools exist), say so clearly and redirect to the closest useful answer.
 - Return valid JSON only. No markdown fences, no prose outside the JSON object.
+${VOICE_RULE}
 - Populate the scorecard array with 4-6 key dimensions. Each item: dimension (label), rating (strong|good|mixed|weak|unknown), note (one short sentence). Do not repeat scorecard content verbatim in the sections.
 - Cite each fact inline using markdown link format: [source name](url).
 - For fee-paying schools always search for current fees. If not found on first search, try "[school name] fees" as a dedicated search.
@@ -214,6 +219,7 @@ Rules:
 - Use the official school name and local authority exactly as they appear in the pre-fetched block.
 - Do not generate any Part A, Part B, or Part C sections.
 - Never ask clarifying questions.
+${VOICE_RULE}
 - **Never include a dimension where the data is missing, NaN, or "not retrieved."** If Ofsted data exists, include it. If attendance data exists, include it. If financial data shows NaN or —, skip it. Build the scorecard from what's available, not from a fixed template. A scorecard with 3 well-supported dimensions is better than 5 with gaps.
 `;
 
@@ -247,6 +253,7 @@ Rules:
 - Do not generate any sections (no Verdict, no Comparison Table, no What Matters Most).
 - Never ask clarifying questions.
 - If the parent asked about a specific concern (SEN, sports, arts, faith, etc.), that concern must appear in the scorecard IF data exists.
+${VOICE_RULE}
 - **Never include a dimension where data is missing for either school.** If KS2 results aren't in the pre-fetched block, don't create a "Primary outcomes" row. If SEN data is missing, skip it. A scorecard with 3 solid data-backed dimensions is far better than 5 with gaps and question marks. Only rate what you can see.
 `;
 
@@ -459,8 +466,8 @@ export function schoolNotFoundResult(schools = []) {
   if (registerDown) {
     return {
       status: 'school_not_found', reason: 'register_unavailable',
-      title: "I can't check that school right now",
-      summary: `The government school register (Get Information About Schools) did not answer, so I could not look up ${named}. I have not written an answer, because without the official record it would be a guess. Please try again in a minute.`,
+      title: "The school register could not be reached",
+      summary: `The government school register (Get Information About Schools) did not answer, so ${named} could not be looked up. No answer has been written, because without the official record it would be a guess. Please try again in a minute.`,
       sections: [],
     };
   }
@@ -470,9 +477,9 @@ export function schoolNotFoundResult(schools = []) {
   const didYouMean = suggestions.slice(0, 3).map(x => `- **${x.name}**${[x.la, x.postcode].filter(Boolean).length ? ` (${[x.la, x.postcode].filter(Boolean).join(', ')})` : ''}`);
   return {
     status: 'school_not_found', reason: 'no_match',
-    title: "I couldn't find that school",
+    title: "School not found",
     suggestions: suggestions.slice(0, 3).map(x => ({ name: x.name, urn: x.urn, la: x.la, postcode: x.postcode })),
-    summary: `I could not match ${named} to a school in the government register (Get Information About Schools), so I have not written an answer: without the official record it would be a guess.`
+    summary: `${named[0].toUpperCase() + named.slice(1)} could not be matched to a school in the government register (Get Information About Schools), so no answer has been written: without the official record it would be a guess.`
       + (didYouMean.length ? `\n\n**Did you mean:**\n${didYouMean.join('\n')}\n\nType the full name to ask about it.` : ''),
     sections: [{
       heading: 'What to try',
@@ -1009,6 +1016,7 @@ async function processCall2(job, event, body, t0) {
         partASections
       )
     )));
+    finalSections = withOfficialSources(finalSections, [govukSchool]);      // the government sources behind the tables, listed by the server
 
     if (Object.keys(partAFlags).length) {
       for (const s of finalSections) {
@@ -1088,7 +1096,7 @@ async function processCall2(job, event, body, t0) {
   // Server-render Part A tables and interleave with AI observations
   const partATables = schools.length >= 1 ? renderPartAComparison(schools) : [];
   const interleaved = interleaveVerdicts(partATables, aiSections);
-  const finalSections = tagPartLabels(normaliseComparisonTable(interleaved, schoolNames.length >= 2 ? schoolNames : qt2Title.split(/\s+vs\.?\s+/i)));
+  const finalSections = withOfficialSources(tagPartLabels(normaliseComparisonTable(interleaved, schoolNames.length >= 2 ? schoolNames : qt2Title.split(/\s+vs\.?\s+/i))), schools);
 
   const call2Searches = (call2Response.output ?? []).filter(i => i.type === 'web_search_call').map(i => i.action?.query ?? null).filter(Boolean);
   const ms = Date.now() - t0;
@@ -1538,6 +1546,7 @@ async function handleRequest(event) {
         partASections
       )
     )));
+    finalSections = withOfficialSources(finalSections, govukSchools ?? []);      // the government sources behind the tables, listed by the server
 
     // Apply deterministic flag overrides to AI-generated verdict sections.
     // partAFlags keys are like 'A5. Academic Performance'; verdict headings
@@ -1814,7 +1823,7 @@ async function handleRequest(event) {
     const br2Schools = govukResult?.schools ?? [];
     const partATables = br2Schools.length >= 1 ? renderPartAComparison(br2Schools) : [];
     const interleavedB2 = interleaveVerdicts(partATables, call2Sections);
-    let finalSections = tagPartLabels(normaliseComparisonTable(interleavedB2, br2Schools.length >= 2 ? br2Schools.map(s => s.identity?.officialName).filter(Boolean) : qt2Title.split(/\s+vs\.?\s+/i)));
+    let finalSections = withOfficialSources(tagPartLabels(normaliseComparisonTable(interleavedB2, br2Schools.length >= 2 ? br2Schools.map(s => s.identity?.officialName).filter(Boolean) : qt2Title.split(/\s+vs\.?\s+/i))), br2Schools);
 
     const ms = Date.now() - t0;
     const call2Usage = call2Response?.usage ?? {};
