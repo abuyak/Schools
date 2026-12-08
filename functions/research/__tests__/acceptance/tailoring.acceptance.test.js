@@ -5,6 +5,7 @@
  */
 import { runScenario } from '../support/run-scenario.js';
 import { flagTest } from '../support/flag-test.js';
+import { AI_SECTIONS } from '../support/fake-model.js';
 
 const SLOW = 120_000;
 const MATTERS = 'the school with the most drama students at GCSE';
@@ -87,5 +88,72 @@ describe('tailoring: the parent\'s wishes answered from real figures', () => {
     expect(p).not.toContain('What matters to this parent, and what the data says');
     expect(p).not.toContain('What matters to the parent:');
     expect(r.logs.some(l => l.event === 'tailoring_plan')).toBe(false);
+  }, SLOW);
+});
+
+// ── FREE or FULL (platform.paywall): the free answer is a true subset of the full one ─────────────────────────────
+const OWNERS_SENTENCE = 'For your preference about white or white/other majority schools, the nearby schools table does not give school-level ethnicity data, so that fit cannot be checked here.';
+const TRUE_CAVEAT = 'Admissions rules and oversubscription were not checked.';
+const BOTH_PLAN = { facts: [{ id: 'gcse_subject', subject: 'drama' }, { id: 'ethnicity', subject: null }], rank: DRAMA_PLAN.rank, not_covered: ['a strong chess club'] };
+// a model that says what the owner's Shoreditch answer said (in its summary AND in its direct answer)
+const claimingModel = {
+  planner: BOTH_PLAN,
+  analysis: {
+    title: 'Scripted title', summary: `This area is strong for state primary options. ${OWNERS_SENTENCE} ${TRUE_CAVEAT}`,
+    scorecard: [{ dimension: 'Inspection', rating: 'strong', note: 'Top inspection grade.' }],
+    sections: AI_SECTIONS.prompt_branch_3.map(h => ({ heading: h, body: h === 'A1. Direct Answer' ? `A strong area. ${OWNERS_SENTENCE}\n\n- ${OWNERS_SENTENCE}\n- ${TRUE_CAVEAT}` : `- Scripted text for ${h}.`, flag: 'none' })),
+  },
+};
+const FREE = { FEATURES: 'platform.paywall:on' };
+const textOf = (body) => JSON.stringify([body.summary, ...(body.sections ?? []).map(x => x.body)]);
+
+describe('free and full answers to the same wishes', () => {
+  flagTest('platform.paywall', 'on', 'FREE: no extra columns, no ranked list; the wishes are three code-written lines (headline, in the full report, not checked); the model is told what is withheld', async () => {
+    const plain = await runScenario('b3-se16-area', { bodyExtras: ask(null) });
+    const r = await runScenario('b3-se16-area', { bodyExtras: ask('the most drama at GCSE and a white majority'), env: FREE, model: claimingModel });
+    expect(r.statusCode).toBe(200);
+    expect(a2(r).body).toBe(a2(plain).body);                                           // the standard table, nothing added
+    expect(heading(r.body, 'A3. Your Priority')).toBeUndefined();                      // the ranked list is the full report
+    const w = heading(r.body, 'A3. Your Wishes');
+    expect(w).toBeDefined();
+    expect(w.title).toBe('Your Wishes');
+    expect(w.body).toMatch(/\*\*Most GCSE drama entries\*\*: [^,]+, \d+ \(/);              // the headline: one school and its figure
+    expect(w.body).toMatch(/Pupil ethnicity \(published DfE shares\)\*\*: in the full report\./);
+    expect(w.body).toMatch(/\*\*Not checked\*\*: a strong chess club/);
+    expect(w.body).not.toMatch(/cannot be checked|not provided|unavailable|not available/i);
+    // what the model was sent: the free block, with the withheld facts named and no ethnic shares or other schools' figures
+    const p = mainPayload(r).instructions;
+    expect(p).toContain('FREE answer: a true subset of the full report');
+    expect(p).toMatch(/IN THE FULL REPORT[\s\S]*Pupil ethnicity/);
+    expect(p).not.toMatch(/### Ranked by/);
+    expect(p).not.toMatch(/White \d+%/);
+  }, SLOW);
+
+  flagTest('platform.paywall', 'on', 'FREE: whatever the model writes, a sentence saying a held fact "cannot be checked" is removed from its summary and sections, and a true caveat stays', async () => {
+    const r = await runScenario('b3-se16-area', { bodyExtras: ask('the most drama at GCSE and a white majority'), env: FREE, model: claimingModel });
+    const all = textOf(r.body);
+    expect(all).not.toContain('cannot be checked here');
+    expect(all).not.toContain('does not give school-level ethnicity data');
+    expect(r.body.summary).toContain(TRUE_CAVEAT);                                     // a true caveat is never removed
+    expect(r.body.sections.find(x => x.heading === 'A1. Direct Answer').body).toContain(TRUE_CAVEAT);
+    expect(r.logs.find(l => l.event === 'inability_claim_removed')).toMatchObject({ tier: 'free' });
+    expect(r.logs.find(l => l.event === 'inability_claim_removed').count).toBeGreaterThanOrEqual(3);
+  }, SLOW);
+
+  flagTest('platform.paywall', 'off', 'FULL (paywall off): the same wishes show their columns, the ranked list, and a line each saying where; the false claim is removed here too', async () => {
+    const r = await runScenario('b3-se16-area', { bodyExtras: ask('the most drama at GCSE and a white majority'), model: claimingModel });
+    expect(a2(r).body).toMatch(/GCSE drama entries \(share of all GCSE entries\) \| Pupil ethnicity \(published DfE shares\) \|/);
+    expect(heading(r.body, 'A3. Your Priority')).toBeDefined();
+    const w = heading(r.body, 'A3. Your Wishes');
+    expect(w.body).toMatch(/\*\*GCSE drama entries\*\*: shown as a column in the table above, and ranked in "Your Priority"/);
+    expect(w.body).toMatch(/\*\*Pupil ethnicity \(published DfE shares\)\*\*: shown as a column in the table above\./);
+    expect(textOf(r.body)).not.toContain('cannot be checked here');
+    expect(mainPayload(r).instructions).not.toContain('FREE answer: a true subset');
+  }, SLOW);
+
+  flagTest('branch.3.tailoring', 'off', 'tailoring off: no wish lines, and the guard does nothing (the model\'s text is untouched)', async () => {
+    const r = await runScenario('b3-se16-area', { bodyExtras: ask('a white majority'), env: { FEATURES: 'branch.3.tailoring:off' }, model: claimingModel });
+    expect(heading(r.body, 'A3. Your Wishes')).toBeUndefined();
+    expect(r.logs.some(l => l.event === 'inability_claim_removed')).toBe(false);
   }, SLOW);
 });

@@ -6,6 +6,7 @@ import { jest } from '@jest/globals';
 import {
   CATALOGUE, MAX_FACTS, MAX_RANKED, normaliseSubject, mattersFrom, validatePlan, applyTailoring,
   renderRankedList, tailoringModelBlock, planTailoring, PLANNER_INSTRUCTIONS,
+  renderWishes, forTier, coveredWords, scrubInabilityClaims,
 } from '../../tailoring.js';
 import { fetchSubjectEntries } from '../../local-data.js';
 
@@ -224,5 +225,90 @@ describe('planTailoring (step 1): never blocks an answer', () => {
   });
   test('a plan the catalogue rejects (an invented fact) is null as well', async () => {
     expect(await planTailoring({ ...base, fetchFn: jest.fn().mockResolvedValue(reply({ facts: [{ id: 'invented', subject: null }], rank: null, not_covered: [] })) })).toBeNull();
+  });
+});
+
+// ── FREE or FULL: the free answer is a true subset of the full one ──────────────────────────────────────────────────
+describe('free and full: wish lines in three states', () => {
+  const ETH = { facts: [{ id: 'ethnicity', subject: null }], rank: null, not_covered: [] };
+  const BOTH = { facts: [{ id: 'gcse_subject', subject: 'drama' }, { id: 'ethnicity', subject: null }], rank: DRAMA.rank, not_covered: ['a strong chess club'] };
+  const t = (plan) => applyTailoring(validatePlan(plan), SCHOOLS);
+  const wishes = (plan, tier) => renderWishes(validatePlan(plan), t(plan), tier);
+
+  test('FULL: every wish says where it is shown; the ranked fact says it is ranked; a wish with no data is "not checked"', () => {
+    const w = wishes(BOTH, 'full');
+    expect(w.heading).toBe('A3. Your Wishes');
+    expect(w.body).toMatch(/\*\*GCSE drama entries\*\*: shown as a column in the table above, and ranked in "Your Priority"/);
+    expect(w.body).toMatch(/\*\*Pupil ethnicity \(published DfE shares\)\*\*: shown as a column in the table above\..*does not rank or recommend schools by it/);
+    expect(w.body).toMatch(/\*\*Not checked\*\*: a strong chess club\. It is not in the data School Scanner holds\./);
+  });
+  test('FREE: the headline answer is the top school and its figure; ethnicity is "in the full report", never "unavailable"', () => {
+    const w = wishes(BOTH, 'free');
+    expect(w.body).toMatch(/\*\*Most GCSE drama entries\*\*: Haggerston School, 30 \(/);
+    expect(w.body).toMatch(/The full ranking, and the figure for every school, are in the full report\./);
+    expect(w.body).toMatch(/\*\*Pupil ethnicity \(published DfE shares\)\*\*: in the full report\./);
+    expect(w.body).not.toMatch(/cannot be checked|not provided|unavailable|no data|not available/i);
+    expect(w.body).toMatch(/Not checked/);                     // the only "cannot" state is a wish with genuinely no data
+  });
+  test('FREE with a share ranking says "Highest share of"; "lowest" says "Fewest"', () => {
+    expect(wishes({ ...DRAMA, rank: { ...DRAMA.rank, measure: 'share' } }, 'free').body).toMatch(/Highest share of GCSE drama entries\*\*: Waterside Academy/);
+    expect(wishes({ ...DRAMA, rank: { ...DRAMA.rank, direction: 'lowest' } }, 'free').body).toMatch(/Fewest GCSE drama entries\*\*: The Bridge Academy/);
+  });
+  test('FREE gives a ranked fact that may not give a headline (none today) only a pointer; with no rank it is "in the full report"', () => {
+    expect(wishes({ facts: [{ id: 'school_size', subject: null }], rank: null, not_covered: [] }, 'free').body).toMatch(/\*\*Pupils on roll\*\*: in the full report\./);
+  });
+  test('forTier: free shows no columns and no ranked list and names what is withheld; full is unchanged', () => {
+    const full = t(BOTH);
+    expect(forTier(full, 'full')).toBe(full);
+    const free = forTier(full, 'free');
+    expect(free.columns).toEqual([]);
+    expect(free.ranked).toBeNull();
+    expect(free.withheld).toEqual(full.columns.map(c => c.header));
+    expect(renderRankedList(free)).toBeNull();
+  });
+  test('the FREE model block: the headline, the withheld facts NAMED (no values), not checked, and the rule that withheld is never "unavailable"', () => {
+    const b = tailoringModelBlock('the most drama and a white majority', t(BOTH), SCHOOLS, 'free');
+    expect(b).toMatch(/HEADLINE ANSWER[\s\S]*Most GCSE drama entries: Haggerston School: 30/);
+    expect(b).toMatch(/IN THE FULL REPORT[\s\S]*Pupil ethnicity \(published DfE shares\)/);
+    expect(b).toMatch(/NEVER say it is unavailable, unknown, not provided or cannot be checked: it is held back, not missing/);
+    expect(b).toMatch(/Never rank, shortlist, recommend or steer/);
+    // no figure of any other school, and no ethnic shares, reach the model in the free block
+    expect(b).not.toMatch(/Waterside Academy: \d/);
+    expect(b).not.toMatch(/White \d+%/);
+  });
+});
+
+describe('the guard: a sentence that says a fact we hold "cannot be checked" is taken out', () => {
+  const ETH = validatePlan({ facts: [{ id: 'ethnicity', subject: null }], rank: null, not_covered: [] });
+  const t = applyTailoring(ETH, SCHOOLS);
+  const words = coveredWords(ETH, t);
+  const OWNERS_SENTENCE = 'For your preference about white or white/other majority schools, the nearby schools table does not give school-level ethnicity data, so that fit cannot be checked here.';
+
+  test('the owner\'s exact Shoreditch sentence is removed, and the rest of the paragraph stays', () => {
+    const r = scrubInabilityClaims(`This area is strong for state primary options. ${OWNERS_SENTENCE}\n\nThe biggest caveat is access realism.`, words);
+    expect(r.removed).toBe(1);
+    expect(r.text).toBe('This area is strong for state primary options.\n\nThe biggest caveat is access realism.');
+  });
+  test('a bullet that is only such a claim disappears; the other bullets keep their markers', () => {
+    const r = scrubInabilityClaims(`- Good primaries.\n- ${OWNERS_SENTENCE}\n- Ofsted evidence is patchy.`, words);
+    expect(r.text).toBe('- Good primaries.\n- Ofsted evidence is patchy.');
+  });
+  test('TRUE caveats survive: admissions, inspection evidence, things genuinely not checked', () => {
+    const keep = 'Admissions rules and oversubscription were not checked. Only 11 of 35 schools have a graded inspection, so no current evidence exists for the others. Class sizes could not be verified.';
+    expect(scrubInabilityClaims(keep, words)).toEqual({ text: keep, removed: 0 });
+  });
+  test('nothing is removed when the plan has no facts, or for a fact the plan did not hold', () => {
+    expect(scrubInabilityClaims(OWNERS_SENTENCE, new Set())).toEqual({ text: OWNERS_SENTENCE, removed: 0 });
+    const drama = coveredWords(validatePlan(DRAMA), applyTailoring(validatePlan(DRAMA), SCHOOLS));
+    expect(scrubInabilityClaims(OWNERS_SENTENCE, drama).removed).toBe(0);       // ethnicity was not planned: the claim is not about a covered fact
+  });
+  test('the covered words are narrow: ethnicity words, or a named subject (never "GCSE" or "size")', () => {
+    expect([...coveredWords(ETH, t)].sort()).toEqual(['asian', 'chinese', 'ethnic', 'ethnically', 'ethnicity', 'racial', 'white']);
+    const d = coveredWords(validatePlan(DRAMA), applyTailoring(validatePlan(DRAMA), SCHOOLS));
+    expect([...d]).toEqual(['drama']);
+  });
+  test('a drama claim: "no drama data" is removed when drama figures are held', () => {
+    const d = coveredWords(validatePlan(DRAMA), applyTailoring(validatePlan(DRAMA), SCHOOLS));
+    expect(scrubInabilityClaims('There is no drama data for these schools. Results are attainment, not progress.', d)).toEqual({ text: 'Results are attainment, not progress.', removed: 1 });
   });
 });
