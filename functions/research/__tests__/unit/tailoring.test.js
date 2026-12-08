@@ -179,6 +179,7 @@ describe('what the parent and the model see', () => {
     const e = applyTailoring(validatePlan({ facts: [{ id: 'ethnicity', subject: null }], rank: null, not_covered: [] }), SCHOOLS);
     const b = tailoringModelBlock('white majority', e, SCHOOLS);
     expect(b).toMatch(/Never rank, shortlist, recommend or steer towards or away from schools because of their ethnic make-up/);
+    expect(b).toMatch(/Make NO summary claim about it/);   // live 2026-12-08: the model wrote "none of the schools has a white majority" when four did
     expect(b).toMatch(/School Scanner does not rank schools by it/);
   });
   test('nothing to say: an empty block', () => { expect(tailoringModelBlock('x', null, SCHOOLS)).toBe(''); });

@@ -330,7 +330,7 @@ export function tailoringModelBlock(matters, t, rows, tier = 'full') {
   lines.push(`### How to use this
 - Answer the parent's point in the "For you" line and in the direct answer using ONLY the figures above, quoting them with their school names. Never say a thing "cannot be checked" when a figure for it is given above.
 - If the parent asked for "biggest" or "most" and both a count and a share are shown, say which one the ranking uses.
-${eth ? '- Ethnic composition is published DfE data shown for information. State what the figures show and nothing more. Never rank, shortlist, recommend or steer towards or away from schools because of their ethnic make-up, and say that School Scanner does not rank schools by it.\n' : ''}- Where a wish is listed under NOT CHECKED, say that it was not checked and why; never invent a figure.`);
+${eth ? '- Ethnic composition is published DfE data shown for information. Make NO summary claim about it (never say that none, few, most or all schools have a given make-up, or a majority): point the parent to the column, where each school’s own figures are shown. Never rank, shortlist, recommend or steer towards or away from schools because of their ethnic make-up, and say that School Scanner does not rank schools by it.\n' : ''}- Where a wish is listed under NOT CHECKED, say that it was not checked and why; never invent a figure.`);
   return lines.join('\n');
 }
 
@@ -348,6 +348,6 @@ function freeModelBlock(matters, t) {
   lines.push(`### How to use this
 - State the headline answer with its figure and school name, if there is one.
 - For anything under IN THE FULL REPORT say only that it is in the full report. Do NOT state, estimate or describe its values, and NEVER say it is unavailable, unknown, not provided or cannot be checked: it is held back, not missing.
-${withheld.some(h => /ethnic/i.test(h)) ? '- Ethnic composition is published DfE data. Never rank, shortlist, recommend or steer towards or away from schools because of their ethnic make-up.\n' : ''}- Where a wish is listed under NOT CHECKED, say that it was not checked; never invent a figure.`);
+${withheld.some(h => /ethnic/i.test(h)) ? '- Ethnic composition is published DfE data. Make no summary claim about it (none, few, most, all, majority). Never rank, shortlist, recommend or steer towards or away from schools because of their ethnic make-up.\n' : ''}- Where a wish is listed under NOT CHECKED, say that it was not checked; never invent a figure.`);
   return lines.join('\n');
 }
