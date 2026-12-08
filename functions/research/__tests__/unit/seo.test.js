@@ -63,7 +63,7 @@ describe('SEO basics in index.html', () => {
     expect(ph.length).toBeLessThanOrEqual(20);
   });
   test('the sentence under the form says only what the code does (no location is stored; no claim that no personal information is collected)', () => {
-    const note = html.match(/<p class="privacy-notice">([^<]*)<\/p>/)[1];
+    const note = html.match(/<p class="privacy-notice">([\s\S]*?)<\/p>/)[1].replace(/<[^>]+>/g, '');
     expect(note).not.toMatch(/location/i);
     expect(note).not.toMatch(/no personal information/i);
     expect(note).toMatch(/saved/i);

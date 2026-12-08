@@ -1,6 +1,6 @@
 # School Scanner — privacy notice (DRAFT for the owner's approval)
 
-> **Status: draft. Not published, not linked from the site. The owner said on 2026-12-04 "i'm not ready for privacy notice": parked until they are. The operator's name and address are now filled in (owner, 2026-12-07: Diligent QA Limited, company number 11303851, from Companies House). The contact address is hello@schoolscanner.co.uk (owner, 2026-12-07; the mailbox must exist before the notice is published). Log retention is decided: indefinite (owner, 2026-12-07).** Written from what the code does on 2026-12-04, in plain language. It is not legal advice: have it read by someone who can give it (the Information Commissioner's Office, ico.org.uk, has a free privacy-notice checklist for small organisations). The last section lists what I could not check.
+> **Status: PUBLISHED 2026-12-08 at /privacy.html (owner: "Enable ip logging and publish privacy policy in its current state. We will do mail forwarding later"). The page is generated from this file: edit the notice here (the part before "## For the owner") and run `node scripts/build-privacy-page.mjs`; a test fails if the page and this file differ. Earlier status: draft, not published, not linked from the site. The owner said on 2026-12-04 "i'm not ready for privacy notice": parked until they are. The operator's name and address are now filled in (owner, 2026-12-07: Diligent QA Limited, company number 11303851, from Companies House). The contact address is hello@schoolscanner.co.uk (owner, 2026-12-07; the mailbox must exist before the notice is published). Log retention is decided: indefinite (owner, 2026-12-07).** Written from what the code does on 2026-12-04, in plain language. It is not legal advice: have it read by someone who can give it (the Information Commissioner's Office, ico.org.uk, has a free privacy-notice checklist for small organisations). The last section lists what I could not check.
 
 ---
 
@@ -65,7 +65,7 @@ We use this information because it is in our legitimate interest to run, secure 
 
 ## Changes
 
-If we change this notice we will update the date below. Last updated: 7 December 2026.
+If we change this notice we will update the date below. Last updated: 8 December 2026.
 
 ---
 
