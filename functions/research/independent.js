@@ -19,6 +19,7 @@ import { createRequire } from 'module';
 import { readFileSync } from 'fs';
 import { join, dirname } from 'path';
 import { fileURLToPath } from 'url';
+import { isiFor } from './isi-lookup.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const require = createRequire(import.meta.url);
@@ -694,15 +695,43 @@ export async function getIndependentFees(schoolName, websiteUrl) {
 export async function getISIInspection(urn, schoolName, postcode) {
   // Step 1: Find the ISI institution
   const inst = await findISIInstitution(schoolName);
-  if (!inst) { glog('isi_inspection_no_institution', { urn, schoolName }); return null; }
+  if (!inst) { glog('isi_inspection_no_institution', { urn, schoolName }); return bundledISIInspection(urn, schoolName, postcode); }
 
   // Step 2: Get the latest report URL using the slug
   const reportUrl = await getISIReportUrl(inst.slug);
-  if (!reportUrl) { glog('isi_inspection_no_report_url', { urn, isiId: inst.id, slug: inst.slug }); return null; }
+  if (!reportUrl) { glog('isi_inspection_no_report_url', { urn, isiId: inst.id, slug: inst.slug }); return bundledISIInspection(urn, schoolName, postcode); }
 
   // Step 3: Download and parse the PDF
   const parsed = await fetchAndParseISIPdf(reportUrl);
-  if (!parsed) { glog('isi_inspection_parse_failed', { urn, reportUrl }); return null; }
+  if (!parsed) { glog('isi_inspection_parse_failed', { urn, reportUrl }); return bundledISIInspection(urn, schoolName, postcode); }
 
   return parsed;
+}
+
+/**
+ * The saved ISI result (sources/isi-judgments.json, matched by postcode: see isi-lookup.js) in the same shape as a parsed report, for when the live
+ * report cannot be read (2026-12-09: ISI's report pages returned 404 and its school pages 500, for everyone). It carries the grade and date but NOT the
+ * report text, and NO report link: the saved link points at the very page that is down, and a dead link is worse than none.
+ * Returns null when the school is not matched, as before.
+ */
+export function bundledISIInspection(urn, schoolName, postcode) {
+  let j = null;
+  try { j = isiFor({ name: schoolName, postcode }); } catch { j = null; }
+  if (!j) { glog('isi_inspection_not_in_bundle', { urn, schoolName }); return null; }
+  glog('isi_inspection_from_bundle', { urn, date: j.date ?? null, compliance: !!j.compliance, stale: !!j.stale });
+  return {
+    overall: j.text,
+    date: j.date ?? null,
+    reportUrl: null,
+    framework: j.framework ?? 'ISI Educational Quality Inspection',
+    safeguarding: null,
+    pupilExperience: null, qualityOfEducation: null, behaviour: null, personalDevelopment: null, leadership: null, achievement: null, nextSteps: null,
+    isIndependent: true,
+    postcode: postcode ?? null,
+    keyFindings: null,
+    recommendations: null,
+    academicJudgment: j.academic ?? null,
+    personalJudgment: j.personal ?? null,
+    fromBundle: true,
+  };
 }

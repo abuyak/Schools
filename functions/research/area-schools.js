@@ -18,6 +18,7 @@
 
 import { eesQueryUrl, buildNamespace, loadEesMap } from './ees-school.js';
 import { splitRunOnLabels } from './format-fixes.js';
+import { ISI_REPORT_LINKS } from './isi-lookup.js';
 
 export const RADIUS_MILES = 1;
 /** When a phase has no state school within RADIUS_MILES, the nearest ones are looked for this far out (straight-line distance; they need a bus or a bike). */
@@ -243,7 +244,7 @@ async function independentInspection(s, urn, deps) {
   try { isi = deps.isiLookup?.({ name: s.EstablishmentName, postcode: s.Postcode, now: deps.now }) ?? null; } catch { isi = null; }
   if (isi) {
     const graded = !isi.compliance && !isi.stale ? bandIsi(isi.academic ?? isi.personal) : null;
-    return { band: graded, text: `${isi.text} · [report](${isi.url})`, basis: isi.compliance ? 'compliance' : isi.stale ? 'stale' : graded ? 'overall' : 'ungraded' };
+    return { band: graded, text: ISI_REPORT_LINKS ? `${isi.text} · [report](${isi.url})` : isi.text, basis: isi.compliance ? 'compliance' : isi.stale ? 'stale' : graded ? 'overall' : 'ungraded' };
   }
   const ofsted = await deps.getOfsted(urn).catch(() => null);
   return ofsted ? inspectionSignal(ofsted, deps.now ?? Date.now()) : null;
