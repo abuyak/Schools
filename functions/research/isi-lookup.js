@@ -28,11 +28,12 @@ function load() {
 export function setIsiData(d) { cache = d; }
 
 /**
- * Whether to print the link to ISI's report next to an ISI result. OFF since 2026-12-09: ISI's report host (reports.isi.net) returned 404 for every report
- * and its school pages 500, so each link led to an error page. The saved grade and date are still shown. Turn back on (true) when ISI's reports load again;
- * the daily contract test (ISI, Caterham) tells you: it warns "ISI live reports unavailable" while they do not.
+ * Whether to print the link to ISI's report next to an ISI result. It was OFF for a few hours on 2026-12-09, when ISI's report host (reports.isi.net)
+ * returned 404 for every report and its school pages 500, so each link led to an error page; it is ON again now that the reports load.
+ * If it happens again, set it to false (the saved grade and date are still shown). The daily contract test (ISI, Caterham) warns
+ * "ISI live reports unavailable" while they do not load.
  */
-export const ISI_REPORT_LINKS = false;
+export const ISI_REPORT_LINKS = true;
 
 export const normPostcode = (p) => String(p ?? '').toUpperCase().replace(/[^A-Z0-9]/g, '').replace(/^(.+)(\d[A-Z]{2})$/, '$1 $2');
 const STOP = new Set(['the', 'school', 'schools', 'college', 'academy', 'and', 'for', 'of', 'ltd', 'limited', 'independent', 'preparatory', 'prep', 'junior', 'senior', 'nursery', 'pre', 'day', 'girls', 'boys', 'london']);
