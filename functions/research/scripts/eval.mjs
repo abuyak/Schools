@@ -12,6 +12,9 @@
  *   2. GROUNDING  — every number in the model's Part A observations appears in the data block it was given
  *                   (Part B/C are web research, so their numbers are reported, not judged)
  *   3. HEADER     — call 1 returned a title, a summary and a traffic-light scorecard in the allowed vocabulary
+ *   4. JUDGE     — only with --judge: a second model reads each section the main model wrote (eval-judge.js: which sections, the rubric) and scores it
+ *                   0-2 per criterion (voice, no invention, honest gaps, fairness, plus criteria per section family). A 0 anywhere marks the section 'fail'.
+ *                   OPENAI_JUDGE_MODEL picks the judge (default: the main model). `--dry --judge` uses a scripted judge that scores everything 2.
  * Results are printed and written to eval-results/<timestamp>.json (git-ignored). Exit code 1 if STRUCTURE or HEADER fail;
  * ungrounded numbers are warnings for a human (or a judge model) to read — a number can be right and still be flagged
  * if the model derived it. The judge-model rubric is the next layer; this is the part that needs no judge.
@@ -23,9 +26,11 @@ import { SCENARIOS, eventFor, ENV } from '../__tests__/support/scenarios.js';
 import { loadSectionOrder, checkAgainstSpec, headingId } from '../__tests__/support/wiremock-spec.js';
 import { findUngroundedNumbers } from '../__tests__/support/grounding.js';
 import { resetEesLookupCache } from '../ees-school.js';
+import { judgeSection, judgeable, tally } from '../eval-judge.js';
 
 const args = process.argv.slice(2);
 const dry = args.includes('--dry');
+const judge = args.includes('--judge');
 const names = args.filter(a => !a.startsWith('--'));
 const chosen = names.includes('all') || !names.length ? SCENARIOS : SCENARIOS.filter(s => names.some(n => s.name.includes(n)));
 const key = process.env.OPENAI_API_KEY;
@@ -38,10 +43,29 @@ const { handler } = await import('../index.js');
 const spec2 = loadSectionOrder('output-wiremock-branch-2-v2.md');
 const spec3 = loadSectionOrder('output-wiremock-branch-3-v1.md');
 const RATINGS = new Set(['strong', 'good', 'mixed', 'weak', 'unknown']);
-const UNNUMBERED = new Set(['Primary Sources', 'Secondary Sources']);
+const UNNUMBERED = new Set(['Primary Sources', 'Secondary Sources', 'Official Sources']);
 
 /** forwards the model call to the real API, using the headers the handler built */
 const realModel = async (payload, url, init) => realFetch(url.replace(/^https:\/\/api\.openai\.test\/v1/, REAL_BASE), init);
+
+const JUDGE_MODEL = process.env.OPENAI_JUDGE_MODEL || process.env.OPENAI_MODEL || 'gpt-5.4-mini';
+/** A judge that needs no network (--dry): scores every criterion 2, so the plumbing (selection, schema, parsing, table) is exercised for free. */
+const scriptedJudgeFetch = async (_url, init) => {
+  const names = JSON.parse(init.body).text.format.schema.properties.scores.required;
+  return new Response(JSON.stringify({ output_text: JSON.stringify({ scores: Object.fromEntries(names.map(n => [n, 2])), issues: [] }) }), { status: 200, headers: { 'content-type': 'application/json' } });
+};
+async function judgeAll(sections, ctx, n = 3) {
+  const out = new Array(sections.length);
+  let next = 0;
+  await Promise.all(Array.from({ length: Math.min(n, sections.length) }, async () => {
+    while (next < sections.length) {
+      const i = next++;
+      const sec = sections[i];
+      out[i] = { heading: sec.heading, ...(await judgeSection({ ...ctx, heading: sec.heading, body: sec.body })) };
+    }
+  }));
+  return out;
+}
 
 const results = [];
 for (const s of chosen) {
@@ -76,10 +100,25 @@ for (const s of chosen) {
   console.log(`${r.scenario.padEnd(26)} ${String(r.status).padEnd(10)} ${(ms / 1000).toFixed(1).padStart(5)}s  structure ${structureOk ? 'OK ' : 'FAIL'}  header ${headerOk ? 'OK ' : 'FAIL'}  ungrounded numbers in Part A observations: ${ungrounded.length}`);
   for (const u of ungrounded.slice(0, 6)) console.log(`      ? ${u.number.padEnd(10)} in ${u.section}`);
   if (!structureOk) console.log('      structure:', JSON.stringify(structure));
+
+  if (judge) {
+    const secs = judgeable(body, s.branch);
+    const verdicts = await judgeAll(secs, { branch: s.branch, dataText, question: s.question, apiKey: key ?? 'dry', baseUrl: REAL_BASE, model: JUDGE_MODEL, fetchFn: dry ? scriptedJudgeFetch : realFetch });
+    r.judge = { model: dry ? 'scripted' : JUDGE_MODEL, tally: tally(verdicts), sections: verdicts };
+    const t = r.judge.tally;
+    console.log(`      judge: ${verdicts.length} sections  pass ${t.pass}  concern ${t.concern}  fail ${t.fail}  error ${t.error}`);
+    for (const v of verdicts) {
+      if (v.error) { console.log(`        error    ${v.heading}: ${v.error}`); continue; }
+      console.log(`        ${v.grade.padEnd(8)} ${v.heading.padEnd(38)} ${v.total}/${v.max}${v.grade === 'pass' ? '' : '   ' + Object.entries(v.scores).filter(([, x]) => x < 2).map(([k, x]) => `${k}=${x}`).join(' ')}`);
+      if (v.grade !== 'pass') for (const iss of v.issues.slice(0, 3)) console.log(`                   - ${iss}`);
+    }
+  }
 }
 
 mkdirSync('eval-results', { recursive: true });
 const file = `eval-results/${new Date().toISOString().replace(/[:.]/g, '-')}${dry ? '-dry' : ''}.json`;
 writeFileSync(file, JSON.stringify({ dry, results }, null, 2));
 console.log(`\nwrote ${file}${dry ? '  (dry run: scripted model, not a quality result)' : ''}`);
-process.exit(results.every(r => r.structureOk && r.headerOk) ? 0 : 1);
+const judgeFails = results.reduce((a, r) => a + (r.judge?.tally.fail ?? 0), 0);
+if (judge) console.log(`judge: ${judgeFails} section(s) scored 0 on a criterion (read the issues above; the judge is a second model and can be wrong)`);
+process.exit(results.every(r => r.structureOk && r.headerOk) && !judgeFails ? 0 : 1);
