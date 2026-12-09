@@ -1057,3 +1057,7 @@ docs and stray `tests/async_test.txt`.
 - **Changed (`web/index.html`, title, description, social title and descriptions):** title "School Scanner: check and compare UK schools by postcode" (56 characters); description "Check and compare primary, secondary, grammar and independent UK schools by name or near a postcode: Ofsted, exam results and local data in plain English." Left out on purpose: "near me" (the tool takes a postcode, not the visitor's location) and "admissions" (Branch 4 is off). The SEO unit test still holds (length, "compare", "UK schools", no Branch 4 wording).
 - **Not done:** one page per town and school type (the landing pages step); Search Console set-up (the owner).
 
+## 2026-12-09 — "Check an area" paragraph names grammar and independent schools (owner: "sure")
+- **Why:** the owner pasted the visible page: it said "primary and secondary schools" only, while the new description promises grammar and independent schools too. Google reads the visible text, so the two now agree.
+- **Changed (`web/index.html`, About section):** "...the primary, secondary, grammar (selective) and independent schools nearby...". Checked against the code first: the area answer flags selective schools (`area-schools.js`, restrictions) and shows independent schools with their own bands, so the claim is true. The SEO and privacy page tests pass.
+
