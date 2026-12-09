@@ -1235,6 +1235,9 @@ input[type="email"]:focus,
 .what-is-line { display: block; }
 .what-is-line + .what-is-line { margin-top: 0.2rem; }
 .scorecard-key { margin-top: 0.25rem; }
+.bands-key { margin-top: 0.6rem; }
+.bands-key .what-is-text p { margin: 0 0 0.3rem; }
+.bands-key .what-is-text ul { margin: 0; padding-left: 1.1rem; }
 
 /* ── Legal pages (privacy.html, generated from docs/privacy-notice-DRAFT.md by scripts/build-privacy-page.mjs) ── */
 .legal-page { max-width: 46rem; margin: 0 auto; padding: 0.5rem 0 3rem; line-height: 1.65; }

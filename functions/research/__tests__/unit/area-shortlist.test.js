@@ -98,7 +98,13 @@ describe('renderShortlist: the A3 section', () => {
     expect(section.body.split('**State schools with entry criteria**')[1]).toMatch(/St Paul's CofE Primary School?.*faith|St Paul's CofE Primary\*\* \(300 pupils, faith\)/);
   });
   test('every figure in a row is the table\'s own (a band is never changed)', () => {
-    expect(section.body).toMatch(/The UCL Academy\*\* \(1015 pupils\) \| Secondary · 11–18 \| 0\.8 mi · 18 min \| Good \| Mixed \(Attainment 8 45\.9\)/);
+    expect(section.body).toMatch(/The UCL Academy\*\* \(1015 pupils\) \| Secondary · 11–18 \| 0\.8 mi · 18 min \| Good \| results a little below England \|/);
+  });
+  test('the list is plainly a short list from the A2 table: it says so, and it does not repeat the Results column (owner feedback 2026-12-08: "tables look mostly identical")', () => {
+    expect(section.body).toMatch(/a short list taken from the table above, not a second table of every school/);
+    expect(section.body).toContain('| School | Phase · ages | Walk | Overall | Watch-out |');
+    expect(section.body).not.toMatch(/\| Results \|/);
+    expect(section.body).not.toMatch(/Attainment 8 \d|reading, writing & maths \d/);      // the figures stay in A2
   });
   test('the model block names the schools and is not part of the serialised section', () => {
     expect(Object.keys(section)).toEqual(['heading', 'body', 'flag']);

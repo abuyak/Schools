@@ -333,6 +333,22 @@ describe('Branch 3 — the area school table: band words become colour chips', (
     expect(a2[0].text.slice(i, i + 2000)).toMatch(/Overall: the average of the inspection band and the results band/);
   });
 
+  test('"How the bands work" is behind a tap (owner feedback 2026-12-08: too much text): closed by default, opens on a tap, same words inside', async () => {
+    const sel = '#answer-sections .bands-key';
+    expect(await site.page.$$(sel)).toHaveLength(1);
+    const btn = site.page.locator(sel + ' button.what-is');
+    expect(await btn.textContent()).toBe('How the bands work');
+    expect(await btn.getAttribute('aria-expanded')).toBe('false');
+    expect(await site.page.locator(sel + ' .what-is-text').isVisible()).toBe(false);
+    await btn.click();
+    expect(await btn.getAttribute('aria-expanded')).toBe('true');
+    const shown = await site.page.locator(sel + ' .what-is-text').innerText();
+    expect(shown).toMatch(/Inspection: the latest Ofsted grade/);
+    expect(shown).toMatch(/Overall: the average of the inspection band and the results band/);
+    await btn.click();
+    expect(await site.page.locator(sel + ' .what-is-text').isVisible()).toBe(false);
+  });
+
   test('the walk detour marker ⚠ is visible, and the page does not scroll sideways on a phone', async () => {
     expect(await site.page.$$eval('#answer-sections tbody td', tds => tds.filter(td => td.textContent.includes('⚠')).length)).toBeGreaterThan(3);
     const phone = await answered({ branch: 'prompt_branch_3', name: 'b3-se16-area', viewport: { width: 375, height: 812 } });

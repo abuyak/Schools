@@ -513,7 +513,7 @@ export function renderAreaSchools(rows, { where, walkingAvailable, walkingReason
   const lines = [];
   const scored = rows.filter(isBanded).length;
   if (origin) lines.push(`_${origin}_\n`);
-  lines.push(`${rows.length} schools within ${widened ? '2 miles' : 'a mile'} of ${where} as the crow flies (${scored} schools banded; the rest are listed, not scored). Sorted by phase, then by walking distance, which is the number that matters.\n`);
+  lines.push(`${rows.length} schools within ${widened ? '2 miles' : 'a mile'} of ${where} as the crow flies (${scored} schools banded; the rest are listed, not scored). Sorted by phase, then by walking distance, which is the number that matters. This table lists every school; "Where to look first" below picks a short list from it.\n`);
   // Extra columns the tailoring step asked for (the parent's "what matters"): one per fact, after the standard ones; a school without the figure shows a dash
   const extraHead = extra.map(c => ` ${c.header} |`).join('');
   const extraSep = extra.map(() => '---|').join('');
@@ -623,11 +623,11 @@ export function chooseShortlist(rows) {
 export function renderShortlist(rows, { where, walkingAvailable } = {}) {
   const sl = chooseShortlist(rows);
   const lines = [];
-  lines.push(`_Where to look first: schools within a ${REACHABLE_MINUTES}-minute walk of ${where ?? 'the postcode'} that are open and rated Strong or Good overall in the table above, chosen by rule, not by AI. Within each list they are ordered by Overall band, then results (reading, writing and maths, or Attainment 8), then walking time. This is where the evidence is strongest, not a ranking of the best schools: the results are attainment, not progress, so they partly reflect who each school admits, and **admissions, catchment areas and oversubscription are not checked**._\n`);
+  lines.push(`_Where to look first: a short list taken from the table above, not a second table of every school. It keeps only schools within a ${REACHABLE_MINUTES}-minute walk of ${where ?? 'the postcode'} that are rated Strong or Good overall, chosen by rule, not by AI; the table above has the inspection and results for each, and this list adds what to watch out for. Within each list they are ordered by Overall band, then results (reading, writing and maths, or Attainment 8), then walking time. This is where the evidence is strongest, not a ranking of the best schools: the results are attainment, not progress, so they partly reflect who each school admits, and **admissions, catchment areas and oversubscription are not checked**._\n`);
   const table = (list, { phase = true } = {}) => {
-    lines.push('| School | Phase · ages | Walk | Overall | Results | Watch-out |');
-    lines.push('|---|---|---:|---|---|---|');
-    for (const r of list) lines.push(`| ${schoolCell(r)} | ${r.label}${r.ages ? ` · ${r.ages}` : ''} | ${walkCell(r, walkingAvailable)} | ${cap(r.bands.overall)}${r.bands.basis === 'both' ? '' : ` (${r.bands.basis})`} | ${resultsCell(r)} | ${watchOut(r)} |`);
+    lines.push('| School | Phase · ages | Walk | Overall | Watch-out |');
+    lines.push('|---|---|---:|---|---|');
+    for (const r of list) lines.push(`| ${schoolCell(r)} | ${r.label}${r.ages ? ` · ${r.ages}` : ''} | ${walkCell(r, walkingAvailable)} | ${cap(r.bands.overall)}${r.bands.basis === 'both' ? '' : ` (${r.bands.basis})`} | ${watchOut(r)} |`);
     lines.push('');
   };
   lines.push('**State schools open to any child**\n');
