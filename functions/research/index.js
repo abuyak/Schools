@@ -494,6 +494,8 @@ export function schoolNotFoundResult(schools = []) {
 // The visitor's address, for the log lines of a question and of feedback, ONLY when the feature platform.log_ip is on (it is off by default:
 // an address is personal data). Set once per request after the features are known; one request runs at a time in a Lambda instance.
 let requestIp = null;
+// An admin-keyed request that says `_smoke: true` (the post-deploy live tests) is marked in every log line, so the analytics can leave it out. Without the admin key the field does nothing.
+let requestSmoke = false;
 const IP_LOG_EVENTS = new Set(['research_request', 'feedback']);
 const addressFor = (event, flags) => {
   if (!isOn(flags, 'platform.log_ip')) return null;
@@ -501,7 +503,7 @@ const addressFor = (event, flags) => {
   return typeof ip === 'string' && isIP(ip) ? ip : null;      // only a real address: nothing else a caller could put there is logged
 };
 function log(event, props = {}) {
-  console.log(JSON.stringify({ event, ts: new Date().toISOString(), ...(requestIp && IP_LOG_EVENTS.has(event) ? { ip: requestIp } : {}), ...props }));
+  console.log(JSON.stringify({ event, ts: new Date().toISOString(), ...(requestIp && IP_LOG_EVENTS.has(event) ? { ip: requestIp } : {}), ...(requestSmoke ? { smoke: true } : {}), ...props }));
 }
 
 // Normalises the C1 table when the AI outputs it without markdown pipes.
@@ -1117,6 +1119,7 @@ async function processCall2(job, event, body, t0) {
 let rateNote = null;
 export const handler = async (event) => {
   requestIp = null;                         // set again below once the features are known
+  requestSmoke = false;                     // set again below, and only for an admin-keyed request
   rateNote = null;
   const res = await handleRequest(event);
   if (rateNote && res && typeof res === 'object') res.headers = { ...(res.headers ?? {}), 'X-Answers-Used': rateNote };
@@ -1219,6 +1222,7 @@ async function handleRequest(event) {
   // Admin overrides — only honoured when _adminKey matches ADMIN_KEY env var
   const adminKey = process.env.ADMIN_KEY;
   const isAdmin  = adminKey && body._adminKey === adminKey;
+  requestSmoke = Boolean(isAdmin && body._smoke === true);
   const model     = (isAdmin && body._model)      ? body._model      : (process.env.OPENAI_MODEL ?? 'gpt-5.4-mini');
   const promptFile= (isAdmin && body._promptFile) ? body._promptFile : null;
 

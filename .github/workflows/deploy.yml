@@ -229,3 +229,4 @@ jobs:
         env:
           LAMBDA_URL: https://ep6az35owvnis2c6n6wcl7axyy0elrlh.lambda-url.eu-west-2.on.aws/
           FEATURES: ${{ vars.FEATURES }}      # what the deploy was told: the smoke test checks the live flags match it
+          SMOKE_ADMIN_KEY: ${{ secrets.SMOKE_ADMIN_KEY }}   # the Lambda's admin key (AWS parameter /schoolscanner/admin_key): the three live searches bypass the visitor limit and are marked `smoke` in the logs. Empty = they run as ordinary visitors.
