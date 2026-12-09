@@ -281,6 +281,78 @@ td.n { white-space: nowrap; font-weight: 600; }
   </div>
 </figure>
 
+<section aria-labelledby="h-domain">
+  <h2 id="h-domain">The domain and the mailbox</h2>
+  <p class="note" style="margin-bottom:12px">One DNS zone decides where schoolscanner.co.uk goes: the site and its API route to CloudFront, and mail for <span class="mono">hello@schoolscanner.co.uk</span> routes to a forwarding service that passes it to the owner's Gmail. There is no mail server of ours, so nothing to run or pay for.</p>
+  <figure>
+    <div class="fig-scroll">
+    <svg viewBox="0 0 1100 290" role="img" aria-label="Two paths from a visitor, both through the Route 53 DNS zone for schoolscanner.co.uk. Web: the browser looks up the name, the alias record points to CloudFront, which serves the private S3 bucket (the page) and the research Lambda (the API). Mail: a sender emails hello at schoolscanner.co.uk, the MX records point to ImprovMX, which forwards the message to the owner's Gmail. Replies go out from Gmail, not from the hello address.">
+      <defs>
+        <marker id="arr2" markerWidth="9" markerHeight="9" refX="8" refY="4.5" orient="auto" markerUnits="userSpaceOnUse">
+          <path d="M0,0 L9,4.5 L0,9 z" fill="currentColor"/>
+        </marker>
+      </defs>
+      <text class="cap" x="16" y="22">WEB</text>
+      <text class="cap" x="16" y="152">MAIL</text>
+
+      <!-- visitor / sender -->
+      <rect class="data" x="16" y="46" width="170" height="64" rx="6"/>
+      <text class="t" x="30" y="72">Visitor's browser</text>
+      <text class="s" x="30" y="92">https://schoolscanner.co.uk</text>
+      <rect class="data" x="16" y="176" width="170" height="64" rx="6"/>
+      <text class="t" x="30" y="202">Anyone emailing us</text>
+      <text class="s" x="30" y="222">hello@schoolscanner.co.uk</text>
+
+      <!-- Route 53 zone -->
+      <rect class="ext" x="250" y="34" width="300" height="220" rx="6"/>
+      <text class="t" x="264" y="58">Route 53 hosted zone</text>
+      <text class="sm" x="264" y="76">schoolscanner.co.uk (also registered here)</text>
+      <rect class="inner" x="264" y="90" width="272" height="44" rx="4"/>
+      <text class="lbl" x="276" y="108">A / alias · apex and www</text>
+      <text class="s" x="276" y="124">to the CloudFront distribution</text>
+      <rect class="inner" x="264" y="170" width="272" height="72" rx="4"/>
+      <text class="lbl" x="276" y="188">MX · mx1 and mx2.improvmx.com</text>
+      <text class="lbl" x="276" y="206">TXT (SPF) · include:spf.improvmx.com</text>
+      <text class="s" x="276" y="224">optional later: DKIM, DMARC</text>
+
+      <!-- web side -->
+      <rect class="ext" x="640" y="40" width="190" height="70" rx="6"/>
+      <text class="t" x="654" y="64">CloudFront</text>
+      <text class="s" x="654" y="82">HTTPS, certificate from ACM</text>
+      <text class="s" x="654" y="97">(us-east-1), security headers</text>
+      <rect class="data" x="920" y="22" width="164" height="56" rx="6"/>
+      <text class="t" x="934" y="46">S3 bucket</text>
+      <text class="s" x="934" y="64">private, CloudFront only</text>
+      <rect class="box" x="920" y="96" width="164" height="56" rx="6"/>
+      <text class="t" x="934" y="120">Research Lambda</text>
+      <text class="s" x="934" y="138">the API (/api/...)</text>
+
+      <!-- mail side -->
+      <rect class="ext" x="640" y="170" width="190" height="70" rx="6"/>
+      <text class="t" x="654" y="194">ImprovMX</text>
+      <text class="s" x="654" y="212">free plan: forwards only,</text>
+      <text class="s" x="654" y="227">no sending from hello@</text>
+      <rect class="ext" x="920" y="178" width="164" height="56" rx="6"/>
+      <text class="t" x="934" y="202">Owner's Gmail</text>
+      <text class="s" x="934" y="220">replies go from this address</text>
+
+      <!-- arrows -->
+      <line class="arrow" x1="186" y1="112" x2="248" y2="112" marker-end="url(#arr2)"/>
+      <text class="lbl" x="196" y="104">lookup</text>
+      <line class="arrow" x1="536" y1="112" x2="638" y2="80" marker-end="url(#arr2)"/>
+      <line class="arrow" x1="830" y1="68" x2="918" y2="52" marker-end="url(#arr2)"/>
+      <line class="arrow" x1="830" y1="86" x2="918" y2="120" marker-end="url(#arr2)"/>
+      <line class="arrow" x1="186" y1="208" x2="248" y2="208" marker-end="url(#arr2)"/>
+      <text class="lbl" x="196" y="200">MX query</text>
+      <line class="arrow" x1="536" y1="208" x2="638" y2="208" marker-end="url(#arr2)"/>
+      <line class="arrow" x1="830" y1="206" x2="918" y2="206" marker-end="url(#arr2)"/>
+      <text class="lbl" x="846" y="198">forward</text>
+    </svg>
+    </div>
+    <figcaption>Added 2026-12-09. The zone is the only place the two paths meet. The other hosted zone in the same AWS account belongs to a different business and is not part of School Scanner. Mail forwarding costs nothing on the free plan; the domain itself is a yearly registration fee.</figcaption>
+  </figure>
+</section>
+
 <section aria-labelledby="h-branches">
   <h2 id="h-branches">Four branches, one pipeline</h2>
   <p class="note" style="margin-bottom:12px">Target for every branch: call 1 writes the header (summary and traffic-light scorecard), call 2 assesses each section from the government data, and the paywall sits between them. Branches 1 and 2 work this way today; branches 3 and 4 still make one call.</p>
