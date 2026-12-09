@@ -24,7 +24,7 @@ describe('buildAreaSchoolRows: independent schools', () => {
     expect(r.group).toBe('independent');
     expect(isBanded(r)).toBe(true);
     expect(r.independent).toBe(true);
-    expect(r.ofsted.text).toBe('ISI: Excellent (November 2021)');                       // no [report] link while ISI's report pages are down (ISI_REPORT_LINKS in isi-lookup.js)
+    expect(r.ofsted.text).toBe('ISI: Excellent (November 2021) · [report](https://reports.isi.net/ucs.pdf)');      // ISI_REPORT_LINKS (isi-lookup.js) is on while ISI's reports load
     expect(r.bands.inspection).toBe('strong');
     expect(r.bands.overall).toBe('strong');                                              // inspection only: no A-level results yet
     expect(r.bands.basis).toBe('inspection only');

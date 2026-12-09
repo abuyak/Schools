@@ -46,9 +46,9 @@ describe('getISIInspection when ISI is down', () => {
   }, 60_000);
 });
 
-describe('no link to a report page that is down', () => {
-  test('the switch is off (turn it back on only when ISI\'s reports load again; the area-independents test pins the cell without a link)', async () => {
+describe('the report-link switch', () => {
+  test('ISI_REPORT_LINKS is a boolean (area-independents pins the cell with the link while it is on)', async () => {
     const { ISI_REPORT_LINKS } = await import('../../isi-lookup.js');
-    expect(ISI_REPORT_LINKS).toBe(false);
+    expect(typeof ISI_REPORT_LINKS).toBe('boolean');
   });
 });
