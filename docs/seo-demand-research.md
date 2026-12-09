@@ -40,6 +40,21 @@ For the September 2027 intake the dates follow the same pattern (the weekdays be
 - **Admissions:** "school appeal how to", "didn't get first choice school", "school waiting list chances".
 - **Early research:** "how to choose a primary school", "is ofsted outstanding important".
 
+## Measured by the owner: Google Keyword Planner (2026-12-09)
+
+Monthly searches, as Google's Keyword Planner shows them (ranges, not exact numbers; copied from the owner's screenshot, so this is only the rows visible there):
+
+| Search | Monthly searches |
+|---|---|
+| schools near me | 100k - 1m |
+| primary schools near me | 10k - 100k |
+| secondary schools near me | 10k - 100k |
+| grammar schools near me | 10k - 100k |
+| private schools near me | 10k - 100k |
+| school admissions | 10k - 100k |
+
+What these say: the biggest demand is "near me", a location search, and the school types people add (primary, secondary, grammar, private). These are broad head terms that well-known sites and map results hold, so a home page alone will not rank for them; they are the demand around the area path (Branch 3), and the second tier "[type] schools in [town]" is where a new site can compete. "school admissions" is Branch 4, which is switched off today: do not put it in the page wording until the branch is live. The product takes a postcode or an area name, not the visitor's location, so "near me" wording needs either a "use my location" button or wording such as "near a postcode".
+
 ## What this suggests for SEO (hedged)
 
 1. Searches for one named school are answered first by Ofsted, GOV.UK and the ranking sites: hard to win without something clearly different.
