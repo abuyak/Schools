@@ -384,6 +384,23 @@
     if (!t) return;
     glossaryTap(el, "What is this?", "What is " + t.name + "?", function (panel) { panel.textContent = t.text; });
   }
+  // The area table's "How the bands work" paragraph and its bullet list (written by code, not the model) go behind a tap: owner feedback, 2026-12-08,
+  // "Too much meaningless text". The words are unchanged; they are moved into the tap's panel, so nothing is lost for a reader who wants them.
+  function foldBandsKey(container) {
+    var kids = Array.prototype.slice.call(container.children);
+    for (var i = 0; i < kids.length; i++) {
+      if (kids[i].tagName !== "P" || !/^\s*How the bands work/.test(kids[i].textContent || "")) continue;
+      var moved = [kids[i]];
+      if (kids[i + 1] && kids[i + 1].tagName === "UL") moved.push(kids[i + 1]);
+      var holder = document.createElement("div");
+      holder.className = "bands-key";
+      container.insertBefore(holder, kids[i]);
+      glossaryTap(holder, "How the bands work", "How the bands work: Strong, Good, Mixed and Weak", function (panel) {
+        moved.forEach(function (node) { panel.appendChild(node); });
+      });
+      return;
+    }
+  }
   function addRatingKey(container) {
     var G = window.SS_GLOSSARY;
     if (!G) return;
@@ -1002,7 +1019,7 @@
         flag: section.flag || "none",
         className: (section._partLabel ? "answer-section--has-part-label" : "") + (section._phaseLabel ? " answer-section--has-phase-label" : "") + (section._empty ? " answer-section--empty" : ""),
         rateAs: section._empty ? null : (section.heading || ""),          // nothing to rate on a "no data" marker
-        fill: function (body) { renderBodyText(body, section.body || ""); }
+        fill: function (body) { renderBodyText(body, section.body || ""); foldBandsKey(body); }
       });
     }
 
