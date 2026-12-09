@@ -72,7 +72,14 @@ describe('ISI — independent school inspection', () => {
     expect(i).not.toBeNull();
     expect(i.overall).toMatch(/^ISI:/);
     expect(i.date).toMatch(/\d{4}/);
-    expect(i.reportUrl).toMatch(/^https:\/\/reports\.isi\.net\//);
+    if (i.fromBundle) {
+      // ISI's report pages were down on 2026-12-09 (reports.isi.net 404, school pages 500). The answer then carries the saved grade and date and no link;
+      // that is correct behaviour, so the check passes, but it says so, because the live report was NOT read.
+      console.warn('ISI live reports unavailable: the saved ISI result was used (no report text, no link).');
+      expect(i.reportUrl).toBeNull();
+    } else {
+      expect(i.reportUrl).toMatch(/^https:\/\/reports\.isi\.net\//);
+    }
   }, T);
 });
 

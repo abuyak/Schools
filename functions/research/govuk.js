@@ -4534,7 +4534,7 @@ export async function fetchGovDataForPrompt(question, branch, apiKey, baseUrl, m
       // Phase 1: Inspection data — Ofsted for state schools, ISI for independent
       let ofstedBase;
       if (identity.isIndependent && detailed) {
-        ofstedBase = await getISIInspection(urn, identity.officialName);
+        ofstedBase = await getISIInspection(urn, identity.officialName, identity.postcode);
       } else if (!identity.isIndependent) {
         ofstedBase = await getOfstedData(urn);
       } else {
