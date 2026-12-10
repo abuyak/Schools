@@ -47,6 +47,7 @@ export const FEATURES = {
   'platform.log_ip': { label: "The visitor's internet (IP) address in the log lines for questions and feedback (personal data: the privacy notice at /privacy.html says so)", parent: null, default: true, kind: 'platform', note: 'ON since 2026-12-08, released together with the published privacy notice (owner decision: "enable ip logging and publish privacy policy"). Off (FEATURES=platform.log_ip:off): the address is not read for logging at all.' },
   'platform.rate_limit': { label: 'A daily limit on answers: per visitor and for the whole site (needs the RATE_LIMIT_TABLE setting)', parent: null, default: true, kind: 'platform', note: 'off: no counting and no limit; with no table configured it does nothing either way' },
   'platform.paywall': { label: 'The "what unlocks behind the paywall" panel', parent: null, default: false, kind: 'platform', note: 'switched off until the paywall is built' },
+  'platform.paywall_preview': { label: 'Preview of the paywall: the sections that will sit behind it are tinted and labelled "Behind the paywall" (nothing is hidden or locked)', parent: null, default: false, kind: 'platform', note: 'for the test site: deploy it with features platform.paywall_preview:on. Which sections count as paid is decided on the server (section-titles.js, isPaidSection); the page only draws the tint' },
 };
 
 /** The research branches, in the order the page shows them. */

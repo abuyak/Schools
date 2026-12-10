@@ -15,5 +15,6 @@ window.SS_FEATURE_DEFAULTS = {
   "platform.verdict_block": true,
   "platform.log_ip": true,
   "platform.rate_limit": true,
-  "platform.paywall": false
+  "platform.paywall": false,
+  "platform.paywall_preview": false
 };

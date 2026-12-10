@@ -69,6 +69,10 @@ Deploying again replaces what is there. Nothing about the real site changes at a
 3. **If a deploy fails part way,** the stack is left in `ROLLBACK_COMPLETE` and cannot be reused: CloudFormation > Stacks > `schoolscanner-test` > Delete, then run the workflow again.
 4. **First deploy.** Run the workflow once on `master`. CloudFront takes a few minutes to create the first time.
 
+## Trying the paywall preview
+
+The feature `platform.paywall_preview` tints the sections that will sit behind the paywall and labels each "Behind the paywall"; nothing is hidden or locked. It is off by default, so the real site never shows it. To see it: **Deploy test site**, ref = the branch (or `master`), and put `platform.paywall_preview:on` in **features**. Which sections count as paid is one list on the server (`PAID_TITLES` in `functions/research/section-titles.js`; every model-written section must be paid or deliberately free, a test enforces it), so changing the line between free and paid is a one-line edit.
+
 ## What it costs
 
 Pennies a month when idle: S3 storage of a few files, CloudFront and Lambda inside the free allowances, DynamoDB on demand. Answers cost the same as on the real site (about 4 pence each), capped at 100 a day.

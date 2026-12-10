@@ -24,8 +24,29 @@ export function sectionTitle(heading) {
   return h.replace(/^(?:[ABC]\d+(?:\.\d+)*|\d+)\.\s*/, '') || h;
 }
 
-/** A response body with a `title` added to every section (the `heading` is left exactly as it was). */
+/**
+ * Which sections will sit BEHIND THE PAYWALL: the ones the main model writes from the data (the "Observations" on each Part A section, the research
+ * sections, the verdicts and next steps), not the header, the tables built by code, or the lists of sources. A FIRST DECISION, in one place: change it
+ * here and everything that reads `paid` follows. Named by the plain title the reader sees, so one list serves every branch.
+ */
+export const PAID_TITLES = new Set([
+  // single school and comparison: research and verdict sections
+  'Pupil Experience', 'Admissions', 'Extracurricular & Clubs', 'Community Sentiment', 'Destinations', 'School Character', 'Pros and Cons', 'Next Steps',
+  'What Parents Say', 'Where Pupils Go Next', 'Head-to-Head Verdict', 'Which Child Thrives Where', 'Tradeoffs', 'Best Next Move',
+  // area: the model's reading of the figures
+  'Area Strengths & Weaknesses', 'Area Assessment', 'Tradeoffs & Risks', 'Best Next Moves',
+]);
+/** Written by the model but FREE (the first thing a parent reads, or a list): a test makes every model-written section one or the other, so a new one forces a decision. */
+export const FREE_MODEL_TITLES = new Set(['Direct Answer', 'Quick Comparison Grid', 'Area Scorecard', 'Sources', 'Primary Sources', 'Secondary Sources', 'Official Sources']);
+
+/** True for a section that will sit behind the paywall (by its heading). */
+export function isPaidSection(heading) {
+  const t = sectionTitle(heading);
+  return /(^|\s-\s)Observations$/.test(t) || PAID_TITLES.has(t);
+}
+
+/** A response body with a `title` added to every section (the `heading` is left exactly as it was), and `paid: true` on the sections that will sit behind the paywall (isPaidSection). */
 export function withTitles(body) {
   if (!Array.isArray(body?.sections)) return body;
-  return { ...body, sections: body.sections.map(s => (s && typeof s.heading === 'string' ? { ...s, title: sectionTitle(s.heading) } : s)) };
+  return { ...body, sections: body.sections.map(s => (s && typeof s.heading === 'string' ? { ...s, title: sectionTitle(s.heading), ...(isPaidSection(s.heading) ? { paid: true } : {}) } : s)) };
 }
