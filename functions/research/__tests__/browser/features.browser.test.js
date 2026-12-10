@@ -182,9 +182,13 @@ describe('platform.section_feedback', () => {
 });
 
 describe('platform.paywall', () => {
-  test('[flag platform.paywall on] the panel is shown with the answer', async () => {
-    const site = await open('platform.paywall:on', { ask: true });
+  test('[flag platform.paywall on] the panel is shown with a FREE answer (more in paywall.browser.test.js)', async () => {
+    const site = await openSite({ browser, port: server.port, features: 'platform.paywall:on', respond: () => ({ body: { ...REPORT, free: true, premiumPoints: ['What parents say'], gate: { note: 'The full report is not on sale yet.' } } }) });
     try {
+      await until(() => site.featureRequests.length >= 1);
+      await site.page.waitForTimeout(150);
+      await ask(site.page, { branch: 'prompt_branch_3', fields: { 'f-area': 'SE16 5LQ' } });
+      await site.page.waitForSelector('#result-card:not([hidden])');
       expect(await count(site.page, '#premium-panel')).toBe(1);
       expect(await site.page.isVisible('#premium-panel')).toBe(true);
     } finally { await site.close(); }

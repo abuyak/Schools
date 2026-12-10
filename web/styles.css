@@ -223,6 +223,7 @@ textarea:focus,
 input[type="text"]:focus,
 input[type="email"]:focus,
 .primary-cta:focus,
+.secondary-cta[hidden] { display: none; }
 .secondary-cta:focus {
   outline: 3px solid rgba(210, 106, 50, 0.26);
   outline-offset: 2px;

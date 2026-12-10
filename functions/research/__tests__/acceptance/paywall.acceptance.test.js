@@ -1,0 +1,138 @@
+/**
+ * ACCEPTANCE: the paywall split, through the real handler (paywall.js).
+ *   free answer = government lookups + the small summary call + the tables built by code, and NO big research call;
+ *   the full research runs only on a valid unlock.
+ * "What the model was sent" is read from modelPayloads: the free answer must contain ONE call, with no web-search tool.
+ */
+import { runScenario } from '../support/run-scenario.js';
+import { flagTest } from '../support/flag-test.js';
+import { isPaidSection } from '../../section-titles.js';
+
+const SLOW = 120_000;
+const KEY = 'test-admin-key';
+const ON = { ADMIN_KEY: KEY, FEATURES: 'platform.paywall:on' };
+const ON_TEST_UNLOCK = { ADMIN_KEY: KEY, FEATURES: 'platform.paywall:on,platform.paywall_test_unlock:on' };
+const hasWebSearch = (p) => Array.isArray(p.tools) && p.tools.some(t => t.type === 'web_search');
+const headings = (r) => (r.body.sections ?? []).map(s => s.heading);
+const paidIn = (r) => (r.body.sections ?? []).filter(s => isPaidSection(s.heading));
+const researchLog = (r) => r.logs.filter(l => l.event === 'research_request').at(-1);
+
+describe('Branch 1: the free answer', () => {
+  flagTest('platform.paywall', 'on', 'Branch 1 runs the government lookups and ONE small model call (no web search), and returns the header, the official-record tables and the unlock', async () => {
+    const r = await runScenario('b1-redriff-primary', { env: ON });
+    expect(r.statusCode).toBe(200);
+    expect(r.body.status).toBe('completed');
+    expect(r.body.free).toBe(true);
+    expect(r.modelPayloads).toHaveLength(1);                          // the small call only
+    expect(r.modelPayloads.some(hasWebSearch)).toBe(false);           // the expensive tool is not in any request
+    expect(r.body.title).toBeTruthy();
+    expect(r.body.summary).toBeTruthy();
+    expect(r.body.scorecard.length).toBeGreaterThan(0);
+    expect(headings(r)).toEqual(expect.arrayContaining(['A2. Inspection Outcomes', 'A3. Academic Performance']));
+    expect(paidIn(r)).toEqual([]);                                    // nothing the model writes from research is in it
+    expect(headings(r).some(h => /^(B|C)\d/.test(h))).toBe(false);
+    expect(r.body.premiumPoints.length).toBeGreaterThan(0);
+    expect(r.body.unlock.token).toMatch(/^v1\./);
+    expect(r.body.unlock.available).toBe(false);                      // the test unlock is off
+    expect(r.body.gate.note).toMatch(/not on sale/i);
+    expect(researchLog(r).tier).toBe('free');
+  }, SLOW);
+
+  flagTest('platform.paywall', 'off', 'Branch 1 is the full answer, as before: two model calls, the second with web search, and no unlock offered', async () => {
+    const r = await runScenario('b1-redriff-primary', { env: { ADMIN_KEY: KEY, FEATURES: undefined } });
+    expect(r.body.free).toBeUndefined();
+    expect(r.body.unlock).toBeUndefined();
+    expect(r.modelPayloads).toHaveLength(2);
+    expect(r.modelPayloads.filter(hasWebSearch)).toHaveLength(1);
+    expect(paidIn(r).length).toBeGreaterThan(0);
+    expect(researchLog(r).tier).toBeUndefined();
+  }, SLOW);
+
+  test('the free answer is a true subset of the full one: every free section is in the full answer unchanged', async () => {
+    const free = await runScenario('b1-redriff-primary', { env: ON });
+    const full = await runScenario('b1-redriff-primary', { env: { ADMIN_KEY: KEY, FEATURES: undefined } });
+    for (const s of free.body.sections) {
+      const same = full.body.sections.find(x => x.heading === s.heading);
+      expect([s.heading, same?.body]).toEqual([s.heading, s.body]);
+    }
+  }, SLOW);
+
+  test('without an ADMIN_KEY no token can be signed: the free answer offers no unlock (it fails closed)', async () => {
+    const r = await runScenario('b1-redriff-primary', { env: { ADMIN_KEY: undefined, FEATURES: 'platform.paywall:on,platform.paywall_test_unlock:on' } });
+    expect(r.body.free).toBe(true);
+    expect(r.body.unlock).toBeUndefined();
+  }, SLOW);
+
+  test('an admin-keyed request is never limited to the free answer (smoke tests and evals need the whole thing)', async () => {
+    const r = await runScenario('b1-redriff-primary', { env: ON, bodyExtras: { _adminKey: KEY } });
+    expect(r.body.free).toBeUndefined();
+    expect(r.modelPayloads).toHaveLength(2);
+    expect(paidIn(r).length).toBeGreaterThan(0);
+  }, SLOW);
+});
+
+describe('Branch 1: the unlock', () => {
+  flagTest('platform.paywall_test_unlock', 'on', 'a valid token for the same question runs the full pipeline: the research call with web search, and the paid sections', async () => {
+    const free = await runScenario('b1-redriff-primary', { env: ON_TEST_UNLOCK });
+    expect(free.body.unlock.available).toBe(true);
+    expect(free.body.gate.note).toMatch(/test site/i);
+    const r = await runScenario('b1-redriff-primary', { env: ON_TEST_UNLOCK, bodyExtras: { _unlock: free.body.unlock.token } });
+    expect(r.statusCode).toBe(200);
+    expect(r.body.free).toBeUndefined();
+    expect(r.modelPayloads.filter(hasWebSearch)).toHaveLength(1);
+    expect(paidIn(r).length).toBeGreaterThan(0);
+    expect(headings(r)).toEqual(expect.arrayContaining(['A2. Inspection Outcomes', 'B1. Pupil Experience']));
+    expect(researchLog(r).tier).toBe('unlock');
+  }, SLOW);
+
+  flagTest('platform.paywall_test_unlock', 'off', 'with the test unlock off a token buys nothing: 403, and no lookup and no model call at all', async () => {
+    const free = await runScenario('b1-redriff-primary', { env: ON_TEST_UNLOCK });
+    const r = await runScenario('b1-redriff-primary', { env: ON, bodyExtras: { _unlock: free.body.unlock.token } });
+    expect(r.statusCode).toBe(403);
+    expect(r.body.status).toBe('unlock_unavailable');
+    expect(r.modelPayloads).toHaveLength(0);
+    expect(r.requested).toEqual([]);
+  }, SLOW);
+
+  test('a token for ANOTHER question, a tampered token, a token for another branch and rubbish are all refused before any work', async () => {
+    const free = await runScenario('b1-redriff-primary', { env: ON_TEST_UNLOCK });
+    const token = free.body.unlock.token;
+    const other = await runScenario('b1-reigate-secondary', { env: ON_TEST_UNLOCK, bodyExtras: { _unlock: token } });
+    const [v, payload, sig] = token.split('.');
+    const tampered = await runScenario('b1-redriff-primary', { env: ON_TEST_UNLOCK, bodyExtras: { _unlock: `${v}.${payload}.${sig.slice(0, -2)}AA` } });
+    const wrongBranch = await runScenario('b2-redriff-vs-reigate', { env: ON_TEST_UNLOCK, bodyExtras: { _unlock: token } });
+    const rubbish = await runScenario('b1-redriff-primary', { env: ON_TEST_UNLOCK, bodyExtras: { _unlock: 'not-a-token' } });
+    for (const r of [other, tampered, wrongBranch, rubbish]) {
+      expect(r.statusCode).toBe(403);
+      expect(r.body.status).toBe('unlock_invalid');
+      expect(r.modelPayloads).toHaveLength(0);
+      expect(r.body.sections).toBeUndefined();
+    }
+  }, SLOW);
+});
+
+describe('Branch 2: free and unlock', () => {
+  test('free: the comparison header and the official-record tables, one small call, no web search; unlock: the full comparison', async () => {
+    const free = await runScenario('b2-redriff-vs-reigate', { env: ON_TEST_UNLOCK });
+    expect(free.body.free).toBe(true);
+    expect(free.modelPayloads).toHaveLength(1);
+    expect(free.modelPayloads.some(hasWebSearch)).toBe(false);
+    expect(free.body.sections.length).toBeGreaterThan(0);              // the tables built by code
+    expect(paidIn(free)).toEqual([]);
+    expect(free.body.premiumPoints.length).toBeGreaterThan(0);
+    const full = await runScenario('b2-redriff-vs-reigate', { env: ON_TEST_UNLOCK, bodyExtras: { _unlock: free.body.unlock.token } });
+    expect(full.body.free).toBeUndefined();
+    expect(full.modelPayloads.filter(hasWebSearch)).toHaveLength(1);
+    expect(paidIn(full).length).toBeGreaterThan(0);
+    for (const s of free.body.sections) expect(full.body.sections.map(x => x.heading)).toContain(s.heading);
+  }, SLOW);
+});
+
+describe('what the paywall leaves alone', () => {
+  test('Branch 4 is not paywalled yet: the full answer even with the paywall on', async () => {
+    const r = await runScenario('b4-southwark-backup', { env: { ADMIN_KEY: KEY, FEATURES: 'branch.4:on,platform.paywall:on' } });
+    expect(r.body.free).toBeUndefined();
+    expect(r.body.unlock).toBeUndefined();
+    expect(r.body.sections.length).toBeGreaterThan(0);
+  }, SLOW);
+});

@@ -20,6 +20,7 @@ import { rateLimitConfig, checkLimits, limitMessage } from './rate-limit.js';
 import { cleanSource } from './source-tracking.js';
 import { placePhrase, resolvePlace, nearestPostcode, NEEDS_POSTCODE } from './place-lookup.js';
 import { isiFor } from './isi-lookup.js';
+import { paywallTier, freeAnswer } from './paywall.js';
 
 // A research call that came back without its Part B / Part C sections is asked once more, but only while enough of the Lambda's time is left.
 const CALL2_RETRY_BUDGET_MS = 70000;
@@ -500,6 +501,7 @@ let requestSmoke = false;
 // Where this visit came from (source-tracking.js: utm tags and the referring site's name, cleaned), put on the question's log line so the dashboard can count
 // questions and visitors by source. Set per request, and only while platform.analytics is on.
 let requestSource = {};
+let requestTier = null;            // 'free' | 'unlock' while the paywall is on for this request (logged on research_request lines); null otherwise
 const SOURCE_LOG_EVENTS = new Set(['research_request']);
 const IP_LOG_EVENTS = new Set(['research_request', 'feedback']);
 const addressFor = (event, flags) => {
@@ -508,7 +510,7 @@ const addressFor = (event, flags) => {
   return typeof ip === 'string' && isIP(ip) ? ip : null;      // only a real address: nothing else a caller could put there is logged
 };
 function log(event, props = {}) {
-  console.log(JSON.stringify({ event, ts: new Date().toISOString(), ...(requestIp && IP_LOG_EVENTS.has(event) ? { ip: requestIp } : {}), ...(requestSmoke ? { smoke: true } : {}), ...(SOURCE_LOG_EVENTS.has(event) ? requestSource : {}), ...props }));
+  console.log(JSON.stringify({ event, ts: new Date().toISOString(), ...(requestIp && IP_LOG_EVENTS.has(event) ? { ip: requestIp } : {}), ...(requestSmoke ? { smoke: true } : {}), ...(SOURCE_LOG_EVENTS.has(event) ? requestSource : {}), ...(requestTier && event === 'research_request' ? { tier: requestTier } : {}), ...props }));
 }
 
 // Normalises the C1 table when the AI outputs it without markdown pipes.
@@ -967,6 +969,21 @@ async function callOpenAI(url, payload, timeoutMs) {
   }
 }
 
+/**
+ * Deterministic flag overrides on the sections of a Branch 1 answer. partAFlags keys look like 'A5. Academic Performance'; the sections that
+ * carry them are those data sections AND the model's verdicts ('A5. Observations'), matched on the numeric prefix ("A5").
+ */
+function applyPartAFlags(sections, partAFlags) {
+  if (!Object.keys(partAFlags ?? {}).length) return;
+  for (const s of sections) {
+    const prefix = s.heading?.match(/^(A\d+)\./)?.[1];
+    if (!prefix) continue;
+    for (const [flagKey, flagVal] of Object.entries(partAFlags)) {
+      if (flagKey.startsWith(prefix + '.') && flagVal !== undefined) { s.flag = flagVal; break; }
+    }
+  }
+}
+
 // Resumes a stored Call 2 job — runs the heavy (web search) call for either branch.
 async function processCall2(job, event, body, t0) {
   const { call2Data, apiConfig } = job;
@@ -1026,15 +1043,7 @@ async function processCall2(job, event, body, t0) {
     )));
     finalSections = withOfficialSources(finalSections, [govukSchool]);      // the government sources behind the tables, listed by the server
 
-    if (Object.keys(partAFlags).length) {
-      for (const s of finalSections) {
-        const prefix = s.heading?.match(/^(A\d+)\./)?.[1];
-        if (!prefix) continue;
-        for (const [flagKey, flagVal] of Object.entries(partAFlags)) {
-          if (flagKey.startsWith(prefix + '.') && flagVal !== undefined) { s.flag = flagVal; break; }
-        }
-      }
-    }
+    applyPartAFlags(finalSections, partAFlags);
 
     const ms = Date.now() - t0;
     const usage = call2Response?.usage ?? {};
@@ -1126,6 +1135,7 @@ export const handler = async (event) => {
   requestIp = null;                         // set again below once the features are known
   requestSmoke = false;                     // set again below, and only for an admin-keyed request
   requestSource = {};                       // set again below, once the features are known
+  requestTier = null;
   rateNote = null;
   const res = await handleRequest(event);
   if (rateNote && res && typeof res === 'object') res.headers = { ...(res.headers ?? {}), 'X-Answers-Used': rateNote };
@@ -1243,6 +1253,17 @@ async function handleRequest(event) {
     log('research_request', { status: 'feature_off', httpStatus: 404, branch: body.branch, feature: branchFeature });
     return errorResponse(404, { error: 'This question path is not available right now.', feature: branchFeature });
   }
+
+  // ── The paywall (paywall.js): a free answer first, the full research only on a valid unlock ─────────────────────────
+  // Decided before the daily limit and before any lookup, so a refused unlock costs nothing.
+  const wall = paywallTier({ paywallOn: isOn(features, 'platform.paywall'), isAdmin, branch: body.branch, token: body._unlock, question: body.question, testUnlockOn: isOn(features, 'platform.paywall_test_unlock') });
+  if (wall.tier === 'refused') {
+    log('research_request', { status: wall.status, httpStatus: wall.httpStatus, branch: body.branch, reason: wall.reason ?? null });
+    return errorResponse(wall.httpStatus, { status: wall.status, httpStatus: wall.httpStatus, error: wall.error });
+  }
+  const tier = wall.tier;                                  // 'full' | 'free' | 'unlock'
+  requestTier = tier === 'full' ? null : tier;
+  const testUnlockOn = isOn(features, 'platform.paywall_test_unlock');
 
   // ── Daily limit on answers (rate-limit.js): counted before any lookup or model call, so a refused request costs nothing ────────────
   // Not applied to the admin key. Any failure of the counter lets the request through (we never block a visitor for our own fault).
@@ -1408,6 +1429,14 @@ async function handleRequest(event) {
     const deferredPartA = partASections.filter(s => s._deferred);
     const visiblePartA  = partASections.filter(s => !s._deferred);
 
+    // ── The paywall's FREE answer (paywall.js): everything so far (lookups, the small summary call, Part A tables) and NOTHING from the big call ──
+    if (tier === 'free') {
+      const freeSections = withOfficialSources(tidySections(tagPartLabels(visiblePartA)), govukSchools ?? []);
+      applyPartAFlags(freeSections, partAFlags);
+      log('research_request', { status: 'completed', httpStatus: 200, branch: 'prompt_branch_1', model, question: body.question.slice(0, 200), ms: Date.now() - t0, govuk: { ms: govukMs, injected: govukBlock.length > 0, chars: govukBlock.length }, call1: { ms: qt1Ms, outputTokens: qt1Response?.usage?.output_tokens ?? null }, output: { title: qt1Title, partASections: visiblePartA.length } });
+      return okResponse(freeAnswer({ branch: 'prompt_branch_1', question: body.question, header: { title: qt1Title, summary: qt1Summary, scorecard: qt1Scorecard, verdict: qt1Verdict }, sections: freeSections, testUnlockOn }));
+    }
+
     // ── Async split (opt-in via _async): return Call 1 immediately ──────────
     if (body._async && !body._resume) {
       const jobId = crypto.randomUUID();
@@ -1560,22 +1589,7 @@ async function handleRequest(event) {
     )));
     finalSections = withOfficialSources(finalSections, govukSchools ?? []);      // the government sources behind the tables, listed by the server
 
-    // Apply deterministic flag overrides to AI-generated verdict sections.
-    // partAFlags keys are like 'A5. Academic Performance'; verdict headings
-    // are like 'A5. Observations'. Match on the numeric prefix.
-    if (Object.keys(partAFlags).length) {
-      for (const s of finalSections) {
-        const prefix = s.heading?.match(/^(A\d+)\./)?.[1];  // e.g. "A5"
-        if (!prefix) continue;
-        // Find the matching data-section flag key (e.g. "A5. Academic Performance")
-        for (const [flagKey, flagVal] of Object.entries(partAFlags)) {
-          if (flagKey.startsWith(prefix + '.') && flagVal !== undefined) {
-            s.flag = flagVal;
-            break;
-          }
-        }
-      }
-    }
+    applyPartAFlags(finalSections, partAFlags);      // deterministic flag overrides on the model's verdict sections
 
     const ms = Date.now() - t0;
     const call2Usage = call2Response?.usage ?? {};
@@ -1709,6 +1723,14 @@ async function handleRequest(event) {
     const qt2Scorecard = qt2Parsed.scorecard || [];
     const qt2Verdict = verdictOn ? (buildVerdict({ raw: qt2Parsed.verdict, scorecard: qt2Scorecard, question: body.question, branch: 'prompt_branch_2' }) ?? undefined) : undefined;
     if (verdictOn && !qt2Verdict) log('verdict_missing', { branch: 'prompt_branch_2' });
+
+    // ── The paywall's FREE answer (paywall.js): the comparison header and the official-record tables, NOTHING from the big call ──
+    if (tier === 'free') {
+      const freeSchools = govukResult?.schools ?? [];
+      const freeSections = withOfficialSources(tagPartLabels(freeSchools.length >= 1 ? renderPartAComparison(freeSchools) : []), freeSchools);
+      log('research_request', { status: 'completed', httpStatus: 200, branch: 'prompt_branch_2', model, question: body.question.slice(0, 200), ms: Date.now() - t0, govuk: { ms: govukMs, injected: govukBlock.length > 0, chars: govukBlock.length }, call1: { ms: qt2Ms, outputTokens: qt2Response?.usage?.output_tokens ?? null }, output: { title: qt2Title, partASections: freeSections.length } });
+      return okResponse(freeAnswer({ branch: 'prompt_branch_2', question: body.question, header: { title: qt2Title, summary: qt2Summary, scorecard: qt2Scorecard, verdict: qt2Verdict }, sections: freeSections, testUnlockOn }));
+    }
 
     // ── Async split (opt-in via _async): return Call 1 immediately ──────────
     if (body._async && !body._resume) {

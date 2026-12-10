@@ -1,0 +1,117 @@
+/**
+ * paywall.js: the free answer and the unlock (feature platform.paywall; docs/paywall-design.md).
+ *
+ * THE SPLIT. Before anyone pays, the server does only the cheap work: the government lookups, the small summary model call (no web search) and the
+ * tables built by code. The expensive work (the big model call with web search, which writes every paid section) runs ONLY when the visitor
+ * unlocks. Nothing paid exists before that, so there is nothing to hide, leak or copy.
+ *
+ * THE UNLOCK TOKEN. A free answer carries a signed token that names the branch and the question it was issued for. The unlock request sends it back
+ * with the same question; the server checks the signature, the question, the branch and the age, then runs the full pipeline. The token is signed
+ * with a key derived from ADMIN_KEY, which the page never sees. Without ADMIN_KEY no token can be made, so the free answer has no unlock (it fails
+ * closed). Credits (one per report) come later and will record the token's id; today the unlock is a test-only free one (platform.paywall_test_unlock).
+ *
+ * Which branches are paywalled is listed here (Branch 4 is left alone for now); admin-keyed requests are never limited to the free answer.
+ */
+import { createHmac, createHash, hkdfSync, randomBytes, timingSafeEqual } from 'crypto';
+
+/** Branches whose answer is split into free and unlocked. */
+export const PAYWALLED_BRANCHES = new Set(['prompt_branch_1', 'prompt_branch_2']);
+
+/** A token is good for a day: long enough to read a free answer and decide, short enough that an old one cannot be kept for ever. */
+export const UNLOCK_MAX_AGE_MS = 24 * 3600 * 1000;
+
+/** What the full report adds, in the reader's words (shown under the free answer). One list per branch. */
+export const PREMIUM_POINTS = {
+  prompt_branch_1: [
+    'What parents and pupils say, from independent web research',
+    'How hard it is to get in, and how admissions really work',
+    'Clubs, activities and school character',
+    'Where pupils go next',
+    'Pros and cons, and your next steps',
+    'A written reading of each official figure: what it means for your child',
+  ],
+  prompt_branch_2: [
+    'A head-to-head verdict',
+    'Which child thrives where',
+    'The tradeoffs and your best next move',
+    'What parents say about each school, from independent web research',
+    'A written reading of each official figure',
+  ],
+};
+
+export const GATE_NOTE_NO_SALE = 'The full report is not on sale yet.';
+export const GATE_NOTE_TEST = 'Test site: the unlock is free here.';
+
+/** The signing key (32 bytes), or null when there is no ADMIN_KEY (then no token can be made or checked). */
+function signingKey(env) {
+  const secret = String(env.ADMIN_KEY ?? '');
+  return secret ? Buffer.from(hkdfSync('sha256', secret, 'school-scanner', 'paywall-unlock-v1', 32)) : null;
+}
+
+/** Binds the token to the question without putting the question in it. */
+const questionHash = (question) => createHash('sha256').update(String(question ?? '').trim()).digest('hex').slice(0, 24);
+
+const b64 = (buf) => Buffer.from(buf).toString('base64url');
+
+/** @returns {string|null} `v1.<payload>.<signature>`, or null when no key is configured */
+export function signUnlock({ branch, question }, { env = process.env, now = Date.now() } = {}) {
+  const key = signingKey(env);
+  if (!key) return null;
+  const payload = b64(JSON.stringify({ b: branch, q: questionHash(question), t: now, n: randomBytes(9).toString('base64url') }));
+  const sig = b64(createHmac('sha256', key).update(`v1.${payload}`).digest());
+  return `v1.${payload}.${sig}`;
+}
+
+/** @returns {{ok:true, id:string}|{ok:false, reason:'missing_key'|'malformed'|'bad_signature'|'wrong_answer'|'expired'}} */
+export function checkUnlock(token, { branch, question }, { env = process.env, now = Date.now() } = {}) {
+  const key = signingKey(env);
+  if (!key) return { ok: false, reason: 'missing_key' };
+  const parts = typeof token === 'string' ? token.split('.') : [];
+  if (parts.length !== 3 || parts[0] !== 'v1' || token.length > 600) return { ok: false, reason: 'malformed' };
+  const want = createHmac('sha256', key).update(`v1.${parts[1]}`).digest();
+  let got;
+  try { got = Buffer.from(parts[2], 'base64url'); } catch { return { ok: false, reason: 'malformed' }; }
+  if (got.length !== want.length || !timingSafeEqual(got, want)) return { ok: false, reason: 'bad_signature' };
+  let p;
+  try { p = JSON.parse(Buffer.from(parts[1], 'base64url').toString('utf8')); } catch { return { ok: false, reason: 'malformed' }; }
+  if (p.b !== branch || p.q !== questionHash(question)) return { ok: false, reason: 'wrong_answer' };
+  if (!Number.isFinite(p.t) || now - p.t > UNLOCK_MAX_AGE_MS || p.t > now + 60_000) return { ok: false, reason: 'expired' };
+  return { ok: true, id: String(p.n ?? '') };
+}
+
+/**
+ * What kind of run this request is.
+ *   'full'   : no paywall for it (the flag is off, the branch is not paywalled, or the caller is admin)
+ *   'free'   : the cheap answer only
+ *   'unlock' : the full run, allowed by a valid token (and the test unlock being on)
+ * @returns {{tier:'full'|'free'|'unlock'} | {tier:'refused', httpStatus:number, status:string, error:string}}
+ */
+export function paywallTier({ paywallOn, isAdmin, branch, token, question, testUnlockOn, env = process.env, now = Date.now() }) {
+  if (!paywallOn || isAdmin || !PAYWALLED_BRANCHES.has(branch)) return { tier: 'full' };
+  if (token === undefined || token === null || token === '') return { tier: 'free' };
+  if (!testUnlockOn) return { tier: 'refused', httpStatus: 403, status: 'unlock_unavailable', error: 'The full report is not on sale yet.' };
+  const c = checkUnlock(token, { branch, question }, { env, now });
+  if (!c.ok) return { tier: 'refused', httpStatus: 403, status: 'unlock_invalid', error: c.reason === 'expired' ? 'That answer is too old to unlock. Please ask again.' : 'That unlock is not valid for this question.', reason: c.reason };
+  return { tier: 'unlock', tokenId: c.id };
+}
+
+/**
+ * The free answer's body: the header the cheap call wrote, the tables built by code, what the full report adds, and the unlock token.
+ * `status` stays 'completed' (it is a finished answer, just a short one); `free: true` says it is the cheap one.
+ */
+export function freeAnswer({ branch, question, header, sections, testUnlockOn, env = process.env, now = Date.now() }) {
+  const token = signUnlock({ branch, question }, { env, now });
+  return {
+    status: 'completed',
+    httpStatus: 200,
+    free: true,
+    title: header.title ?? '',
+    summary: header.summary ?? '',
+    scorecard: header.scorecard ?? [],
+    ...(header.verdict ? { verdict: header.verdict } : {}),
+    sections,
+    premiumPoints: PREMIUM_POINTS[branch] ?? [],
+    gate: { note: testUnlockOn ? GATE_NOTE_TEST : GATE_NOTE_NO_SALE },
+    ...(token ? { unlock: { token, available: Boolean(testUnlockOn) } } : {}),
+  };
+}

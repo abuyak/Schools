@@ -227,7 +227,7 @@ td.n { white-space: nowrap; font-weight: 600; }
 
     <!-- ===== Planned paywall: header is free, section assessments sit behind it ===== -->
     <line x1="372" y1="416" x2="714" y2="416" style="stroke: var(--gap); stroke-width: 1.6; stroke-dasharray: 7 5"/>
-    <text class="lbl" x="380" y="411" style="fill: var(--gap)">paywall (planned): above is free</text>
+    <text class="lbl" x="380" y="411" style="fill: var(--gap)">paywall (test site): above is free, below runs on unlock</text>
     <circle class="seam-c" cx="700" cy="416" r="9"/><text class="seam-n" x="700" y="416">P</text>
 
     <!-- ===== Arrows inside the Lambda ===== -->
@@ -270,7 +270,7 @@ td.n { white-space: nowrap; font-weight: 600; }
     <text class="lbl" x="728" y="659">stdout</text>
   </svg>
   </div>
-  <figcaption>A request enters at seam 1, gets its data and tables from <span class="mono">govuk.js</span> without any model (seams 2–4), then passes through two model calls (5, 6) and a response pipeline (7) before the browser draws it (8). Call 1 produces the header every user sees; the planned paywall (P) sits between it and the section assessments of call 2. Events leave the browser separately and end up in CloudWatch (9).</figcaption>
+  <figcaption>A request enters at seam 1, gets its data and tables from <span class="mono">govuk.js</span> without any model (seams 2–4), then passes through two model calls (5, 6) and a response pipeline (7) before the browser draws it (8). Call 1 produces the header every user sees; the paywall (P, on the test site; Branches 1 and 2 so far) sits between it and call 2: with <span class="mono">platform.paywall</span> on, a visitor gets the free answer (tables plus call 1) in about 10 seconds, and call 2, the expensive one with web search, runs only when they unlock. Events leave the browser separately and end up in CloudWatch (9).</figcaption>
   <div class="legend" aria-label="Legend">
     <span><i class="sw code"></i>our code, deterministic</span>
     <span><i class="sw model"></i>model call</span>
@@ -355,7 +355,7 @@ td.n { white-space: nowrap; font-weight: 600; }
 
 <section aria-labelledby="h-branches">
   <h2 id="h-branches">Four branches, one pipeline</h2>
-  <p class="note" style="margin-bottom:12px">Target for every branch: call 1 writes the header (summary and traffic-light scorecard), call 2 assesses each section from the government data, and the paywall sits between them. Branches 1 and 2 work this way today; branches 3 and 4 still make one call.</p>
+  <p class="note" style="margin-bottom:12px">Target for every branch: call 1 writes the header (summary and traffic-light scorecard), call 2 assesses each section from the government data, and the paywall sits between them. Branches 1 and 2 work this way today (with the paywall on, call 2 runs only on unlock); branches 3 and 4 still make one call.</p>
   <div class="tbl-scroll"><table class="b-tbl">
     <thead><tr><th>Branch</th><th>Government data</th><th>Server-rendered (no model)</th><th>Model call 1 — header summary</th><th>Model call 2 — analysis</th></tr></thead>
     <tbody>

@@ -87,3 +87,7 @@ CloudFormation > delete the stack `schoolscanner-test`. Empty its bucket first (
 - The password box is HTTP basic authentication in a CloudFront function. The credential is in the function's code (visible to anyone who can read the AWS account), and it protects against the public, not against account administrators.
 - Real payment will use the payment provider's test keys on this site only, when the paywall is built.
 - The test site's analytics go to its own dashboard (named after the stack, `schoolscanner-test`), not the real one.
+
+## Trying the free answer and the unlock
+
+Deploy test site with the features `platform.paywall:on,platform.paywall_test_unlock:on`. A search for a school (Branch 1) or a comparison (Branch 2) now returns the free answer in about 10 seconds: the header, the official-record tables and a panel "What unlocks behind the paywall" with an **Unlock the full report** button. The button is free on the test site; it runs the full research (about 35 seconds) and shows the full report under the same header. Without `platform.paywall_test_unlock` the panel says the full report is not on sale yet and offers no button. Never switch `platform.paywall_test_unlock` on for the real site: it gives the full report away.
