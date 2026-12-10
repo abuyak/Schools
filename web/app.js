@@ -987,7 +987,7 @@
     // announced as expanded or collapsed; optional thumbs) over a body that `fill` draws.
     function buildArticle(opts) {
       const article = document.createElement("article");
-      article.className = "answer-section" + (opts.flag && opts.flag !== "none" ? " answer-section--" + opts.flag : "") + (opts.className ? " " + opts.className : "");
+      article.className = "answer-section" + (opts.flag && opts.flag !== "none" ? " answer-section--" + opts.flag : "") + (opts.className ? " " + opts.className : "") + (opts.paid ? " answer-section--paid" : "");
       const headingRow = document.createElement("div");
       headingRow.className = "answer-section-heading-row";
       const heading = document.createElement("h4");
@@ -1002,6 +1002,15 @@
       const body = document.createElement("div");
       body.className = "answer-section-body";
       opts.fill(body);
+      if (opts.paid) {          // platform.paywall_preview: a preview of the paywall, nothing is hidden or locked. On its own line above the title, so it can never overlap it on a phone.
+        const paidRow = document.createElement("div");
+        paidRow.className = "paid-tag-row";
+        const paidTag = document.createElement("span");
+        paidTag.className = "paid-tag";
+        paidTag.textContent = "Behind the paywall";
+        paidRow.appendChild(paidTag);
+        article.appendChild(paidRow);
+      }
       article.appendChild(headingRow);
       article.appendChild(body);
       if (collapsedAtStart) article.classList.add("collapsed");
@@ -1031,6 +1040,7 @@
         flag: section.flag || "none",
         className: (section._partLabel ? "answer-section--has-part-label" : "") + (section._phaseLabel ? " answer-section--has-phase-label" : "") + (section._empty ? " answer-section--empty" : ""),
         rateAs: section._empty ? null : (section.heading || ""),          // nothing to rate on a "no data" marker
+        paid: isOn("platform.paywall_preview") && section.paid === true && !section._empty,      // tinted and labelled only when the preview is switched on; the server says which sections are paid
         fill: function (body) { renderBodyText(body, section.body || ""); foldBandsKey(body); }
       });
     }

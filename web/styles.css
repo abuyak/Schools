@@ -1268,3 +1268,30 @@ input[type="email"]:focus,
   color: #fff;
   background: #b4361f;
 }
+
+/* ── Paywall preview (platform.paywall_preview): the sections that will sit behind the paywall, tinted and labelled. Nothing is hidden or locked. ── */
+:root {
+  --paid-bg: #e8edf8;         /* cool blue-grey: apart from the page's warm palette and from the red/green flag borders */
+  --paid-line: #4a5fa5;
+  --paid-ink: #2c3e7a;        /* label text: 8:1 on --paid-bg */
+}
+.answer-section--paid {
+  background: var(--paid-bg);
+  border-left: 4px solid var(--paid-line);
+  border-radius: 10px;
+  padding-left: 0.75rem;
+  padding-right: 0.75rem;
+  margin-top: 0.5rem;
+}
+.paid-tag-row { padding-top: 0.5rem; }
+.paid-tag {
+  display: inline-block;
+  padding: 0.15rem 0.55rem;
+  font: 600 0.72rem/1.3 var(--sans);
+  letter-spacing: 0.02em;
+  color: var(--paid-ink);
+  background: #fff;
+  border: 1px solid var(--paid-line);
+  border-radius: 999px;
+  white-space: nowrap;
+}
