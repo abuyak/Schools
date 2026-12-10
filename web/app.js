@@ -12,7 +12,7 @@
   var IS_TEST_SITE = !!CONFIG.env && CONFIG.env !== "prod";
 
   // ── Where this visit came from (owner, 2026-12-10: so a visitor from an ad can be told from anyone else) ──────────────────────
-  // The three utm_ tags on the link the visitor followed, and the NAME of the site that linked to us (the host only: never the page, path or query).
+  // The utm_ tags on the link the visitor followed (source, medium, campaign and term: the keyword an advert matched), and the NAME of the site that linked to us (the host only: never the page, path or query).
   // Kept in memory for this page view only: nothing is stored in the browser, no cookie. Sent with each analytics event and with each question (the
   // server cleans them again before logging; they only count while platform.analytics is on).
   var SOURCE = (function () {
@@ -20,6 +20,7 @@
       v = String(v || "").trim().toLowerCase().replace(/\s+/g, "-");
       return v && v.length <= max && /^[a-z0-9._-]+$/.test(v) ? v : "";
     }
+    function cleanTerm(v, max) { return clean(String(v || "").replace(/[\u0027\u2018\u2019`]/g, ""), max); }      // a keyword like "is my child's school good": apostrophes out, nothing else relaxed
     var out = {};
     try {
       var q = new URLSearchParams(window.location.search);
@@ -27,6 +28,8 @@
       if (s) out.source = s;
       if (m) out.medium = m;
       if (c) out.campaign = c;
+      var term = cleanTerm(q.get("utm_term"), 80);
+      if (term) out.term = term;
       if (document.referrer) {
         var host = new URL(document.referrer).hostname.replace(/^www\./, "");
         var own = window.location.hostname.replace(/^www\./, "");

@@ -6,10 +6,10 @@ import { runScenario } from '../support/run-scenario.js';
 import { handler } from '../../index.js';
 
 const SLOW = 120_000;
-const FIELDS = ['utm_source', 'utm_medium', 'utm_campaign', 'ref_host'];
+const FIELDS = ['utm_source', 'utm_medium', 'utm_campaign', 'utm_term', 'ref_host'];
 const questionLines = (r) => r.logs.filter(l => l.event === 'research_request');
-const SRC = { source: 'Facebook', medium: 'paid', campaign: 'Primary Deadline Jan', ref: 'm.facebook.com' };
-const CLEAN = { utm_source: 'facebook', utm_medium: 'paid', utm_campaign: 'primary-deadline-jan', ref_host: 'm.facebook.com' };
+const SRC = { source: 'Facebook', medium: 'paid', campaign: 'Primary Deadline Jan', term: "Is my child's school good", ref: 'm.facebook.com' };
+const CLEAN = { utm_source: 'facebook', utm_medium: 'paid', utm_campaign: 'primary-deadline-jan', utm_term: 'is-my-childs-school-good', ref_host: 'm.facebook.com' };
 
 describe('source on the question\'s log line', () => {
   test('cleaned values are on every research_request line of that request (and on no other event)', async () => {
