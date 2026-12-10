@@ -1,6 +1,6 @@
 /**
  * The published privacy notice (web/privacy.html), generated from docs/privacy-notice-DRAFT.md by scripts/build-privacy-page.mjs.
- * Published 2026-12-08, together with the visitor address in the log lines (feature platform.log_ip, on by default from the same release).
+ * Published 2026-12-08 (updated 2026-12-10: where a visit came from), together with the visitor address in the log lines (feature platform.log_ip, on by default from the same release).
  */
 import fs from 'fs';
 import path from 'path';
@@ -29,7 +29,7 @@ describe('web/privacy.html', () => {
     expect(text).toMatch(/kept indefinitely/);
     expect(text).toMatch(/We do not use cookies/);
     expect(text).toMatch(/about 3 days, then deleted automatically/);
-    expect(text).toContain('Last updated: 8 December 2026.');
+    expect(text).toContain('Last updated: 10 December 2026.');
   });
 
   test('has no unfinished notes: no square brackets, no feature-flag or internal wording, no "for now"', () => {

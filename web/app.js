@@ -10,6 +10,31 @@
   var CONFIG = window.SS_CONFIG || {};
   var API_BASE = String(CONFIG.api || "https://ep6az35owvnis2c6n6wcl7axyy0elrlh.lambda-url.eu-west-2.on.aws").replace(/\/+$/, "");
   var IS_TEST_SITE = !!CONFIG.env && CONFIG.env !== "prod";
+
+  // ── Where this visit came from (owner, 2026-12-10: so a visitor from an ad can be told from anyone else) ──────────────────────
+  // The three utm_ tags on the link the visitor followed, and the NAME of the site that linked to us (the host only: never the page, path or query).
+  // Kept in memory for this page view only: nothing is stored in the browser, no cookie. Sent with each analytics event and with each question (the
+  // server cleans them again before logging; they only count while platform.analytics is on).
+  var SOURCE = (function () {
+    function clean(v, max) {
+      v = String(v || "").trim().toLowerCase().replace(/\s+/g, "-");
+      return v && v.length <= max && /^[a-z0-9._-]+$/.test(v) ? v : "";
+    }
+    var out = {};
+    try {
+      var q = new URLSearchParams(window.location.search);
+      var s = clean(q.get("utm_source"), 40), m = clean(q.get("utm_medium"), 40), c = clean(q.get("utm_campaign"), 60);
+      if (s) out.source = s;
+      if (m) out.medium = m;
+      if (c) out.campaign = c;
+      if (document.referrer) {
+        var host = new URL(document.referrer).hostname.replace(/^www\./, "");
+        var own = window.location.hostname.replace(/^www\./, "");
+        if (host && host !== own) { var r = clean(host, 60); if (r) out.ref = r; }
+      }
+    } catch (_e) { /* an odd address or an old browser: no source, nothing else changes */ }
+    return Object.keys(out).length ? out : null;
+  })();
   var features = Object.assign({}, window.SS_FEATURE_DEFAULTS || {});
   function isOn(id) { return features[id] === true; }
   // A test copy says so at the very top of every page, so it can never be mistaken for the real one.
@@ -177,6 +202,7 @@
   function sendEvent(name, props) {
     try {
       var payload = Object.assign({ event: name }, props || {});
+      if (SOURCE) payload.src = SOURCE;
       var body = JSON.stringify(payload);
       var blob = new Blob([body], { type: "application/json" });
 
@@ -1203,6 +1229,7 @@
     };
     // The names exactly as typed in their boxes: the server uses them as given instead of finding them again in the sentence above
     if (typeof cfg.schools === "function") payload.schools = cfg.schools(fieldValues);
+    if (SOURCE) payload.src = SOURCE;      // where this visit came from, so the question can be counted by source
 
     submitButton.disabled = true;
     sectionsToolbar.hidden = true;
@@ -1379,6 +1406,7 @@
 
   form.addEventListener("submit", submitQuestion);
   selectBranch(branchInput.value);
+  trackEvent("page_view", {});            // one per page load: the visit itself, with its source
   if (!isOn("platform.paywall")) {
     premiumPanel.hidden = true;        // applyFeatures() removes it once the server has answered
   }

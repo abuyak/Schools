@@ -22,6 +22,7 @@ School Scanner is run by **Diligent QA Limited**, a private limited company regi
 |---|---|---|
 | **Your question**: the school names, postcode or area, and anything you type in "What matters to you?" | When you press "Get my answer". The first 200 characters are kept in our logs. | To build your answer, and to see which questions fail so we can fix them. |
 | **Which question type you chose and how the site was used**: for example "Check an area" chosen, question sent, answer shown, how long it took, which section you rated | As you use the page | To see what works and what does not. These records hold no name, email or device details. |
+| **Where you came from**: the campaign tag on the link you followed (for example `utm_source=facebook`) and the name of the website that linked to us (for example facebook.com), never the page you were on | When you open the page, and with each question | To see which of our links and adverts bring visitors, so we spend on what works. It is not stored in your browser. |
 | **Section ratings** (👍 / 👎): which section and which way you voted | When you press a thumb | To find the sections that help and the ones that need work. |
 | **Feedback you write**: your text, the section and rating if any, the date, the version of the site, and your email address **only if you choose to give one** | When you send feedback | To read and act on it, and to reply if you asked us to. It is copied to a private Trello board our team uses to track fixes. |
 | **A daily count to limit use**: a scrambled (hashed) form of your internet address combined with the date, and how many answers it has asked for that day | When you ask a question | So no one can run up the cost of the service. We cannot turn the scrambled value back into your address, it is different every day, and it is deleted after about three days. |
@@ -32,7 +33,7 @@ School Scanner is run by **Diligent QA Limited**, a private limited company regi
 - We do not use cookies, and we do not store anything in your browser.
 - We do not record your precise location, and we do not collect your name or any account details. Your internet address is kept in the logs only, as described above.
 - We do not ask for your name, your child's name, your address or any account details, and we ask you not to put them in your question or feedback. If you do, they will be in our records until we delete them.
-- We do not use advertising or tracking services.
+- We do not put advertising or third-party tracking services on this site.
 
 ## Who else sees your information
 
@@ -65,7 +66,7 @@ We use this information because it is in our legitimate interest to run, secure 
 
 ## Changes
 
-If we change this notice we will update the date below. Last updated: 8 December 2026.
+If we change this notice we will update the date below. Last updated: 10 December 2026.
 
 ---
 
