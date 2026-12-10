@@ -30,8 +30,44 @@ Deploying again replaces what is there. Nothing about the real site changes at a
 ## One-time set-up (owner)
 
 1. **Password.** GitHub > repository **Settings** > **Secrets and variables** > **Actions** > **New repository secret**: name `TEST_SITE_PASSWORD`, at least 12 characters. The deploy refuses to run without it. To change the password, change the secret and deploy again.
-2. **AWS permissions.** The role in the secret `AWS_DEPLOY_ROLE_ARN` must be allowed to create what the test stack contains. If the first deploy stops with `AccessDenied`, the error names the missing action: add it to the role and run again. Expect to need, for the stack `schoolscanner-test` and the resources it creates: CloudFormation (create, update, describe, delete stack and change sets), S3 (create, configure, put to and delete the test bucket), CloudFront (distributions, functions, origin access controls, response headers policies), Lambda, IAM (the function's role), DynamoDB (the counter table), CloudWatch (dashboard, logs), API Gateway (the health endpoint) and SSM (read the three parameters). The real deploy already has most of these for its own stack.
-3. **First deploy.** Run the workflow once on `master`. CloudFront takes a few minutes to create the first time.
+2. **AWS permissions.** The deploy role (`GitHubActions-SchoolScanner`, the one in the secret `AWS_DEPLOY_ROLE_ARN`) was built for the real site and cannot create the CloudFront and S3 pieces of the test site. The first test deploy (2026-12-10) stopped with `AccessDenied` on `cloudfront:CreateFunction` and `cloudfront:CreateOriginAccessControl`. Add this as an extra inline policy on that role (IAM > Roles > GitHubActions-SchoolScanner > Add permissions > Create inline policy > JSON; name it `schoolscanner-test-site`):
+
+```json
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "TestSiteCloudFront",
+      "Effect": "Allow",
+      "Action": [
+        "cloudfront:CreateFunction", "cloudfront:UpdateFunction", "cloudfront:DeleteFunction", "cloudfront:DescribeFunction", "cloudfront:GetFunction", "cloudfront:PublishFunction", "cloudfront:ListFunctions",
+        "cloudfront:CreateOriginAccessControl", "cloudfront:GetOriginAccessControl", "cloudfront:GetOriginAccessControlConfig", "cloudfront:UpdateOriginAccessControl", "cloudfront:DeleteOriginAccessControl", "cloudfront:ListOriginAccessControls",
+        "cloudfront:CreateDistribution", "cloudfront:CreateDistributionWithTags", "cloudfront:GetDistribution", "cloudfront:GetDistributionConfig", "cloudfront:UpdateDistribution", "cloudfront:DeleteDistribution", "cloudfront:ListDistributions",
+        "cloudfront:TagResource", "cloudfront:UntagResource", "cloudfront:ListTagsForResource",
+        "cloudfront:CreateResponseHeadersPolicy", "cloudfront:GetResponseHeadersPolicy", "cloudfront:UpdateResponseHeadersPolicy", "cloudfront:DeleteResponseHeadersPolicy", "cloudfront:ListResponseHeadersPolicies"
+      ],
+      "Resource": "*"
+    },
+    {
+      "Sid": "TestSiteBucket",
+      "Effect": "Allow",
+      "Action": [
+        "s3:CreateBucket", "s3:DeleteBucket", "s3:ListBucket", "s3:GetBucketLocation",
+        "s3:PutBucketPolicy", "s3:GetBucketPolicy", "s3:DeleteBucketPolicy",
+        "s3:PutBucketPublicAccessBlock", "s3:GetBucketPublicAccessBlock",
+        "s3:PutEncryptionConfiguration", "s3:GetEncryptionConfiguration",
+        "s3:PutBucketTagging", "s3:GetBucketTagging",
+        "s3:PutObject", "s3:GetObject", "s3:DeleteObject"
+      ],
+      "Resource": ["arn:aws:s3:::schoolscanner-test-*", "arn:aws:s3:::schoolscanner-test-*/*"]
+    }
+  ]
+}
+```
+
+   The CloudFront actions cannot be limited to one resource when they create something, so they apply to the account's CloudFront; the S3 ones are limited to buckets whose names start `schoolscanner-test-`. This list is a best estimate: if a later run stops with another `AccessDenied`, the error names the action, so add it here and to the role. (The role also needs the usual CloudFormation, Lambda, IAM, DynamoDB, API Gateway, CloudWatch and SSM permissions, which it already has for the real stack.)
+3. **If a deploy fails part way,** the stack is left in `ROLLBACK_COMPLETE` and cannot be reused: CloudFormation > Stacks > `schoolscanner-test` > Delete, then run the workflow again.
+4. **First deploy.** Run the workflow once on `master`. CloudFront takes a few minutes to create the first time.
 
 ## What it costs
 
