@@ -55,19 +55,22 @@ const CORS = {
  * @param {{width:number,height:number}} [o.viewport]
  * @param {string} [o.features]       the FEATURES setting the "server" has (e.g. 'platform.paywall:on,branch.4:off'); default = nothing overridden
  * @param {'fail'|'slow'} [o.featuresMode]  'fail' = GET /api/features errors (the page must use its built-in defaults)
+ * @param {string} [o.configJs]       replaces web/config.js for this page (backend address and environment)
  * @returns {Promise<{page, requests:object[], analytics:object[], pageErrors:string[], close:()=>Promise<void>}>}
  */
-export async function openSite({ browser, port, respond, viewport = { width: 1280, height: 900 }, features = '', featuresMode }) {
+export async function openSite({ browser, port, respond, viewport = { width: 1280, height: 900 }, features = '', featuresMode, configJs }) {
   const context = await browser.newContext({ viewport });
   const page = await context.newPage();
   const requests = [];     // research payloads the page sent
   const analytics = [];    // analytics events the page sent
   const featureRequests = [];   // GET /api/features calls
   const pageErrors = [];   // uncaught JS errors in the page
+  const apiUrls = [];      // every URL the page called on the Lambda host (to check WHICH backend it uses)
   page.on('pageerror', e => pageErrors.push(String(e)));
 
   await page.route(/lambda-url\.eu-west-2\.on\.aws/, async (route) => {
     const req = route.request();
+    apiUrls.push(req.url());
     if (req.method() === 'OPTIONS') return route.fulfill({ status: 204, headers: CORS });
     if (req.method() === 'GET' && /\/api\/features$/.test(new URL(req.url()).pathname)) {
       featureRequests.push(req.url());
@@ -87,8 +90,10 @@ export async function openSite({ browser, port, respond, viewport = { width: 128
     });
   });
 
+  // configJs: what config.js says for this page (the test site's deploy writes its own); default = the committed file
+  if (configJs) await page.route(/\/config\.js$/, (route) => route.fulfill({ status: 200, contentType: 'text/javascript', body: configJs }));
   await page.goto(`http://${HOST}:${port}/`);
-  return { page, requests, analytics, featureRequests, pageErrors, close: () => context.close() };
+  return { page, requests, analytics, apiUrls, featureRequests, pageErrors, close: () => context.close() };
 }
 
 /** Types a question into the open page and submits it. */

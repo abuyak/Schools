@@ -45,6 +45,32 @@ Parameters:
     Default: ''
     Description: The Trello list that new feedback cards go to. CI passes the GitHub Actions secret TRELLO_LIST_ID.
 
+  EnvName:
+    Type: String
+    Default: prod
+    AllowedValues: [prod, test]
+    Description: >-
+      Which copy of the site this stack is. prod (the default) is the real site, with every resource name unchanged. test builds the private test site
+      (docs/test-environment.md): its own counters, dashboard, S3 bucket and CloudFront address behind a password. CI sets it in deploy-test.yml.
+  TestAuthB64:
+    Type: String
+    Default: ''
+    NoEcho: true
+    AllowedPattern: '^[A-Za-z0-9+/]*$'
+    Description: >-
+      Test site only: base64 (without the = padding) of "username:password" for the test site's login box. deploy-test.yml builds it from the GitHub
+      secret TEST_SITE_PASSWORD (username "test"). Ignored when EnvName is prod.
+
+Conditions:
+  IsTest: !Equals [!Ref EnvName, test]
+
+Rules:
+  TestSiteNeedsAPassword:
+    RuleCondition: !Equals [!Ref EnvName, test]
+    Assertions:
+      - Assert: !Not [!Equals [!Ref TestAuthB64, '']]
+        AssertDescription: The test site must have a password (TestAuthB64). deploy-test.yml sets it from the secret TEST_SITE_PASSWORD.
+
 Globals:
   Function:
     Runtime: nodejs22.x
@@ -83,7 +109,7 @@ Resources:
     Type: AWS::CloudFront::ResponseHeadersPolicy
     Properties:
       ResponseHeadersPolicyConfig:
-        Name: schoolscanner-security-headers
+        Name: !If [IsTest, !Sub '${AWS::StackName}-security-headers', schoolscanner-security-headers]
         SecurityHeadersConfig:
           StrictTransportSecurity:
             AccessControlMaxAgeSec: 31536000
@@ -116,6 +142,12 @@ Resources:
             - Header: Cross-Origin-Opener-Policy
               Value: same-origin
               Override: true
+            - !If
+              - IsTest
+              - Header: X-Robots-Tag                    # the test site is never indexed (it is also behind a password)
+                Value: noindex, nofollow
+                Override: true
+              - !Ref AWS::NoValue
 
   # Daily answer counters (rate-limit.js): one row per visitor-day (a hash, never the address) and one per site-day; rows expire by themselves.
   RateLimitTable:
@@ -148,10 +180,12 @@ Resources:
       FunctionUrlConfig:
         AuthType: NONE
         Cors:
-          AllowOrigins:
-            - "https://d3jaoys6w4aver.cloudfront.net"
-            - "https://schoolscanner.co.uk"            # the owner's domain (docs/domain-setup.md): allowed ahead of time, used once it points at CloudFront
-            - "https://www.schoolscanner.co.uk"
+          AllowOrigins: !If
+            - IsTest
+            - - !Sub 'https://${TestDistribution.DomainName}'          # the test site calls its own backend, from its own address only
+            - - "https://d3jaoys6w4aver.cloudfront.net"
+              - "https://schoolscanner.co.uk"            # the owner's domain (docs/domain-setup.md): allowed ahead of time, used once it points at CloudFront
+              - "https://www.schoolscanner.co.uk"
           AllowMethods:
             - GET
             - POST
@@ -172,10 +206,110 @@ Resources:
             Path: /api/health
             Method: get
 
+  # ── The test site (EnvName=test only; none of this exists in the real stack) ─────────────────────────────────────────────────────────────────
+  # A private copy of the front end: a private S3 bucket, served only through CloudFront (origin access control), behind a password box, never indexed.
+  # docs/test-environment.md says how to deploy a branch to it.
+  TestBucket:
+    Type: AWS::S3::Bucket
+    Condition: IsTest
+    Properties:
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault:
+              SSEAlgorithm: AES256
+
+  TestBucketPolicy:
+    Type: AWS::S3::BucketPolicy
+    Condition: IsTest
+    Properties:
+      Bucket: !Ref TestBucket
+      PolicyDocument:
+        Statement:
+          - Sid: AllowTestDistributionOnly
+            Effect: Allow
+            Principal:
+              Service: cloudfront.amazonaws.com
+            Action: s3:GetObject
+            Resource: !Sub '${TestBucket.Arn}/*'
+            Condition:
+              StringEquals:
+                AWS:SourceArn: !Sub 'arn:aws:cloudfront::${AWS::AccountId}:distribution/${TestDistribution}'
+
+  TestOriginAccessControl:
+    Type: AWS::CloudFront::OriginAccessControl
+    Condition: IsTest
+    Properties:
+      OriginAccessControlConfig:
+        Name: !Sub '${AWS::StackName}-oac'
+        OriginAccessControlOriginType: s3
+        SigningBehavior: always
+        SigningProtocol: sigv4
+
+  # The login box: HTTP basic authentication, checked before CloudFront serves anything (every path, including robots.txt).
+  TestAuthFunction:
+    Type: AWS::CloudFront::Function
+    Condition: IsTest
+    Properties:
+      Name: !Sub '${AWS::StackName}-auth'
+      AutoPublish: true
+      FunctionConfig:
+        Comment: Password box for the School Scanner test site
+        Runtime: cloudfront-js-2.0
+      FunctionCode: !Sub |
+        function handler(event) {
+          var request = event.request;
+          var given = request.headers.authorization && request.headers.authorization.value;
+          var expected = 'Basic ${TestAuthB64}';
+          // nobody gets in when the password was never set (expected would be just "Basic "); the "=" padding is ignored on both sides
+          if (given && expected !== 'Basic ' && given.replace(/=+$/, '') === expected) return request;
+          return {
+            statusCode: 401,
+            statusDescription: 'Unauthorized',
+            headers: {
+              'www-authenticate': { value: 'Basic realm="School Scanner test site", charset="UTF-8"' },
+              'cache-control': { value: 'no-store' },
+              'x-robots-tag': { value: 'noindex, nofollow' }
+            }
+          };
+        }
+
+  TestDistribution:
+    Type: AWS::CloudFront::Distribution
+    Condition: IsTest
+    Properties:
+      DistributionConfig:
+        Enabled: true
+        Comment: School Scanner test site (private)
+        DefaultRootObject: index.html
+        HttpVersion: http2and3
+        IPV6Enabled: true
+        PriceClass: PriceClass_100
+        Origins:
+          - Id: test-bucket
+            DomainName: !GetAtt TestBucket.RegionalDomainName
+            OriginAccessControlId: !GetAtt TestOriginAccessControl.Id
+            S3OriginConfig:
+              OriginAccessIdentity: ''
+        DefaultCacheBehavior:
+          TargetOriginId: test-bucket
+          ViewerProtocolPolicy: redirect-to-https
+          AllowedMethods: [GET, HEAD]
+          CachePolicyId: 4135ea2d-6df8-44a3-9df3-4b5a84be39ad      # Managed-CachingDisabled: a new deploy shows at once, no invalidation
+          Compress: true
+          ResponseHeadersPolicyId: !Ref SecurityHeadersPolicy
+          FunctionAssociations:
+            - EventType: viewer-request
+              FunctionARN: !GetAtt TestAuthFunction.FunctionARN
+
   AnalyticsDashboard:
     Type: AWS::CloudWatch::Dashboard
     Properties:
-      DashboardName: schoolscanner
+      DashboardName: !If [IsTest, !Ref AWS::StackName, schoolscanner]
       DashboardBody: !Sub
         - |
           {
@@ -281,4 +415,21 @@ Outputs:
     Value: !Ref SecurityHeadersPolicy
   DashboardUrl:
     Description: CloudWatch analytics dashboard
-    Value: !Sub 'https://${AWS::Region}.console.aws.amazon.com/cloudwatch/home?region=${AWS::Region}#dashboards:name=schoolscanner'
+    Value: !Sub
+      - 'https://${AWS::Region}.console.aws.amazon.com/cloudwatch/home?region=${AWS::Region}#dashboards:name=${Name}'
+      - Name: !If [IsTest, !Ref AWS::StackName, schoolscanner]
+  ResearchUrl:
+    Description: The research Lambda's Function URL (what the front end calls); the test deploy writes it into the test site's config.js
+    Value: !GetAtt ResearchFunctionUrl.FunctionUrl
+  TestSiteUrl:
+    Condition: IsTest
+    Description: The test site's address (behind the password box)
+    Value: !Sub 'https://${TestDistribution.DomainName}'
+  TestBucketName:
+    Condition: IsTest
+    Description: The test site's private S3 bucket (deploy-test.yml syncs the front end into it)
+    Value: !Ref TestBucket
+  TestDistributionId:
+    Condition: IsTest
+    Description: The test site's CloudFront distribution
+    Value: !Ref TestDistribution
