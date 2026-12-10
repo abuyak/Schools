@@ -11,9 +11,10 @@ On every page load the page reads, from the address the visitor arrived on:
 | `utm_source` | `?utm_source=` on the link | `facebook` |
 | `utm_medium` | `?utm_medium=` | `paid` |
 | `utm_campaign` | `?utm_campaign=` | `primary-deadline-jan` |
+| `utm_term` | `?utm_term=`: for a Google search advert, the keyword that matched (Google fills it in with `{keyword}`; see below) | `choosing-a-primary-school` |
 | `ref_host` | the NAME of the website that linked to us (the browser's referrer, host only: never the page, path or query) | `l.facebook.com` |
 
-They are kept in memory for that visit only (no cookie, nothing in browser storage), sent with each analytics event and each question, cleaned by the server (letters, digits, `.`, `_`, `-`; spaces become hyphens; 40 characters, 60 for the campaign; anything else is dropped), and written on the question's log line (`event = 'research_request'`) and on each event line (`event = 'feedback'`, with the action in `name`). A new event, `page_view`, is sent once per page load. All of it is under the feature `platform.analytics`: switch that off and nothing is sent or logged. The privacy notice says so (updated 10 December 2026).
+They are kept in memory for that visit only (no cookie, nothing in browser storage), sent with each analytics event and each question, cleaned by the server (letters, digits, `.`, `_`, `-`; spaces become hyphens; 40 characters, 60 for the campaign, 80 for the term; apostrophes are taken out of the term, so "is my child's school good" becomes `is-my-childs-school-good`; anything else is dropped), and written on the question's log line (`event = 'research_request'`) and on each event line (`event = 'feedback'`, with the action in `name`). A new event, `page_view`, is sent once per page load. All of it is under the feature `platform.analytics`: switch that off and nothing is sent or logged. The privacy notice says so (updated 10 December 2026).
 
 ## Tagging a link
 
@@ -36,6 +37,27 @@ Use lower-case words with hyphens; keep the same spelling every time (`facebook`
 For the **15 January primary admissions deadline** use one campaign name for everything about it, for example `utm_campaign=primary-deadline-jan` (and `secondary-offers-mar` for 1 March). Then one query shows the whole campaign across every source.
 
 A visitor from an untagged link still shows `ref_host` (the site that linked to you). A visitor who typed the address or used a bookmark has none: that is "direct".
+
+## Which keyword brought the visit (Google Ads)
+
+Google can put the keyword that triggered the advert into the link, for every ad, with the placeholder `{keyword}`. It works only in the campaign's **Final URL suffix** (Campaign > Settings > Campaign URL options), not in the ad's own Final URL:
+
+```
+utm_source=google&utm_medium=cpc&utm_campaign=primary-deadline-jan&utm_term={keyword}
+```
+
+Then every ad's Final URL must be the plain `https://schoolscanner.co.uk/` (no tags in it), or the tags are added twice. Google writes the matched keyword without its quotes or brackets, with spaces as `+` or `%20`; the page and the server turn it into hyphens (`"choosing a primary school"` and `[school comparison tool]` arrive as `choosing-a-primary-school` and `school-comparison-tool`). `{keyword}` is the keyword YOU bought that matched, not what the visitor typed, so it holds no personal information.
+
+Questions and visitors by keyword:
+
+```
+fields coalesce(utm_term, 'none') as keyword
+| filter event = 'research_request' and status = 'completed' and utm_source = 'google' and not ispresent(smoke)
+| stats count(*) as questions, count_distinct(ip) as visitors by keyword
+| sort questions desc
+```
+
+Clicks and cost per keyword are in Google Ads (Keywords). Put the two side by side: a keyword with many clicks and no questions is the one to pause (for example `eadmissions`, if it brings people looking for their council's login).
 
 ## Reading it: CloudWatch Logs Insights
 

@@ -13,14 +13,14 @@ Set up by the owner on 2026-12-10, with Claude walking through each screen. Comp
 | Location, language | England, English; "Presence" targeting | The data is for England only |
 | Networks | Google Search only: Search Partners and Display Network **off** | |
 | Audience segments | none; "Observation" (the default) | Do not narrow reach at this budget |
-| Final URL | `https://schoolscanner.co.uk/?utm_source=google&utm_medium=cpc&utm_campaign=primary-deadline-jan` (or the plain address plus the **Final URL suffix** `utm_source=google&utm_medium=cpc&utm_campaign=primary-deadline-jan`: one or the other, never both) | Tags the visit for `docs/source-tracking.md` |
+| Final URL, and Final URL suffix | Final URL: the plain `https://schoolscanner.co.uk/`. **Final URL suffix** (Campaign > Settings > Campaign URL options): `utm_source=google&utm_medium=cpc&utm_campaign=primary-deadline-jan&utm_term={keyword}` (the first version had the tags in the Final URL and no keyword; `{keyword}` works only in the suffix. Never in both places, or the tags are added twice) | Tags the visit, and says which keyword brought it: `docs/source-tracking.md` |
 | Billing | Diligent QA Limited, Apollo House, Hallam Way, Whitehills Business Park, Blackpool, FY4 5FS (the registered office on Companies House) | |
 
 Business description (Google proposed an AI-written one that promised "absolute confidence" and "certainty" and said "any UK school"; replaced): *School Scanner checks schools in England against official records: Ofsted, exam results and local data in plain English. Compare two schools, or see the schools around a postcode.* Products: school information, school comparison, Ofsted ratings (not "K-12" or "Product Reviews & Price Comparisons").
 
 ## Keywords (phrase match in quotes, exact in brackets)
 
-`"choosing a primary school"`, `"how to choose a primary school"`, `"which primary school to choose"`, `"compare primary schools"`, `"compare two schools"`, `"primary school comparison"`, `"check school ofsted rating"`, `"school ofsted report summary"`, `"is my child's school good"`, `[school comparison tool]`, `"primary school ofsted rating"`, `"school performance checker"`.
+`"choosing a primary school"`, `"how to choose a primary school"`, `"which primary school to choose"`, `"compare primary schools"`, `"compare two schools"`, `"primary school comparison"`, `"check school ofsted rating"`, `"school ofsted report summary"`, `"is my child's school good"`, `[school comparison tool]`, `"primary school ofsted rating"`, `"school performance checker"`, and (added by the owner 2026-12-10) `[eadmissions]`, a test: people searching it are probably after their council's online application login, so judge it by `utm_term` against questions asked (docs/source-tracking.md) and pause it if it only brings clicks.
 
 Left out on purpose: "schools near me", "best … near me", "grammar schools near me" (broad, the most expensive per click, and "best" promises a ranking we do not give) and the "application deadline" phrases (people searching those want their council's application form).
 

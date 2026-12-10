@@ -77,3 +77,33 @@ describe('source tracking in the page', () => {
     try { expect(site.analytics).toEqual([]); } finally { await site.close(); }
   }, SLOW);
 });
+
+describe('utm_term (the keyword an advert matched) in the page', () => {
+  test('Google puts the keyword in utm_term (spaces as +, apostrophes encoded): it goes with every event and the question, cleaned', async () => {
+    const site = await visit({ query: '?utm_source=google&utm_medium=cpc&utm_campaign=primary-deadline-jan&utm_term=Is+my+child%27s+school+good' });
+    try {
+      const want = { source: 'google', medium: 'cpc', campaign: 'primary-deadline-jan', term: 'is-my-childs-school-good' };
+      expect(pageViews(site)[0].src).toEqual(want);
+      for (const e of site.analytics) expect(e.src).toEqual(want);
+      expect(site.requests[0].src).toEqual(want);
+    } finally { await site.close(); }
+  }, SLOW);
+
+  test('a keyword with %20 spaces, and the one-word keyword eadmissions', async () => {
+    const a = await visit({ query: '?utm_term=choosing%20a%20primary%20school' });
+    const b = await visit({ query: '?utm_term=eadmissions' });
+    try {
+      expect(pageViews(a)[0].src).toEqual({ term: 'choosing-a-primary-school' });
+      expect(pageViews(b)[0].src).toEqual({ term: 'eadmissions' });
+    } finally { await a.close(); await b.close(); }
+  }, SLOW);
+
+  test('a hostile or oversized term is dropped and nothing else is affected', async () => {
+    const site = await visit({ query: `?utm_source=google&utm_term=${encodeURIComponent('<script>alert(1)</script>')}` });
+    const long = await visit({ query: `?utm_source=google&utm_term=${'a'.repeat(200)}` });
+    try {
+      expect(pageViews(site)[0].src).toEqual({ source: 'google' });
+      expect(pageViews(long)[0].src).toEqual({ source: 'google' });
+    } finally { await site.close(); await long.close(); }
+  }, SLOW);
+});
