@@ -5,9 +5,21 @@
   // What is switched on is decided by the server (functions/research/features.js, GET /api/features). Until it answers,
   // or if it never does, the page uses the defaults in feature-defaults.js. A feature that is off is REMOVED from the
   // page, not just hidden, and its analytics are not sent.
-  var API_BASE = "https://ep6az35owvnis2c6n6wcl7axyy0elrlh.lambda-url.eu-west-2.on.aws";
+  // Where the backend is, and which copy of the site this is: config.js (a plain file the deploy can replace). The committed one points at the real
+  // site. The test site's deploy writes its own, so a test copy never talks to the live backend or its counters.
+  var CONFIG = window.SS_CONFIG || {};
+  var API_BASE = String(CONFIG.api || "https://ep6az35owvnis2c6n6wcl7axyy0elrlh.lambda-url.eu-west-2.on.aws").replace(/\/+$/, "");
+  var IS_TEST_SITE = !!CONFIG.env && CONFIG.env !== "prod";
   var features = Object.assign({}, window.SS_FEATURE_DEFAULTS || {});
   function isOn(id) { return features[id] === true; }
+  // A test copy says so at the very top of every page, so it can never be mistaken for the real one.
+  if (IS_TEST_SITE) {
+    var banner = document.createElement("div");
+    banner.className = "env-banner";
+    banner.setAttribute("role", "status");
+    banner.textContent = "TEST SITE: not the real School Scanner. Answers here use test settings and may be unfinished.";
+    document.body.insertBefore(banner, document.body.firstChild);
+  }
   function featureForEvent(name) {
     if (name === "feedback_submit") return "platform.feedback_form";
     if (name === "section_feedback") return "platform.section_feedback";
@@ -175,7 +187,7 @@
       var isLocal = window.location.hostname === "localhost" || window.location.hostname === "127.0.0.1";
       var analyticsUrl = isLocal
         ? "/api/analytics/click"
-        : "https://ep6az35owvnis2c6n6wcl7axyy0elrlh.lambda-url.eu-west-2.on.aws/api/analytics/click";
+        : API_BASE + "/api/analytics/click";
 
       // Always use fetch for cross-origin analytics. sendBeacon with
       // Blob+JSON triggers a CORS preflight that sends credentials,
@@ -1192,7 +1204,7 @@
     const _t0 = Date.now();
 
     try {
-      const response = await fetch("https://ep6az35owvnis2c6n6wcl7axyy0elrlh.lambda-url.eu-west-2.on.aws/", {
+      const response = await fetch(API_BASE + "/", {
         method: "POST",
         headers: {
           "Accept": "application/json",

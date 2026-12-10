@@ -1,0 +1,49 @@
+# The test site
+
+A private copy of School Scanner for trying a branch (the paywall, a new section, a data change) without touching the real site. Built 2026-12-10 (delivery card "Test environment").
+
+## What it is
+
+| | Real site | Test site |
+|---|---|---|
+| Address | schoolscanner.co.uk | an address like `dxxxxxxxx.cloudfront.net` (shown after each deploy) |
+| Who can open it | anyone | anyone with the password (a login box) |
+| Search engines | indexed | never: password, `X-Robots-Tag: noindex`, and `robots.txt` says `Disallow: /` |
+| Backend | stack `schoolscanner` | stack `schoolscanner-test`: its own Lambda, answer counters, CloudWatch dashboard and logs |
+| Answer limits | 10 per visitor, 500 per day | 30 per visitor, 100 per day (so a test cannot run up a bill) |
+| Feedback cards on Trello | yes | none |
+| Features | repository variable `FEATURES` | whatever you type when you deploy (e.g. `platform.paywall:on`) |
+| Front end | S3 bucket `school-scanner-web` | its own private S3 bucket, served only through CloudFront |
+| Banner | none | a red "TEST SITE" bar at the top of every page |
+
+It shares with the real site: the OpenAI key (so test answers count against the same $50 monthly limit), the admin key, the AWS account and the government data sources.
+
+## Deploying a branch
+
+1. GitHub > **Actions** > **Deploy test site** > **Run workflow**.
+2. Leave **Use workflow from** on `master` (the AWS login only trusts master).
+3. Type the branch name in **ref** (for example `claude/paywall-1234`), and any features in **features** (for example `platform.paywall:on`).
+4. When it finishes, the run's summary shows the address. Open it, and sign in with user name `test` and the password you set.
+
+Deploying again replaces what is there. Nothing about the real site changes at any point; a test (`unit/deploy-test-workflow.test.js`) checks the workflow cannot name the real stack, bucket or distribution.
+
+## One-time set-up (owner)
+
+1. **Password.** GitHub > repository **Settings** > **Secrets and variables** > **Actions** > **New repository secret**: name `TEST_SITE_PASSWORD`, at least 12 characters. The deploy refuses to run without it. To change the password, change the secret and deploy again.
+2. **AWS permissions.** The role in the secret `AWS_DEPLOY_ROLE_ARN` must be allowed to create what the test stack contains. If the first deploy stops with `AccessDenied`, the error names the missing action: add it to the role and run again. Expect to need, for the stack `schoolscanner-test` and the resources it creates: CloudFormation (create, update, describe, delete stack and change sets), S3 (create, configure, put to and delete the test bucket), CloudFront (distributions, functions, origin access controls, response headers policies), Lambda, IAM (the function's role), DynamoDB (the counter table), CloudWatch (dashboard, logs), API Gateway (the health endpoint) and SSM (read the three parameters). The real deploy already has most of these for its own stack.
+3. **First deploy.** Run the workflow once on `master`. CloudFront takes a few minutes to create the first time.
+
+## What it costs
+
+Pennies a month when idle: S3 storage of a few files, CloudFront and Lambda inside the free allowances, DynamoDB on demand. Answers cost the same as on the real site (about 4 pence each), capped at 100 a day.
+
+## Taking it down
+
+CloudFormation > delete the stack `schoolscanner-test`. Empty its bucket first (it will not delete while it holds files): `aws s3 rm s3://<TestBucketName> --recursive`. The real site is not affected.
+
+## Limits and what comes next
+
+- The address is CloudFront's own. A name such as `test.schoolscanner.co.uk` needs a certificate and a DNS record: a later step.
+- The password box is HTTP basic authentication in a CloudFront function. The credential is in the function's code (visible to anyone who can read the AWS account), and it protects against the public, not against account administrators.
+- Real payment will use the payment provider's test keys on this site only, when the paywall is built.
+- The test site's analytics go to its own dashboard (named after the stack, `schoolscanner-test`), not the real one.

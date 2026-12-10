@@ -1,0 +1,126 @@
+name: Deploy test site
+
+# Deploys ANY branch (or tag, or commit) to the private TEST site: its own stack (schoolscanner-test), counters, dashboard, S3 bucket and
+# CloudFront address behind a password. The real site is never touched. docs/test-environment.md says how to use it.
+#
+# Run it: GitHub > Actions > "Deploy test site" > Run workflow. Leave "Use workflow from" on master (the AWS login only trusts master) and
+# type the branch to deploy in the "ref" box. Features: e.g. platform.paywall:on to try the paywall on the test site only.
+
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: 'Branch, tag or commit to deploy to the test site (e.g. claude/paywall-123)'
+        required: true
+        default: master
+      features:
+        description: 'Feature flags for the test site only, e.g. platform.paywall:on (empty = every feature at its default)'
+        required: false
+        default: ''
+
+permissions:
+  id-token: write   # OIDC login to AWS, as in deploy.yml
+  contents: read
+
+# one test deploy at a time; a second request waits rather than cancelling one half way
+concurrency:
+  group: deploy-test
+  cancel-in-progress: false
+
+env:
+  AWS_REGION: eu-west-2
+  TEST_STACK: schoolscanner-test
+
+jobs:
+  deploy-test:
+    name: Deploy ${{ inputs.ref }} to the test site
+    runs-on: ubuntu-latest
+    # The workflow file must be run from master: the AWS role this uses trusts master only, and this keeps the test deploy on the same footing
+    # as the real one. WHAT is deployed is the ref typed above, not the branch the workflow runs from.
+    if: github.ref == 'refs/heads/master'
+
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref }}
+
+      - name: Check the test site password is set
+        env:
+          TEST_SITE_PASSWORD: ${{ secrets.TEST_SITE_PASSWORD }}
+        run: |
+          if [ "${#TEST_SITE_PASSWORD}" -lt 12 ]; then
+            echo "::error::Set the repository secret TEST_SITE_PASSWORD (at least 12 characters; Settings > Secrets and variables > Actions). It is the password for the test site's login box (user name: test)."
+            exit 1
+          fi
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+
+      - name: Set up SAM CLI
+        uses: aws-actions/setup-sam@v2
+
+      - name: Configure AWS credentials (OIDC)
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Build Lambda
+        run: sam build
+
+      - name: Deploy the test stack
+        env:
+          FEATURES_INPUT: ${{ inputs.features }}
+          TEST_SITE_PASSWORD: ${{ secrets.TEST_SITE_PASSWORD }}
+        run: |
+          F="$(printf '%s' "$FEATURES_INPUT" | tr -d '[:space:]')"
+          if ! [[ "$F" =~ ^[A-Za-z0-9_.:=,\;]*$ ]]; then
+            echo "::error::Features may only contain letters, digits and _ . : = , ; (got: $F)"; exit 1
+          fi
+          # base64 without its "=" padding: the login box compares without it (and "=" inside a SAM parameter value is best avoided)
+          AUTH_B64="$(printf 'test:%s' "$TEST_SITE_PASSWORD" | base64 -w0 | tr -d '=')"
+          echo "::add-mask::$AUTH_B64"
+          REF_SHA="$(git rev-parse --short=7 HEAD)"
+          echo "Deploying $REF_SHA to the test site with features: ${F:-defaults}"
+          # No Trello parameters are passed: the test site raises no feedback cards. Its answer limits are its own (smaller) numbers.
+          sam deploy --stack-name "$TEST_STACK" --s3-prefix "$TEST_STACK" --resolve-s3 --capabilities CAPABILITY_IAM \
+            --no-confirm-changeset --no-fail-on-empty-changeset \
+            --parameter-overrides "EnvName=test" "Features=${F:-defaults}" "AppVersion=${REF_SHA}-test" "TestAuthB64=$AUTH_B64" \
+              "RateLimitPerVisitor=30" "RateLimitPerDay=100"
+
+      - name: Put the front end on the test site
+        run: |
+          out() { aws cloudformation describe-stacks --stack-name "$TEST_STACK" --query "Stacks[0].Outputs[?OutputKey=='$1'].OutputValue" --output text; }
+          TEST_BUCKET="$(out TestBucketName)"
+          TEST_URL="$(out TestSiteUrl)"
+          API_URL="$(out ResearchUrl)"
+          for V in "$TEST_BUCKET" "$TEST_URL" "$API_URL"; do
+            if [ -z "$V" ] || [ "$V" = "None" ]; then echo "::error::The test stack is missing an output (bucket, site address or API address)"; exit 1; fi
+          done
+          rm -rf test-web && cp -r web test-web
+          # this copy talks to the TEST backend and says it is a test copy (web/config.js is the real site's)
+          printf 'window.SS_CONFIG = { api: "%s", env: "test" };\n' "${API_URL%/}" > test-web/config.js
+          # never indexed, whatever happens to the password
+          printf 'User-agent: *\nDisallow: /\n' > test-web/robots.txt
+          rm -f test-web/sitemap.xml
+          aws s3 sync test-web "s3://$TEST_BUCKET" --delete
+          {
+            echo "### Test site deployed"
+            echo ""
+            echo "- Address: $TEST_URL"
+            echo "- Login: user name \`test\`, password = the repository secret TEST_SITE_PASSWORD"
+            echo "- Deployed: \`$REF_INPUT\` at \`$(git rev-parse --short=7 HEAD)\`"
+            echo "- Features: \`${FEATURES_INPUT:-defaults}\`"
+          } >> "$GITHUB_STEP_SUMMARY"
+        env:
+          FEATURES_INPUT: ${{ inputs.features }}
+          REF_INPUT: ${{ inputs.ref }}        # passed as a variable, never pasted into the script text
+
+      - name: Check the test site answers, and asks for the password
+        run: |
+          URL="$(aws cloudformation describe-stacks --stack-name "$TEST_STACK" --query "Stacks[0].Outputs[?OutputKey=='TestSiteUrl'].OutputValue" --output text)"
+          CODE="$(curl -s -o /dev/null -w '%{http_code}' --retry 6 --retry-delay 10 --retry-all-errors "$URL/")"
+          if [ "$CODE" != "401" ]; then echo "::error::Expected the test site to ask for a password (HTTP 401) but got $CODE"; exit 1; fi
+          echo "The test site asks for a password (HTTP 401), as it should."

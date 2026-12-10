@@ -82,6 +82,8 @@ sam build && sam deploy --no-confirm-changeset  # Lambda only
 ./deploy.ps1                                     # Lambda + S3 + CloudFront
 ```
 
+**Test site** (a private copy for trying a branch, behind a password; `docs/test-environment.md`): GitHub > Actions > Deploy test site > Run workflow, from master, with the branch in `ref` (and e.g. `platform.paywall:on` in `features`). It never touches the real stack, bucket or distribution.
+
 **Data maintenance:**
 ```bash
 node scripts/build-ethnicity-index.mjs          # rebuild DfE ethnicity index (run annually ~June)
