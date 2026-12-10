@@ -1126,3 +1126,7 @@ docs and stray `tests/async_test.txt`.
 - **Tests (59 new):** `unit/source-tracking.test.js` (36: every kind of hostile value), `acceptance/source-tracking.acceptance.test.js` (12: questions and events, analytics on and off, no leak into the next request), `browser/source-tracking.browser.test.js` (7: tags and referrer sent, only the host name, nothing sent when there is none, hostile tags dropped, nothing stored in the browser, analytics off sends nothing). Browser suite 134 pass.
 - **Not built:** a dashboard widget for "visitors by source" (the owner has left `template.yaml` dashboard changes for now: the queries are in the doc); a deadline message on the home page for 15 January (a possible next step, feature-flagged).
 
+## 2026-12-10 — Google Ads set-up recorded; the Google tag stored, not installed (owner: "google tag ... please store it somewhere")
+- `docs/google-ads.md`: the Search campaign as chosen with Claude's help (Search not Performance Max; goal Page view; bidding Clicks with a £0.80 cap; £1 a day; England; Google Search only; no audiences), the keywords and negative keywords, the ad text, the tagged Final URL, the replaced business description (Google's AI text overclaimed and said "UK").
+- The Google tag snippet (Tag Manager id GTM-NT2GW55T, not a secret) is stored in that file and **not installed**: it would contradict the privacy notice, need a consent banner, be blocked by the site's content security policy, and is not needed because source tracking covers the test. Install only as its own reviewed change.
+
