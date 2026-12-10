@@ -1113,3 +1113,7 @@ docs and stray `tests/async_test.txt`.
 - **Tests:** offline suite and browser suite pass (new: `unit/section-paid.test.js`, `acceptance/paid-sections.acceptance.test.js`, `browser/paywall-preview.browser.test.js`: 6).
 - **To see it:** deploy the test site with features `platform.paywall_preview:on` (docs/test-environment.md).
 
+## 2026-12-10 — Paywall design agreed (owner asked: "How are you going to identify the customers and hold the search count")
+- Written down in `docs/paywall-design.md`: **purchase code plus an emailed restore link** (owner's click; not a password account, not code only), one DynamoDB row per purchase with an atomic "subtract one if more than zero" credit spend, one credit per report (not per click, via a signed answer reference), a daily cap per code, paid text held back on the server (never sent, not hidden with CSS) and released by an unlock call, and the build order (tint done; server split; fake door with three prices; codes and credits with Stripe test mode; real payment; research-only-on-unlock to cut cost).
+- Also: the test site's paywall preview was confirmed by the owner (it needed a hard refresh once: the browser had kept the old page); the test-environment card is Done.
+
