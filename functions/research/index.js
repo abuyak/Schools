@@ -17,6 +17,7 @@ import { buildVerdict, areaVerdict, verdictToneMismatch } from './verdict.js';
 import { areaAssessmentModelBlock, takeB5, b5Check } from './area-b5.js';
 import { trelloConfig, ticketFor, createFeedbackCard, appVersion } from './feedback-tickets.js';
 import { rateLimitConfig, checkLimits, limitMessage } from './rate-limit.js';
+import { cleanSource } from './source-tracking.js';
 import { placePhrase, resolvePlace, nearestPostcode, NEEDS_POSTCODE } from './place-lookup.js';
 import { isiFor } from './isi-lookup.js';
 
@@ -496,6 +497,10 @@ export function schoolNotFoundResult(schools = []) {
 let requestIp = null;
 // An admin-keyed request that says `_smoke: true` (the post-deploy live tests) is marked in every log line, so the analytics can leave it out. Without the admin key the field does nothing.
 let requestSmoke = false;
+// Where this visit came from (source-tracking.js: utm tags and the referring site's name, cleaned), put on the question's log line so the dashboard can count
+// questions and visitors by source. Set per request, and only while platform.analytics is on.
+let requestSource = {};
+const SOURCE_LOG_EVENTS = new Set(['research_request']);
 const IP_LOG_EVENTS = new Set(['research_request', 'feedback']);
 const addressFor = (event, flags) => {
   if (!isOn(flags, 'platform.log_ip')) return null;
@@ -503,7 +508,7 @@ const addressFor = (event, flags) => {
   return typeof ip === 'string' && isIP(ip) ? ip : null;      // only a real address: nothing else a caller could put there is logged
 };
 function log(event, props = {}) {
-  console.log(JSON.stringify({ event, ts: new Date().toISOString(), ...(requestIp && IP_LOG_EVENTS.has(event) ? { ip: requestIp } : {}), ...(requestSmoke ? { smoke: true } : {}), ...props }));
+  console.log(JSON.stringify({ event, ts: new Date().toISOString(), ...(requestIp && IP_LOG_EVENTS.has(event) ? { ip: requestIp } : {}), ...(requestSmoke ? { smoke: true } : {}), ...(SOURCE_LOG_EVENTS.has(event) ? requestSource : {}), ...props }));
 }
 
 // Normalises the C1 table when the AI outputs it without markdown pipes.
@@ -1120,6 +1125,7 @@ let rateNote = null;
 export const handler = async (event) => {
   requestIp = null;                         // set again below once the features are known
   requestSmoke = false;                     // set again below, and only for an admin-keyed request
+  requestSource = {};                       // set again below, once the features are known
   rateNote = null;
   const res = await handleRequest(event);
   if (rateNote && res && typeof res === 'object') res.headers = { ...(res.headers ?? {}), 'X-Answers-Used': rateNote };
@@ -1175,7 +1181,7 @@ async function handleRequest(event) {
       email: (fbBody.email || '').slice(0, 120)
     };
     const version = appVersion();
-    log('feedback', { ...fb, version });
+    log('feedback', { ...fb, ...(isOn(feedbackFlags, 'platform.analytics') ? cleanSource(fbBody.src) : {}), version });      // the source tags go on events too (never on the Trello card: ticketFor gets fb only)
     // A Trello card for written feedback (platform.feedback_tickets). The log line above is the record; the card is a convenience and never changes the answer
     if (isOn(feedbackFlags, 'platform.feedback_tickets')) {
       const cfg = trelloConfig();
@@ -1231,6 +1237,7 @@ async function handleRequest(event) {
   if (featureState.warnings.length) log('features_warning', { warnings: featureState.warnings });
   const features = featureState.flags;
   requestIp = addressFor(event, features);
+  requestSource = isOn(features, 'platform.analytics') ? cleanSource(body.src) : {};       // where the visit came from: analytics, so off = not logged
   const branchFeature = BRANCH_FEATURES[body.branch];
   if (branchFeature && !isOn(features, branchFeature)) {
     log('research_request', { status: 'feature_off', httpStatus: 404, branch: body.branch, feature: branchFeature });

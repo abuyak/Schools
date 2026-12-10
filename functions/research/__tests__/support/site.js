@@ -56,9 +56,11 @@ const CORS = {
  * @param {string} [o.features]       the FEATURES setting the "server" has (e.g. 'platform.paywall:on,branch.4:off'); default = nothing overridden
  * @param {'fail'|'slow'} [o.featuresMode]  'fail' = GET /api/features errors (the page must use its built-in defaults)
  * @param {string} [o.configJs]       replaces web/config.js for this page (backend address and environment)
+ * @param {string} [o.query]          a query string to open the page with, e.g. '?utm_source=facebook'
+ * @param {string} [o.referer]        the page the visitor came from (the Referer header)
  * @returns {Promise<{page, requests:object[], analytics:object[], pageErrors:string[], close:()=>Promise<void>}>}
  */
-export async function openSite({ browser, port, respond, viewport = { width: 1280, height: 900 }, features = '', featuresMode, configJs }) {
+export async function openSite({ browser, port, respond, viewport = { width: 1280, height: 900 }, features = '', featuresMode, configJs, query = '', referer }) {
   const context = await browser.newContext({ viewport });
   const page = await context.newPage();
   const requests = [];     // research payloads the page sent
@@ -92,7 +94,7 @@ export async function openSite({ browser, port, respond, viewport = { width: 128
 
   // configJs: what config.js says for this page (the test site's deploy writes its own); default = the committed file
   if (configJs) await page.route(/\/config\.js$/, (route) => route.fulfill({ status: 200, contentType: 'text/javascript', body: configJs }));
-  await page.goto(`http://${HOST}:${port}/`);
+  await page.goto(`http://${HOST}:${port}/${query}`, referer ? { referer } : undefined);
   return { page, requests, analytics, apiUrls, featureRequests, pageErrors, close: () => context.close() };
 }
 
