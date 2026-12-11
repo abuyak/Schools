@@ -1325,6 +1325,7 @@ async function handleRequest(event) {
   const tier = wall.tier;                                  // 'full' | 'free' | 'unlock'
   requestTier = tier === 'full' ? null : tier;
   const testUnlockOn = isOn(features, 'platform.paywall_test_unlock');
+  const fakeDoorOn = isOn(features, 'platform.paywall_fake_door');
 
   // ── Daily limit on answers (rate-limit.js): counted before any lookup or model call, so a refused request costs nothing ────────────
   // Not applied to the admin key. Any failure of the counter lets the request through (we never block a visitor for our own fault).
@@ -1495,7 +1496,7 @@ async function handleRequest(event) {
       const freeSections = withOfficialSources(tidySections(tagPartLabels(visiblePartA)), govukSchools ?? []);
       applyPartAFlags(freeSections, partAFlags);
       log('research_request', { status: 'completed', httpStatus: 200, branch: 'prompt_branch_1', model, question: body.question.slice(0, 200), ms: Date.now() - t0, govuk: { ms: govukMs, injected: govukBlock.length > 0, chars: govukBlock.length }, call1: { ms: qt1Ms, outputTokens: qt1Response?.usage?.output_tokens ?? null }, output: { title: qt1Title, partASections: visiblePartA.length } });
-      return okResponse(freeAnswer({ branch: 'prompt_branch_1', question: body.question, header: { title: qt1Title, summary: qt1Summary, scorecard: qt1Scorecard, verdict: qt1Verdict }, sections: freeSections, testUnlockOn }));
+      return okResponse(freeAnswer({ branch: 'prompt_branch_1', question: body.question, header: { title: qt1Title, summary: qt1Summary, scorecard: qt1Scorecard, verdict: qt1Verdict }, sections: freeSections, testUnlockOn, fakeDoorOn }));
     }
 
     // ── Async split (opt-in via _async): return Call 1 immediately ──────────
@@ -1790,7 +1791,7 @@ async function handleRequest(event) {
       const freeSchools = govukResult?.schools ?? [];
       const freeSections = withOfficialSources(tagPartLabels(freeSchools.length >= 1 ? renderPartAComparison(freeSchools) : []), freeSchools);
       log('research_request', { status: 'completed', httpStatus: 200, branch: 'prompt_branch_2', model, question: body.question.slice(0, 200), ms: Date.now() - t0, govuk: { ms: govukMs, injected: govukBlock.length > 0, chars: govukBlock.length }, call1: { ms: qt2Ms, outputTokens: qt2Response?.usage?.output_tokens ?? null }, output: { title: qt2Title, partASections: freeSections.length } });
-      return okResponse(freeAnswer({ branch: 'prompt_branch_2', question: body.question, header: { title: qt2Title, summary: qt2Summary, scorecard: qt2Scorecard, verdict: qt2Verdict }, sections: freeSections, testUnlockOn }));
+      return okResponse(freeAnswer({ branch: 'prompt_branch_2', question: body.question, header: { title: qt2Title, summary: qt2Summary, scorecard: qt2Scorecard, verdict: qt2Verdict }, sections: freeSections, testUnlockOn, fakeDoorOn }));
     }
 
     // ── Async split (opt-in via _async): return Call 1 immediately ──────────
@@ -2303,7 +2304,7 @@ async function handleRequest(event) {
   });
 
   if (areaFree && result.status === 'completed') {
-    return okResponse(freeAnswer({ branch: body.branch, question: body.question, header: { title: result.title, summary: result.summary, scorecard: result.scorecard, verdict: result.verdict }, sections: result.sections ?? [], testUnlockOn }));
+    return okResponse(freeAnswer({ branch: body.branch, question: body.question, header: { title: result.title, summary: result.summary, scorecard: result.scorecard, verdict: result.verdict }, sections: result.sections ?? [], testUnlockOn, fakeDoorOn }));
   }
   return okResponse(isAdmin ? { ...result, _trace: trace } : result);
 }

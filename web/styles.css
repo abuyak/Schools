@@ -267,6 +267,32 @@ input[type="email"]:focus,
 .unlock-cta:hover { background: var(--accent); }
 .unlock-cta:focus-visible { outline: 3px solid #fff; outline-offset: 3px; }
 .unlock-cta[hidden] { display: none; }
+
+/* The fake door's three offers: big tappable choices on the dark panel. Choosing one only COUNTS it; the page says nothing was charged. */
+.price-options { display: grid; gap: 0.6rem; margin: 1rem 0 0.25rem; }
+.price-options[hidden] { display: none; }
+.price-option {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  grid-template-rows: auto auto;
+  column-gap: 1rem;
+  align-items: center;
+  text-align: left;
+  padding: 0.8rem 1rem;
+  border: 2px solid rgba(255, 255, 255, 0.65);
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.08);
+  color: #fff;
+  font: inherit;
+  cursor: pointer;
+}
+.price-option:hover { background: rgba(255, 255, 255, 0.18); }
+.price-option:focus-visible { outline: 3px solid #fff; outline-offset: 3px; }
+.price-option-price { grid-row: 1 / span 2; font-size: 1.6rem; font-weight: 800; }
+.price-option-title { font-weight: 700; }
+.price-option-note { font-size: 0.9rem; color: rgba(255, 255, 255, 0.8); }
+.price-option[disabled] { cursor: default; opacity: 0.6; }
+.price-option.is-chosen { opacity: 1; border-color: #fff; background: var(--accent-deep); }
 .unlock-cta[disabled] { cursor: wait; opacity: 0.75; }
 
 /* Waiting for the full report: shown in the panel itself, right where the button was (the page-top wait box is out of sight down here) */

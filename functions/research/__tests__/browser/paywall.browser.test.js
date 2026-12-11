@@ -160,3 +160,58 @@ describe('the unlock (the test site)', () => {
     } finally { await site.close(); }
   }, SLOW);
 });
+
+describe('the fake door (price buttons that only count)', () => {
+  const OPTIONS = [{ id: 'single', title: '1 full report', price: '£1', note: '' }, { id: 'pack5', title: '5 full reports', price: '£4', note: '80p each' }, { id: 'pack40', title: '40 full reports', price: '£15', note: 'valid for 12 months' }];
+  const withOptions = { ...FREE(false), options: OPTIONS, gate: { note: 'Full reports are not on sale yet. Which would you buy? Nothing is charged.' } };
+  async function open(features, body) {
+    const site = await openSite({ browser, port: server.port, features, respond: () => ({ body }) });
+    for (let i = 0; i < 50 && !site.featureRequests.length; i++) await new Promise(r => setTimeout(r, 40));
+    await site.page.waitForTimeout(150);
+    await ask(site.page, { branch: 'prompt_branch_1', fields: { 'f-a': 'Redriff Primary School' } });
+    await site.page.waitForSelector('#result-card:not([hidden])');
+    return site;
+  }
+
+  flagTest('platform.paywall_fake_door', 'on', 'the three offers are shown with their prices; choosing one is counted, says plainly that nothing was charged, and sends no research request', async () => {
+    const site = await open('platform.paywall:on,platform.paywall_fake_door:on', withOptions);
+    try {
+      expect(await site.page.locator('.price-option').count()).toBe(3);
+      expect(await site.page.textContent('#price-options')).toMatch(/£1.*1 full report.*£4.*5 full reports.*80p each.*£15.*40 full reports.*valid for 12 months/s);
+      expect(await site.page.isVisible('#unlock-btn')).toBe(false);        // no unlock: nothing can be opened
+      await site.page.click('[data-option="pack5"]');
+      await site.page.waitForFunction(() => /Thanks, noted/.test(document.querySelector('#gate-note').textContent));
+      expect(await site.page.textContent('#gate-note')).toBe('Thanks, noted: 5 full reports for £4. Full reports are not on sale yet, and nothing was charged.');
+      const events = site.analytics.filter(a => a.event === 'unlock_interest');
+      expect(events).toHaveLength(1);
+      expect(events[0]).toMatchObject({ event: 'unlock_interest', branch: 'prompt_branch_1', section: 'pack5' });
+      expect(await site.page.locator('.price-option:disabled').count()).toBe(3);      // one choice per answer
+      expect(await site.page.locator('.price-option.is-chosen').count()).toBe(1);
+      await site.page.click('[data-option="single"]', { force: true, timeout: 1000 }).catch(() => {});
+      expect(site.analytics.filter(a => a.event === 'unlock_interest')).toHaveLength(1);
+      expect(site.requests).toHaveLength(1);                               // only the question: choosing an offer is not a request for a report
+      expect(site.pageErrors).toEqual([]);
+    } finally { await site.close(); }
+  }, SLOW);
+
+  flagTest('platform.paywall_fake_door', 'off', 'no offers are drawn', async () => {
+    const site = await open('platform.paywall:on', FREE(false));
+    try {
+      expect(await site.page.locator('.price-option').count()).toBe(0);
+      expect(await site.page.isVisible('#price-options')).toBe(false);
+    } finally { await site.close(); }
+  }, SLOW);
+
+  test('the offers fit a phone: three full-width choices, no sideways scroll', async () => {
+    const site = await openSite({ browser, port: server.port, features: 'platform.paywall:on,platform.paywall_fake_door:on', viewport: { width: 390, height: 800 }, respond: () => ({ body: withOptions }) });
+    try {
+      for (let i = 0; i < 50 && !site.featureRequests.length; i++) await new Promise(r => setTimeout(r, 40));
+      await site.page.waitForTimeout(150);
+      await ask(site.page, { branch: 'prompt_branch_1', fields: { 'f-a': 'Redriff Primary School' } });
+      await site.page.waitForSelector('.price-option');
+      const m = await site.page.evaluate(() => ({ sw: document.documentElement.scrollWidth, cw: document.documentElement.clientWidth, h: [...document.querySelectorAll('.price-option')].map(b => b.getBoundingClientRect().height) }));
+      expect(m.sw).toBeLessThanOrEqual(m.cw);
+      for (const h of m.h) expect(h).toBeGreaterThanOrEqual(48);
+    } finally { await site.close(); }
+  }, SLOW);
+});

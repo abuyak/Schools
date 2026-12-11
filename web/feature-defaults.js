@@ -17,5 +17,6 @@ window.SS_FEATURE_DEFAULTS = {
   "platform.rate_limit": true,
   "platform.paywall": false,
   "platform.paywall_test_unlock": false,
+  "platform.paywall_fake_door": false,
   "platform.paywall_preview": false
 };

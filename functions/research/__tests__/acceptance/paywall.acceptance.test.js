@@ -128,6 +128,33 @@ describe('Branch 2: free and unlock', () => {
   }, SLOW);
 });
 
+describe('the fake door', () => {
+  flagTest('platform.paywall_fake_door', 'on', 'every paywalled branch\'s free answer carries the three offers; nothing else changes (still one small call, nothing sold)', async () => {
+    for (const name of ['b1-redriff-primary', 'b2-redriff-vs-reigate', 'b3-se16-area']) {
+      const r = await runScenario(name, { env: { ADMIN_KEY: KEY, FEATURES: 'platform.paywall:on,platform.paywall_fake_door:on' } });
+      expect([name, r.body.free]).toEqual([name, true]);
+      expect([name, r.body.options.map(o => o.id)]).toEqual([name, ['single', 'pack5', 'pack40']]);
+      expect(r.body.options.map(o => o.price)).toEqual(['£1', '£4', '£15']);
+      expect(r.body.unlock.available).toBe(false);                        // an offer is not an unlock: nothing can be bought or opened
+      expect(r.body.gate.note).toMatch(/Nothing is charged/);
+      expect(r.modelPayloads.some(hasWebSearch)).toBe(false);
+    }
+  }, SLOW);
+
+  flagTest('platform.paywall_fake_door', 'off', 'no offers in the free answer', async () => {
+    const r = await runScenario('b1-redriff-primary', { env: ON });
+    expect(r.body.free).toBe(true);
+    expect(r.body.options).toBeUndefined();
+  }, SLOW);
+
+  test('the fake door does nothing without the paywall (it is a child of platform.paywall)', async () => {
+    const r = await runScenario('b1-redriff-primary', { env: { ADMIN_KEY: KEY, FEATURES: 'platform.paywall_fake_door:on' } });
+    expect(r.body.free).toBeUndefined();
+    expect(r.body.options).toBeUndefined();
+    expect(r.modelPayloads).toHaveLength(2);
+  }, SLOW);
+});
+
 describe('Branch 3: free and unlock', () => {
   flagTest('platform.paywall', 'on', 'Branch 3: ONE small call with no web search and no tool use; the tables built by code; the same computed header as the full answer; no model-written section', async () => {
     const free = await runScenario('b3-se16-area', { env: ON_TEST_UNLOCK });
