@@ -72,6 +72,9 @@
   const gateNote = document.getElementById("gate-note");
   const premiumPanel = document.getElementById("premium-panel");
   const unlockBtn = document.getElementById("unlock-btn");
+  const unlockProgress = document.getElementById("unlock-progress");
+  const unlockText = document.getElementById("unlock-text");
+  const unlockCancel = document.getElementById("unlock-cancel");
   const verdictBlock = document.getElementById("verdict-block");
   const verdictHeadline = document.getElementById("verdict-headline");
   const verdictReason = document.getElementById("verdict-reason");
@@ -170,17 +173,24 @@
   // measured answer times (2026-12): one school about 35 s, a comparison about 40 s, an area about 25 s
   var EXPECTED = { prompt_branch_1: "about 35 seconds", prompt_branch_2: "about 40 seconds", prompt_branch_3: "about 25 seconds", prompt_branch_4: "about 30 seconds" };
   // With the paywall on, branches 1 and 2 first return the free answer (government data and a short summary, no web research): much quicker
-  var FREE_EXPECTED = { prompt_branch_1: "about 10 seconds", prompt_branch_2: "about 12 seconds" };
+  var FREE_EXPECTED = { prompt_branch_1: "about 15 seconds", prompt_branch_2: "about 15 seconds" };
+  // Unlocking runs the research: measured on the test site 2026-12-10, a school about 30 s
+  var UNLOCK_EXPECTED = { prompt_branch_1: "about 30 seconds", prompt_branch_2: "about 35 seconds" };
 
+  // The waiting box: the one at the top of the page while a question is answered, or (opts.unlock) the one inside the paywall panel while the
+  // full report is researched, so the reader sees a running timer right where they clicked.
   function startWait(branch, opts) {
     var t0 = Date.now();
-    var expect = (opts && opts.free && FREE_EXPECTED[branch]) || EXPECTED[branch] || "about 30 seconds";
+    var unlock = !!(opts && opts.unlock);
+    var expect = (unlock && UNLOCK_EXPECTED[branch]) || (opts && opts.free && FREE_EXPECTED[branch]) || EXPECTED[branch] || "about 30 seconds";
+    var text = unlock ? unlockText : waitText;
+    var verb = unlock ? "Researching your full report" : "Researching your answer";
     function tick() {
       var s = Math.round((Date.now() - t0) / 1000);
-      waitText.textContent = (opts && opts.verb ? opts.verb : "Researching your answer") + ": " + s + " s. This usually takes " + expect + ". Please keep this page open.";
+      text.textContent = verb + ": " + s + " s. This usually takes " + expect + ". Please keep this page open.";
     }
     tick();
-    waitPanel.hidden = false;
+    (unlock ? unlockProgress : waitPanel).hidden = false;
     clearInterval(waitTimer);
     waitTimer = setInterval(tick, 1000);
   }
@@ -189,9 +199,13 @@
     clearInterval(waitTimer);
     waitTimer = null;
     waitPanel.hidden = true;
+    unlockProgress.hidden = true;
   }
 
   cancelButton.addEventListener("click", function () {
+    if (requestController) requestController.abort();
+  });
+  unlockCancel.addEventListener("click", function () {
     if (requestController) requestController.abort();
   });
 
@@ -1229,15 +1243,22 @@
 
   // Unlock (the test site's free unlock): sends the same question with the answer's token; the server then does the full research.
   // The header the reader has already read stays exactly as it was; the sections are replaced by the full report.
+  // The button comes back and the reason is said in the panel (the status line at the top of the page is out of sight down here)
+  function unlockFailed(message) {
+    setStatus(message);
+    gateNote.textContent = message;
+    unlockBtn.hidden = false;
+  }
+
   async function unlockReport() {
     if (!freeAnswer) return;
     var shown = freeAnswer;
     var payload = Object.assign({}, shown.payload, { _unlock: shown.token });
-    unlockBtn.disabled = true;
-    setStatus("Researching online sources…");
-    startWait(payload.branch, { verb: "Researching the full report" });
+    unlockBtn.hidden = true;                 // the progress takes the button's place, in the panel the reader is looking at
+    startWait(payload.branch, { unlock: true });
+    unlockCancel.hidden = typeof AbortController !== "function";
     requestController = typeof AbortController === "function" ? new AbortController() : null;
-    cancelButton.hidden = !requestController;
+    try { unlockProgress.scrollIntoView({ block: "center", behavior: "smooth" }); } catch (e) { /* older browsers: it is already close by */ }
     trackEvent("unlock_clicked", { branch: payload.branch });
     var t0 = Date.now();
     try {
@@ -1249,8 +1270,7 @@
       });
       var full = await response.json();
       if (!response.ok || full.error || !Array.isArray(full.sections)) {
-        setStatus((full && full.error) || "The full report could not be made. Please try again.");
-        unlockBtn.disabled = false;
+        unlockFailed((full && full.error) || "The full report could not be made. Please try again.");
         return;
       }
       var head = shown.result;
@@ -1258,9 +1278,7 @@
       renderResult(full, "Full report ready.");
       trackEvent("unlock_rendered", { branch: payload.branch, ms: Date.now() - t0 });
     } catch (error) {
-      if (error && error.name === "AbortError") { setStatus("Cancelled. You can unlock again."); }
-      else { setStatus("The full report could not be reached. Please try again."); }
-      unlockBtn.disabled = false;
+      unlockFailed(error && error.name === "AbortError" ? "Cancelled. You can unlock again." : "The full report could not be reached. Please try again.");
     } finally {
       stopWait();
       requestController = null;
