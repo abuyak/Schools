@@ -49,3 +49,10 @@ Needs from the owner later: a Stripe account in the company's name and its keys 
 ## Prices (owner's decisions, 2026-12-10)
 
 One report £1; 5 reports £4 (80p each); 40 reports £15 (about 37p each), valid for 12 months, said plainly on the price line. No unlimited pass. A full answer costs us about 1.2 to 4.3 pence (OpenAI; AWS is about 0.03 pence), so the worst case for 40 is about £1.60 against £15. Stripe takes about 1.5% plus 20p per card payment (about 22p on £1, 26p on £4, 42p on £15), which is why 50p is a poor price for one report. The per-code daily cap stays (10 to 15 a day). Printing or saving as PDF is a possible later perk of the unlocked report (a print stylesheet and a button, no PDF generator); white labelling is a separate ticket.
+
+## What stays free (owner's decisions, 2026-12-11)
+
+The free answer showed too much, and has to tempt people to pay. One list decides what the code-built tables hold back: `LOCKED_FREE_TITLES` in `paywall.js` (by branch, by the plain title the reader sees). Held-back sections are not sent at all in the free answer; their titles are sent as `locked` and the page lists them under what the full report adds ("Crime & Safety (the official figures)"). The unlock brings them.
+- **Branch 3 (an area): decided.** Free: the nearby-schools table, "Where to look first", the wishes lines, the sources. Held back: Area Profile, Crime & Safety, Housing, Connectivity. Switch `platform.paywall_free_area_figures` (child of `platform.paywall`, default off) keeps them free instead.
+- **Branches 1 and 2: undecided** ("I'll do this later"). All their tables are free until the owner picks a level; the question and its options are in the delivery card "Paywall: hide more of the government data".
+

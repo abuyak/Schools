@@ -215,3 +215,21 @@ describe('the fake door (price buttons that only count)', () => {
     } finally { await site.close(); }
   }, SLOW);
 });
+
+describe('what is held back from a free area answer', () => {
+  test('the panel names the held-back official figures under what the full report adds', async () => {
+    const body = { ...FREE(false), locked: ['Area Profile', 'Crime & Safety', 'Housing', 'Connectivity'] };
+    const site = await openSite({ browser, port: server.port, features: 'platform.paywall:on', respond: () => ({ body }) });
+    try {
+      for (let i = 0; i < 50 && !site.featureRequests.length; i++) await new Promise(r => setTimeout(r, 40));
+      await site.page.waitForTimeout(150);
+      await ask(site.page, { branch: 'prompt_branch_1', fields: { 'f-a': 'Redriff Primary School' } });
+      await site.page.waitForSelector('#premium-panel:not([hidden])');
+      const text = await site.page.textContent('#premium-points');
+      expect(text).toContain('Where pupils go next');                                         // what the research adds
+      for (const t of ['Area Profile', 'Crime & Safety', 'Housing', 'Connectivity']) expect(text).toContain(`${t} (the official figures)`);
+      expect(site.pageErrors).toEqual([]);
+    } finally { await site.close(); }
+  }, SLOW);
+});
+
