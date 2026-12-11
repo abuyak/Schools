@@ -129,14 +129,26 @@ describe('free and full answers to the same wishes', () => {
     expect(p).not.toMatch(/White \d+%/);
   }, SLOW);
 
-  flagTest('platform.paywall', 'on', 'FREE: whatever the model writes, a sentence saying a held fact "cannot be checked" is removed from its summary and sections, and a true caveat stays', async () => {
-    const r = await runScenario('b3-se16-area', { bodyExtras: ask('the most drama at GCSE and a white majority'), env: FREE, model: claimingModel });
+  flagTest('platform.paywall', 'on', 'FREE: whatever the small call writes, a sentence saying a held fact "cannot be checked" is removed from its summary, and a true caveat stays (the free answer is the summary and the tables; there is no model-written section)', async () => {
+    const freeModel = { ...claimingModel, quickTake: { title: 'Scripted title', summary: claimingModel.analysis.summary, scorecard: [] } };
+    const r = await runScenario('b3-se16-area', { bodyExtras: ask('the most drama at GCSE and a white majority'), env: FREE, model: freeModel });
     const all = textOf(r.body);
     expect(all).not.toContain('cannot be checked here');
     expect(all).not.toContain('does not give school-level ethnicity data');
     expect(r.body.summary).toContain(TRUE_CAVEAT);                                     // a true caveat is never removed
-    expect(r.body.sections.find(x => x.heading === 'A1. Direct Answer').body).toContain(TRUE_CAVEAT);
+    expect(r.body.sections.find(x => x.heading === 'A1. Direct Answer')).toBeUndefined();
     expect(r.logs.find(l => l.event === 'inability_claim_removed')).toMatchObject({ tier: 'free' });
+    expect(r.logs.find(l => l.event === 'inability_claim_removed').count).toBeGreaterThanOrEqual(1);
+  }, SLOW);
+
+  flagTest('platform.paywall', 'off', 'FULL: the same claim is removed from the summary AND the Direct Answer section, and a true caveat stays in both', async () => {
+    const r = await runScenario('b3-se16-area', { bodyExtras: ask('the most drama at GCSE and a white majority'), model: claimingModel });
+    const all = textOf(r.body);
+    expect(all).not.toContain('cannot be checked here');
+    expect(all).not.toContain('does not give school-level ethnicity data');
+    expect(r.body.summary).toContain(TRUE_CAVEAT);
+    expect(r.body.sections.find(x => x.heading === 'A1. Direct Answer').body).toContain(TRUE_CAVEAT);
+    expect(r.logs.find(l => l.event === 'inability_claim_removed')).toMatchObject({ tier: 'full' });
     expect(r.logs.find(l => l.event === 'inability_claim_removed').count).toBeGreaterThanOrEqual(3);
   }, SLOW);
 
