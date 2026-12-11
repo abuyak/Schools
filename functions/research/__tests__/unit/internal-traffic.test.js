@@ -81,7 +81,7 @@ describe('the dashboard in template.yaml', () => {
       const m = /question not like \/(.+?)\/\)/.exec(q);
       expect([q, !!m]).toEqual([q, true]);
       const re = new RegExp(m[1]);
-      for (const smoke of ['Tell me about Redriff Primary School', 'Redriff Primary School vs Reigate School', 'What are the schools like near SE16 5LQ? What matters to me: the school with the most drama students at GCSE']) expect([smoke, re.test(smoke)]).toEqual([smoke, true]);
+      for (const smoke of ['Tell me about Redriff Primary School', 'Redriff Primary School vs Reigate School', 'What are the schools like near SE16 5LQ? What matters to me: the school with the most drama students at GCSE', 'Tell me about Redriff Primary, City of London Academy.', 'Compare Redriff Primary, City of London Academy and Reigate School.']) expect([smoke, re.test(smoke)]).toEqual([smoke, true]);
       for (const real of ['Tell me about Reigate School', 'Tell me about Redriff Primary School in Southwark', 'Compare Redriff Primary School and Reigate School', 'What are the schools like near KT4 8PG?']) expect([real, re.test(real)]).toEqual([real, false]);
       expect(q).toMatch(/not ispresent\(question\) or/);       // a line with no question (a refused request) is still counted
     }

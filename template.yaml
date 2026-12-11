@@ -329,7 +329,7 @@ Resources:
                   "title": "Requests per day",
                   "region": "${AWS::Region}",
                   "view": "bar",
-                  "query": "SOURCE '/aws/lambda/${FnName}' | filter event = 'research_request' and not ispresent(internal) and not ispresent(smoke) and (not ispresent(question) or question not like /^(Tell me about Redriff Primary School$|Redriff Primary School vs Reigate School$|What are the schools like near SE16 5LQ)/) | stats count() as requests by bin(1d)",
+                  "query": "SOURCE '/aws/lambda/${FnName}' | filter event = 'research_request' and not ispresent(internal) and not ispresent(smoke) and (not ispresent(question) or question not like /^(Tell me about Redriff Primary School$|Redriff Primary School vs Reigate School$|What are the schools like near SE16 5LQ|Tell me about Redriff Primary, City of London Academy[.]$|Compare Redriff Primary, City of London Academy and Reigate School[.]$)/) | stats count() as requests by bin(1d)",
                   "period": 86400
                 }
               },
@@ -340,7 +340,7 @@ Resources:
                   "title": "Status breakdown",
                   "region": "${AWS::Region}",
                   "view": "pie",
-                  "query": "SOURCE '/aws/lambda/${FnName}' | filter event = 'research_request' and not ispresent(internal) and not ispresent(smoke) and (not ispresent(question) or question not like /^(Tell me about Redriff Primary School$|Redriff Primary School vs Reigate School$|What are the schools like near SE16 5LQ)/) | stats count() as requests by status",
+                  "query": "SOURCE '/aws/lambda/${FnName}' | filter event = 'research_request' and not ispresent(internal) and not ispresent(smoke) and (not ispresent(question) or question not like /^(Tell me about Redriff Primary School$|Redriff Primary School vs Reigate School$|What are the schools like near SE16 5LQ|Tell me about Redriff Primary, City of London Academy[.]$|Compare Redriff Primary, City of London Academy and Reigate School[.]$)/) | stats count() as requests by status",
                   "period": 86400
                 }
               },
@@ -351,7 +351,7 @@ Resources:
                   "title": "Requests by branch",
                   "region": "${AWS::Region}",
                   "view": "pie",
-                  "query": "SOURCE '/aws/lambda/${FnName}' | filter event = 'research_request' and status = 'completed' and not ispresent(internal) and not ispresent(smoke) and (not ispresent(question) or question not like /^(Tell me about Redriff Primary School$|Redriff Primary School vs Reigate School$|What are the schools like near SE16 5LQ)/) | stats count() as requests by branch",
+                  "query": "SOURCE '/aws/lambda/${FnName}' | filter event = 'research_request' and status = 'completed' and not ispresent(internal) and not ispresent(smoke) and (not ispresent(question) or question not like /^(Tell me about Redriff Primary School$|Redriff Primary School vs Reigate School$|What are the schools like near SE16 5LQ|Tell me about Redriff Primary, City of London Academy[.]$|Compare Redriff Primary, City of London Academy and Reigate School[.]$)/) | stats count() as requests by branch",
                   "period": 86400
                 }
               },
@@ -362,7 +362,7 @@ Resources:
                   "title": "Latency (p50 / p90 / p99) ms",
                   "region": "${AWS::Region}",
                   "view": "timeSeries",
-                  "query": "SOURCE '/aws/lambda/${FnName}' | filter event = 'research_request' and status = 'completed' and not ispresent(internal) and not ispresent(smoke) and (not ispresent(question) or question not like /^(Tell me about Redriff Primary School$|Redriff Primary School vs Reigate School$|What are the schools like near SE16 5LQ)/) | stats pct(ms, 50) as p50, pct(ms, 90) as p90, pct(ms, 99) as p99 by bin(1h)",
+                  "query": "SOURCE '/aws/lambda/${FnName}' | filter event = 'research_request' and status = 'completed' and not ispresent(internal) and not ispresent(smoke) and (not ispresent(question) or question not like /^(Tell me about Redriff Primary School$|Redriff Primary School vs Reigate School$|What are the schools like near SE16 5LQ|Tell me about Redriff Primary, City of London Academy[.]$|Compare Redriff Primary, City of London Academy and Reigate School[.]$)/) | stats pct(ms, 50) as p50, pct(ms, 90) as p90, pct(ms, 99) as p99 by bin(1h)",
                   "period": 3600
                 }
               },
@@ -373,7 +373,7 @@ Resources:
                   "title": "Recent questions",
                   "region": "${AWS::Region}",
                   "view": "table",
-                  "query": "SOURCE '/aws/lambda/${FnName}' | filter event = 'research_request' and status = 'completed' and not ispresent(internal) and not ispresent(smoke) and (not ispresent(question) or question not like /^(Tell me about Redriff Primary School$|Redriff Primary School vs Reigate School$|What are the schools like near SE16 5LQ)/) | fields ts, branch, ms, question | sort ts desc | limit 20",
+                  "query": "SOURCE '/aws/lambda/${FnName}' | filter event = 'research_request' and status = 'completed' and not ispresent(internal) and not ispresent(smoke) and (not ispresent(question) or question not like /^(Tell me about Redriff Primary School$|Redriff Primary School vs Reigate School$|What are the schools like near SE16 5LQ|Tell me about Redriff Primary, City of London Academy[.]$|Compare Redriff Primary, City of London Academy and Reigate School[.]$)/) | fields ts, branch, ms, question | sort ts desc | limit 20",
                   "period": 86400
                 }
               },
@@ -417,7 +417,7 @@ Resources:
                   "title": "Questions and visitors per day (not counting us)",
                   "region": "${AWS::Region}",
                   "view": "table",
-                  "query": "SOURCE '/aws/lambda/${FnName}' | filter event = 'research_request' and not ispresent(internal) and not ispresent(smoke) and (not ispresent(question) or question not like /^(Tell me about Redriff Primary School$|Redriff Primary School vs Reigate School$|What are the schools like near SE16 5LQ)/) | stats count() as questions, count_distinct(ip) as visitors by bin(1d) as day | sort day desc",
+                  "query": "SOURCE '/aws/lambda/${FnName}' | filter event = 'research_request' and not ispresent(internal) and not ispresent(smoke) and (not ispresent(question) or question not like /^(Tell me about Redriff Primary School$|Redriff Primary School vs Reigate School$|What are the schools like near SE16 5LQ|Tell me about Redriff Primary, City of London Academy[.]$|Compare Redriff Primary, City of London Academy and Reigate School[.]$)/) | stats count() as questions, count_distinct(ip) as visitors by bin(1d) as day | sort day desc",
                   "period": 604800
                 }
               }
