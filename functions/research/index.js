@@ -226,6 +226,30 @@ ${VOICE_RULE}
 - **Never include a dimension where the data is missing, NaN, or "not retrieved."** If Ofsted data exists, include it. If attendance data exists, include it. If financial data shows NaN or —, skip it. Build the scorecard from what's available, not from a fixed template. A scorecard with 3 well-supported dimensions is better than 5 with gaps.
 `;
 
+// The paywall's FREE answer for Branch 3 (an area): a title and a short summary from the pre-fetched data only, no web search. The scorecard and the
+// verdict are computed from the table by code (areaScorecard, areaVerdict), so the model is told to leave the scorecard empty.
+const AREA_QUICK_TAKE_INSTRUCTIONS = `You are School Scanner, an AI school advisor.
+
+Pre-fetched government data for the area (the nearby schools table, area figures, crime and transport) is appended at the end of this message.
+
+Your task: produce exactly three things:
+
+1. **title**: "Schools near [the place or postcode the parent asked about]", in plain words.
+
+2. **summary**: Two short paragraphs separated by a blank line: first how strong a hunting ground this area is for the parent's question (primary or secondary, the child they described, what they said matters), in 2-3 sentences that name the strongest schools from the table; then the single most important watchout. No headings. Answer the parent's own question first.
+
+3. **scorecard**: an EMPTY list. (The scorecard is computed from the table elsewhere.)
+
+Rules:
+- Use ONLY the pre-fetched data. Do not search the web.
+- Copy the bands and numbers in the schools table exactly as given: never re-score, re-rank or contradict them, and never invent a figure that is not there. A school marked LONG DETOUR is much further on foot than it looks: never call it close.
+- Area figures describe the NEIGHBOURHOOD around the postcode, not any school. IMD decile runs 1 (MOST deprived 10% of England) to 10 (LEAST deprived 10%): a high decile is a positive and never a watchout.
+- Admissions rules, oversubscription and catchments have NOT been checked: do not say how easy or hard it is to get in, and do not name a "best" school as if admission were likely.
+- Use the official school names exactly as they appear in the data.
+- Do not write any sections. Never ask clarifying questions.
+${VOICE_RULE}
+`;
+
 // Call 1 (Quick Take) for Branch 2 comparison — title, summary, scorecard only,
 // no web search. Uses condensed comparison data (~500 chars).
 const QUICK_TAKE_COMPARISON_INSTRUCTIONS = `You are School Scanner, an AI school advisor.
@@ -1936,6 +1960,7 @@ async function handleRequest(event) {
   // ── Branches 3, 4: original single-call flow ───────────────────────────────
 
   let instructions = getBranchInstructions(body.branch, promptFile);
+  const instructionsBase = instructions.length;     // what follows is the data (blocks appended below): the paywall's free answer gives the small model only that
 
   // Pre-fetch gov.uk data for branch 2 (comparison summary) and
   // branch 3 (area data for server-rendered Part B).
@@ -2057,9 +2082,9 @@ async function handleRequest(event) {
               const plan = matters ? await planP : null;
               const tailoring = plan ? applyTailoring(plan, rows, furtherRows ?? []) : null;
               // FREE or FULL (platform.paywall): the free answer shows no extra columns and no ranked list, only the wish lines; it is a true subset of the full one
-              const tier = isOn(features, 'platform.paywall') ? 'free' : 'full';
-              const shown = forTier(tailoring, tier);
-              if (tailoring) tailoringUse = { plan, t: shown, tier };
+              const tailTier = tier === 'free' ? 'free' : 'full';        // the paywall's free answer, or the full one (also after an unlock)
+              const shown = forTier(tailoring, tailTier);
+              if (tailoring) tailoringUse = { plan, t: shown, tier: tailTier };
               const a2Section = renderAreaSchools(rows, { where: whereLabel, walkingAvailable, walkingReason, widened, origin, further: furtherRows ?? [], extra: shown?.columns ?? [] });
               if (a2Section) {
                 a2Section._partLabel = 'Part A — Official Record';
@@ -2075,9 +2100,9 @@ async function handleRequest(event) {
                 // The parent's own priority: a ranked list by the one figure they asked about (code, never the model), and what the model may say about it
                 const ranked = renderRankedList(shown, { walkingAvailable });
                 if (ranked) partASections.push(ranked);
-                const wishes = renderWishes(plan, tailoring, tier);
+                const wishes = renderWishes(plan, tailoring, tailTier);
                 if (wishes) partASections.push(wishes);
-                if (tailoring && (tailoring.columns.length || tailoring.unmet.length)) instructions += tailoringModelBlock(matters, tailoring, [...rows, ...(furtherRows ?? [])], tier);
+                if (tailoring && (tailoring.columns.length || tailoring.unmet.length)) instructions += tailoringModelBlock(matters, tailoring, [...rows, ...(furtherRows ?? [])], tailTier);
                 areaAssessment = assessArea(rows, furtherRows);
                 log('area_schools_ok', { where, candidates: candidates.length, banded: rows.filter(r => r.bands?.overall).length, walkingAvailable, widened });
               }
@@ -2107,11 +2132,23 @@ async function handleRequest(event) {
   const isReasoningModel = /^o\d/i.test(model);
   const webSearchOn = body.branch !== 'prompt_branch_3' || isOn(features, 'branch.3.web_admissions');
 
+  // The paywall's FREE answer for Branch 3: ONE small call (no web search tool, no tool use at all) that writes the title and summary from the data;
+  // the tables are built by code. The full run (webSearchOn, the big schema) happens only on an unlock.
+  const areaFree = tier === 'free' && body.branch === 'prompt_branch_3';
+
   let apiResponse;
   let openaiMs = 0;
   try {
     const openaiT0 = Date.now();
-    const requestPayload = {
+    const requestPayload = areaFree ? {
+      model: process.env.OPENAI_QUICK_TAKE_MODEL ?? model,
+      tool_choice: 'none',
+      instructions: applyPromptFeatures(AREA_QUICK_TAKE_INSTRUCTIONS + instructions.slice(instructionsBase), features),
+      input: body.question,
+      max_output_tokens: 2000,
+      text: { format: quickTakeSchema(false) },
+      ...(/^o\d/i.test(process.env.OPENAI_QUICK_TAKE_MODEL ?? model) ? { reasoning: { effort: 'low' } } : {}),
+    } : {
       model,
       // Web search. Branch 3 only gets it when branch.3.web_admissions is ON (then it MUST search: it skipped it when merely allowed, and
       // so checked nothing). Off = the tool is not in the request at all, so no search calls, no search results in the context, no tokens.
@@ -2137,7 +2174,7 @@ async function handleRequest(event) {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${apiKey}` },
       body: JSON.stringify(requestPayload),
-      signal: AbortSignal.timeout(110000),
+      signal: AbortSignal.timeout(areaFree ? 40000 : 110000),
     });
 
     if (!res.ok) {
@@ -2166,6 +2203,7 @@ async function handleRequest(event) {
   }
 
   const result = parseOpenAIResponse(apiResponse);
+  if (areaFree && result.status !== 'upstream_invalid_format') { result.sections = []; result.scorecard = []; delete result.verdict; }      // the small call writes only title and summary: the rest is built by code below
 
   // Whatever the model wrote, a sentence saying it cannot see a fact we hold (or are keeping for the full report) is taken out: the wish lines say the true thing
   if (tailoringUse) {
@@ -2195,6 +2233,9 @@ async function handleRequest(event) {
     }
   }
 
+  // The free answer lists its sources too (built by code from what was fetched; no web research was done)
+  if (areaFree && areaAssessment) (result.sections ??= []).push({ heading: 'C4. Sources', body: branch3Sources(areaSourcesUsed ?? {}, { hasSecondary: false, webResearch: false }), flag: 'none' });
+
   // Branch 3: insert server-rendered A2 after AI's A1 (Direct Answer)
   if (partASections && result.sections) {
     const a1Idx = result.sections.findIndex(s => /^A1\./i.test(s.heading ?? ''));
@@ -2223,7 +2264,7 @@ async function handleRequest(event) {
       log('b5_check', { numbers: check.numbers, ungrounded: check.ungrounded.slice(0, 10), ungroundedCount: check.ungrounded.length, bannedInBottomLine: check.bannedInBottomLine });
     }
     else if (taken.b5) log('b5_dropped', { reason: featureOn ? 'no_area_figures' : 'feature_off' });
-    else if (featureOn && partBSections.length) log('b5_missing', { branch: body.branch });
+    else if (featureOn && partBSections.length && !areaFree) log('b5_missing', { branch: body.branch });
   }
 
   // Insert server-rendered Part B sections (Branch 3 area data), then B5, between the last A-section and the first C-section.
@@ -2261,5 +2302,8 @@ async function handleRequest(event) {
     output: trace.output,
   });
 
+  if (areaFree && result.status === 'completed') {
+    return okResponse(freeAnswer({ branch: body.branch, question: body.question, header: { title: result.title, summary: result.summary, scorecard: result.scorecard, verdict: result.verdict }, sections: result.sections ?? [], testUnlockOn }));
+  }
   return okResponse(isAdmin ? { ...result, _trace: trace } : result);
 }

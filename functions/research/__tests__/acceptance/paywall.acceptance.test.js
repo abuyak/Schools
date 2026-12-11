@@ -128,6 +128,53 @@ describe('Branch 2: free and unlock', () => {
   }, SLOW);
 });
 
+describe('Branch 3: free and unlock', () => {
+  flagTest('platform.paywall', 'on', 'Branch 3: ONE small call with no web search and no tool use; the tables built by code; the same computed header as the full answer; no model-written section', async () => {
+    const free = await runScenario('b3-se16-area', { env: ON_TEST_UNLOCK });
+    const full = await runScenario('b3-se16-area', { env: { ADMIN_KEY: KEY, FEATURES: undefined } });
+    expect(free.statusCode).toBe(200);
+    expect(free.body.free).toBe(true);
+    expect(free.modelPayloads).toHaveLength(1);
+    expect(free.modelPayloads[0].tool_choice).toBe('none');
+    expect(free.modelPayloads.some(hasWebSearch)).toBe(false);
+    expect(free.modelPayloads[0].instructions).toMatch(/Do not search the web/);
+    expect(free.modelPayloads[0].instructions).not.toMatch(/Prompt Branch 3/);                    // the big prompt is not sent
+    expect(free.modelPayloads[0].instructions).toMatch(/Nearby Schools|schools table/i);          // but the data is
+    expect(free.body.title).toBeTruthy();
+    expect(free.body.summary).toBeTruthy();
+    expect(free.body.scorecard).toEqual(full.body.scorecard);                                      // computed from the table, the same
+    expect(free.body.verdict).toEqual(full.body.verdict);
+    expect(headings(free)).toEqual(expect.arrayContaining(['A2. Nearby Schools', 'A3. Where to look first', 'B1. Area Profile', 'B2. Crime & Safety']));
+    expect(paidIn(free)).toEqual([]);
+    expect(headings(free).some(h => /^A1\./.test(h))).toBe(false);                                // no model-written Direct Answer section: the summary is the short answer
+    expect(headings(free)).toContain('C4. Sources');
+    expect(free.body.premiumPoints.length).toBeGreaterThan(0);
+    expect(free.body.unlock.token).toMatch(/^v1\./);
+    expect(researchLog(free).tier).toBe('free');
+    for (const sec of free.body.sections) {                                                        // a true subset: every free section is in the full answer
+      const same = full.body.sections.find(x => x.heading === sec.heading);
+      if (sec.heading !== 'C4. Sources') expect([sec.heading, same?.body]).toEqual([sec.heading, sec.body]);
+    }
+  }, SLOW);
+
+  flagTest('platform.paywall', 'off', 'Branch 3 is the full answer as before: one big call (the area scenario has no web search by default) with the model-written sections', async () => {
+    const r = await runScenario('b3-se16-area', { env: { ADMIN_KEY: KEY, FEATURES: undefined } });
+    expect(r.body.free).toBeUndefined();
+    expect(r.modelPayloads.length).toBeGreaterThanOrEqual(1);
+    expect(paidIn(r).length).toBeGreaterThan(0);
+  }, SLOW);
+
+  flagTest('platform.paywall_test_unlock', 'on', 'Branch 3: a valid token runs the full single call and returns the paid sections too', async () => {
+    const free = await runScenario('b3-se16-area', { env: ON_TEST_UNLOCK });
+    const r = await runScenario('b3-se16-area', { env: ON_TEST_UNLOCK, bodyExtras: { _unlock: free.body.unlock.token } });
+    expect(r.statusCode).toBe(200);
+    expect(r.body.free).toBeUndefined();
+    expect(paidIn(r).length).toBeGreaterThan(0);
+    expect(headings(r)).toEqual(expect.arrayContaining(['A2. Nearby Schools', 'A4. Area Strengths & Weaknesses']));
+    expect(researchLog(r).tier).toBe('unlock');
+  }, SLOW);
+});
+
 describe('what the paywall leaves alone', () => {
   test('Branch 4 is not paywalled yet: the full answer even with the paywall on', async () => {
     const r = await runScenario('b4-southwark-backup', { env: { ADMIN_KEY: KEY, FEATURES: 'branch.4:on,platform.paywall:on' } });

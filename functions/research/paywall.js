@@ -10,12 +10,12 @@
  * with a key derived from ADMIN_KEY, which the page never sees. Without ADMIN_KEY no token can be made, so the free answer has no unlock (it fails
  * closed). Credits (one per report) come later and will record the token's id; today the unlock is a test-only free one (platform.paywall_test_unlock).
  *
- * Which branches are paywalled is listed here (Branch 4 is left alone for now); admin-keyed requests are never limited to the free answer.
+ * Which branches are paywalled is listed here (Branches 1, 2 and 3; Branch 4 is left alone for now); admin-keyed requests are never limited to the free answer.
  */
 import { createHmac, createHash, hkdfSync, randomBytes, timingSafeEqual } from 'crypto';
 
 /** Branches whose answer is split into free and unlocked. */
-export const PAYWALLED_BRANCHES = new Set(['prompt_branch_1', 'prompt_branch_2']);
+export const PAYWALLED_BRANCHES = new Set(['prompt_branch_1', 'prompt_branch_2', 'prompt_branch_3']);
 
 /** A token is good for a day: long enough to read a free answer and decide, short enough that an old one cannot be kept for ever. */
 export const UNLOCK_MAX_AGE_MS = 24 * 3600 * 1000;
@@ -29,6 +29,13 @@ export const PREMIUM_POINTS = {
     'Where pupils go next',
     'Pros and cons, and your next steps',
     'A written reading of each official figure: what it means for your child',
+  ],
+  prompt_branch_3: [
+    'A written reading of the area: its strengths and weaknesses',
+    'An independent check on how easy admissions are, from web research',
+    'Tradeoffs and risks for your family',
+    'Your best next moves',
+    'The ranked list and extra columns for the things you said matter',
   ],
   prompt_branch_2: [
     'A head-to-head verdict',
