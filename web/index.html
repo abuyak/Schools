@@ -90,7 +90,12 @@
           <p class="result-badge premium">Premium layer</p>
           <h3>What unlocks behind the paywall</h3>
           <ul id="premium-points" class="result-list"></ul>
-          <button id="unlock-btn" class="secondary-cta" type="button" hidden>Unlock the full report</button>
+          <button id="unlock-btn" class="unlock-cta" type="button" hidden>Unlock your full report</button>
+          <div id="unlock-progress" class="unlock-progress" role="status" aria-live="polite" hidden>
+            <progress class="wait-progress" aria-label="Researching your full report"></progress>
+            <p id="unlock-text" class="unlock-text"></p>
+            <button id="unlock-cancel" class="cancel-link" type="button">Cancel</button>
+          </div>
           <p id="gate-note" class="gate-note"></p>
         </div>
       </div>

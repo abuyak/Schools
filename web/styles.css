@@ -246,6 +246,37 @@ input[type="email"]:focus,
 }
 .secondary-cta[hidden] { display: none; }
 
+/* The unlock button: unmistakably a button. It sits on the dark panel, so it is the bright accent colour, large, full width, with a clear edge. */
+.unlock-cta {
+  display: block;
+  width: 100%;
+  margin: 1rem 0 0.25rem;
+  padding: 1rem 1.4rem;
+  border: 2px solid #fff;
+  border-radius: 999px;
+  background: var(--accent-deep);
+  color: #fff;
+  font: inherit;
+  font-size: 1.1rem;
+  font-weight: 800;
+  text-align: center;
+  cursor: pointer;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.35);
+}
+.unlock-cta::before { content: "\1F512\00a0"; }          /* a padlock, then a no-break space */
+.unlock-cta:hover { background: var(--accent); }
+.unlock-cta:focus-visible { outline: 3px solid #fff; outline-offset: 3px; }
+.unlock-cta[hidden] { display: none; }
+.unlock-cta[disabled] { cursor: wait; opacity: 0.75; }
+
+/* Waiting for the full report: shown in the panel itself, right where the button was (the page-top wait box is out of sight down here) */
+.unlock-progress { display: grid; gap: 0.5rem; margin: 1rem 0 0.25rem; }
+.unlock-progress[hidden] { display: none; }
+.unlock-text { margin: 0; font-family: var(--sans); font-size: 1rem; font-weight: 700; color: #fff; }
+.result-gated .cancel-link { color: #fff; }
+.result-gated .gate-note { color: rgba(255, 255, 255, 0.85); }      /* it was dark grey on the dark panel: unreadable */
+.result-gated .wait-progress { height: 0.75rem; }
+
 .primary-cta {
   background: var(--accent);
   color: #fff;
@@ -926,7 +957,8 @@ input[type="email"]:focus,
 }
 
 @media (max-width: 900px) {
-  .result-card {
+  .result-card,
+  .result-card:has(.result-gated:not([hidden])) {        /* the :has rule above is more specific: without this the paywall panel stayed a narrow side column on a phone */
     grid-template-columns: 1fr;
   }
 }
