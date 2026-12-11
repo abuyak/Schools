@@ -112,3 +112,12 @@ fields @timestamp, section, branch, utm_source, utm_term
 
 Compare with the number of free answers shown (`research_request` lines with `tier = 'free'`) to see what share of readers chose any offer. Nothing is sold: it measures interest only.
 
+## Leaving out our own traffic (owner and Claude)
+
+Our visits, and Claude's live test calls, would otherwise count as visitors and questions. Lines from our own traffic are **marked** `internal: true` in the logs (never dropped), and the dashboard leaves out marked lines and the post-deploy smoke tests (`smoke`). A line is marked when either is true:
+
+1. **The tag.** The visit or call is tagged `utm_source=internal`. Use this as your bookmark: `https://schoolscanner.co.uk/?utm_source=internal`. It works from any phone or network. The tag lives only in that visit (nothing is stored in the browser), so open the site from the bookmark each time. Claude sends the same tag on its own test calls.
+2. **The address list.** The caller's address is in the repository variable `INTERNAL_IPS` (Settings > Secrets and variables > Actions > Variables; comma-separated, e.g. `203.0.113.7,2001:db8::1`; empty = none). The deploy passes it to the stack as the parameter `InternalIps` and on to the function as `INTERNAL_IPS`; apply a change with Actions > Test and Deploy > Run workflow on master. The addresses are never committed to the repository. Your own address: search "what is my IP" (it changes with your provider and differs on your phone). Claude's address changes between sessions, so rely on the tag for that.
+
+The dashboard (template.yaml) filters every widget with `not ispresent(internal)` (and `not ispresent(smoke)` on the question widgets) and has a "Questions and visitors per day" widget. In your own Logs Insights queries add the same: `| filter not ispresent(internal) and not ispresent(smoke)`. Marks only apply to lines logged after the change: older lines are filtered by address in the query, for example `| filter ip not in ['203.0.113.7']`.
+
