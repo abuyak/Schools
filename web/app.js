@@ -71,6 +71,7 @@
   const premiumPoints = document.getElementById("premium-points");
   const gateNote = document.getElementById("gate-note");
   const premiumPanel = document.getElementById("premium-panel");
+  const unlockBtn = document.getElementById("unlock-btn");
   const verdictBlock = document.getElementById("verdict-block");
   const verdictHeadline = document.getElementById("verdict-headline");
   const verdictReason = document.getElementById("verdict-reason");
@@ -168,13 +169,15 @@
   var requestController = null;
   // measured answer times (2026-12): one school about 35 s, a comparison about 40 s, an area about 25 s
   var EXPECTED = { prompt_branch_1: "about 35 seconds", prompt_branch_2: "about 40 seconds", prompt_branch_3: "about 25 seconds", prompt_branch_4: "about 30 seconds" };
+  // With the paywall on, branches 1 and 2 first return the free answer (government data and a short summary, no web research): much quicker
+  var FREE_EXPECTED = { prompt_branch_1: "about 10 seconds", prompt_branch_2: "about 12 seconds" };
 
-  function startWait(branch) {
+  function startWait(branch, opts) {
     var t0 = Date.now();
-    var expect = EXPECTED[branch] || "about 30 seconds";
+    var expect = (opts && opts.free && FREE_EXPECTED[branch]) || EXPECTED[branch] || "about 30 seconds";
     function tick() {
       var s = Math.round((Date.now() - t0) / 1000);
-      waitText.textContent = "Researching your answer: " + s + " s. This usually takes " + expect + ". Please keep this page open.";
+      waitText.textContent = (opts && opts.verb ? opts.verb : "Researching your answer") + ": " + s + " s. This usually takes " + expect + ". Please keep this page open.";
     }
     tick();
     waitPanel.hidden = false;
@@ -1178,11 +1181,17 @@
       sectionsToolbar.hidden = true;
     }
 
-    if (isOn("platform.paywall")) {
+    if (isOn("platform.paywall") && result.free) {
+      // The free answer: say what the full report adds; the unlock button only when the server offers one (the test site's free unlock)
       premiumPanel.hidden = false;
       renderList(premiumPoints, result.premiumPoints || []);
       gateNote.textContent = result.gate && result.gate.note ? result.gate.note : "";
+      freeAnswer = result.unlock && result.unlock.available && lastPayload ? { result: result, token: result.unlock.token, payload: lastPayload } : null;
+      unlockBtn.hidden = !freeAnswer;
+      unlockBtn.disabled = false;
     } else {
+      freeAnswer = null;
+      unlockBtn.hidden = true;
       premiumPanel.hidden = true;
       premiumPoints.replaceChildren();
       gateNote.textContent = "";
@@ -1215,6 +1224,50 @@
     return "The research request did not complete successfully.";
   }
 
+  var lastPayload = null;   // the question as last sent: an unlock sends it again with the token
+  var freeAnswer = null;    // the free answer on screen, when it can be unlocked: { result, token, payload }
+
+  // Unlock (the test site's free unlock): sends the same question with the answer's token; the server then does the full research.
+  // The header the reader has already read stays exactly as it was; the sections are replaced by the full report.
+  async function unlockReport() {
+    if (!freeAnswer) return;
+    var shown = freeAnswer;
+    var payload = Object.assign({}, shown.payload, { _unlock: shown.token });
+    unlockBtn.disabled = true;
+    setStatus("Researching online sources…");
+    startWait(payload.branch, { verb: "Researching the full report" });
+    requestController = typeof AbortController === "function" ? new AbortController() : null;
+    cancelButton.hidden = !requestController;
+    trackEvent("unlock_clicked", { branch: payload.branch });
+    var t0 = Date.now();
+    try {
+      var response = await fetch(API_BASE + "/", {
+        method: "POST",
+        headers: { "Accept": "application/json", "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+        signal: requestController ? requestController.signal : undefined
+      });
+      var full = await response.json();
+      if (!response.ok || full.error || !Array.isArray(full.sections)) {
+        setStatus((full && full.error) || "The full report could not be made. Please try again.");
+        unlockBtn.disabled = false;
+        return;
+      }
+      var head = shown.result;
+      full.title = head.title; full.summary = head.summary; full.scorecard = head.scorecard; full.verdict = head.verdict;
+      renderResult(full, "Full report ready.");
+      trackEvent("unlock_rendered", { branch: payload.branch, ms: Date.now() - t0 });
+    } catch (error) {
+      if (error && error.name === "AbortError") { setStatus("Cancelled. You can unlock again."); }
+      else { setStatus("The full report could not be reached. Please try again."); }
+      unlockBtn.disabled = false;
+    } finally {
+      stopWait();
+      requestController = null;
+    }
+  }
+  unlockBtn.addEventListener("click", unlockReport);
+
   async function submitQuestion(event) {
     event.preventDefault();
 
@@ -1230,6 +1283,7 @@
       branch: branchInput.value,
       question: cfg.compose(fieldValues)
     };
+    lastPayload = payload;
     // The names exactly as typed in their boxes: the server uses them as given instead of finding them again in the sentence above
     if (typeof cfg.schools === "function") payload.schools = cfg.schools(fieldValues);
     if (SOURCE) payload.src = SOURCE;      // where this visit came from, so the question can be counted by source
@@ -1237,7 +1291,7 @@
     submitButton.disabled = true;
     sectionsToolbar.hidden = true;
     setStatus("Researching online sources…");
-    startWait(payload.branch);
+    startWait(payload.branch, { free: isOn("platform.paywall") });
     requestController = typeof AbortController === "function" ? new AbortController() : null;
     cancelButton.hidden = !requestController;
     trackEvent("question_submitted", { branch: payload.branch });

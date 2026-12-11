@@ -17,26 +17,35 @@ Free: the header (title, summary, verdict, scorecard), every table built by code
 
 ## Holding the count
 
-One DynamoDB row per purchase (a new table in the same stack, like the daily counters): hash of the code, plan (single report, 5-pack, season pass), credits left or the date a season pass ends, Stripe reference, email (for the restore link), created.
+One DynamoDB row per purchase (a new table in the same stack, like the daily counters): hash of the code, plan (single report, 5-pack, 40-pack), credits left and when they expire, Stripe reference, email (for the restore link), created.
 
 - **Spending a credit** is one atomic conditional update ("subtract one only if more than zero"), the technique `rate-limit.js` already uses, so two requests at once cannot overspend.
 - **One credit buys one report, not one click.** Every free answer carries a short-lived signed answer reference. Unlocking spends a credit for that reference once; reopening or refreshing the same report does not charge again.
 - **A daily cap per purchase code** (for example 50) protects the OpenAI bill if a code is shared; the site-wide cap stays.
 - The existing per-visitor daily limit (by scrambled IP) stays for free answers.
 
-## How paid content is kept back
+## How paid content is kept back (changed 2026-12-10)
 
-Under `platform.paywall` the server returns the free sections plus, for each paid section, only its title and a "locked" marker, never its text. The paid text is held server-side against the answer reference (a short-lived table row, expires after a day) and sent only by an unlock call that has spent a credit. So there is nothing in the free response to read or copy. Hiding with CSS would not be a paywall.
+**The paid text does not exist until someone unlocks.** The owner's rule (2026-12-10): "run only government searches and the cheap model before the paywall; everything else after". A free answer is the government lookups, the small summary model call (no web search) and every table built by code. The big model call (full model, web search; it writes every paid section) runs only when the visitor unlocks. So there is nothing to hide, leak or copy, and a free answer is quicker (about 10 seconds instead of 35) and costs a fraction of the 4 pence.
 
-Later optimisation (not first): run the second model call (web research, the expensive one) only when someone unlocks, so a free answer costs a fraction of today's 4 pence.
+- Code: `functions/research/paywall.js` (token, tier decision, free answer body), the two `tier === 'free'` returns in `index.js`, the unlock button in `web/app.js`.
+- **The unlock token.** A free answer carries `unlock.token`: signed (HMAC, key derived from `ADMIN_KEY`, never sent to the page), bound to the branch and the question (a hash, not the text), valid for a day, with its own random id. The unlock request sends the same question and the token; the server checks it and runs the full pipeline from scratch (government lookups and the small call again; about 0.3 pence and a few seconds, to be optimised by reusing the free answer's header). The page keeps the header the reader already read and swaps in the full sections. No `ADMIN_KEY` means no token (fails closed).
+- **No server table yet.** This needs no change to `template.yaml`. Step 3 (credits) adds the table for credits and records the token id so one credit buys one report and a refresh does not charge twice.
+- `platform.paywall` turns the split on (Branches 1 and 2; Branch 3 next; Branch 4 is left alone). `platform.paywall_test_unlock` (child) adds a free unlock button: the test site's stand-in for buying. Admin-keyed requests are never limited to the free answer (smoke tests, evals).
+- Branch 3 has a single big call today: it needs a new small call for its Direct Answer before it can be split the same way.
+- Still to decide: how much of the code-built government data stays free (the owner thinks the free answer shows too much and needs to tempt people to pay). One list, to be changed like `PAID_TITLES`.
 
 ## Build order
 
 0. Done: the tint (`platform.paywall_preview`).
-1. The free/paid split on the server under `platform.paywall`, held-back sections, locked markers; on the test site, with a test-only free unlock so testers can see the paid text.
-2. Fake door: an unlock button with three prices (single £1, 5-pack £4, season pass £14.99) that only counts which one is clicked; no payment.
+1. The free/paid split under `platform.paywall`: free answer = lookups + small call + code tables, research only on unlock (Branches 1 and 2 first, then 3); on the test site, with a test-only free unlock (`platform.paywall_test_unlock`). **Optimisation 5 below is now part of this step.**
+2. Fake door: an unlock button with three prices (one report £1, 5 reports £4, 40 reports £15; owner's decisions 2026-12-10: no unlimited pass, because 40 caps our worst-case cost at about £1.60, and round prices, no .99) that only counts which one is clicked; no payment.
 3. Purchase codes, credits and the restore email, with Stripe in test mode.
 4. Real payment, on the test site first; then the real site.
-5. Optimisation: research only on unlock.
+5. Done as part of step 1: research only on unlock. Left: reuse the free answer's header on unlock instead of running the small call again.
 
 Needs from the owner later: a Stripe account in the company's name and its keys through the secure form (never in chat), an email-sending service, and a privacy-notice update.
+
+## Prices (owner's decisions, 2026-12-10)
+
+One report £1; 5 reports £4 (80p each); 40 reports £15 (about 37p each), valid for 12 months, said plainly on the price line. No unlimited pass. A full answer costs us about 1.2 to 4.3 pence (OpenAI; AWS is about 0.03 pence), so the worst case for 40 is about £1.60 against £15. Stripe takes about 1.5% plus 20p per card payment (about 22p on £1, 26p on £4, 42p on £15), which is why 50p is a poor price for one report. The per-code daily cap stays (10 to 15 a day). Printing or saving as PDF is a possible later perk of the unlocked report (a print stylesheet and a button, no PDF generator); white labelling is a separate ticket.
