@@ -74,6 +74,18 @@ describe('the dashboard in template.yaml', () => {
       expect([i, j, a[0] < b[2] && b[0] < a[2] && a[1] < b[3] && b[1] < a[3]]).toEqual([i, j, false]);
     }
   });
+  test('every question widget also leaves out the three deploy smoke questions by their text (lines logged before the smoke tests were tagged have no mark), and keeps real questions', () => {
+    const questionWidgets = queries.filter(q => /event = 'research_request'/.test(q));
+    expect(questionWidgets.length).toBeGreaterThanOrEqual(6);
+    for (const q of questionWidgets) {
+      const m = /question not like \/(.+?)\/\)/.exec(q);
+      expect([q, !!m]).toEqual([q, true]);
+      const re = new RegExp(m[1]);
+      for (const smoke of ['Tell me about Redriff Primary School', 'Redriff Primary School vs Reigate School', 'What are the schools like near SE16 5LQ? What matters to me: the school with the most drama students at GCSE', 'Tell me about Redriff Primary, City of London Academy.', 'Compare Redriff Primary, City of London Academy and Reigate School.']) expect([smoke, re.test(smoke)]).toEqual([smoke, true]);
+      for (const real of ['Tell me about Reigate School', 'Tell me about Redriff Primary School in Southwark', 'Compare Redriff Primary School and Reigate School', 'What are the schools like near KT4 8PG?']) expect([real, re.test(real)]).toEqual([real, false]);
+      expect(q).toMatch(/not ispresent\(question\) or/);       // a line with no question (a refused request) is still counted
+    }
+  });
   test('there is a questions-and-visitors widget', () => {
     expect(queries.some(q => /count_distinct\(ip\) as visitors/.test(q))).toBe(true);
   });
