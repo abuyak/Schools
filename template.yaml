@@ -417,7 +417,7 @@ Resources:
                   "title": "Questions and visitors per day (not counting us)",
                   "region": "${AWS::Region}",
                   "view": "table",
-                  "query": "SOURCE '/aws/lambda/${FnName}' | filter event = 'research_request' and not ispresent(internal) and not ispresent(smoke) | stats count() as questions, count_distinct(ip) as visitors by bin(1d) | sort bin(1d) desc",
+                  "query": "SOURCE '/aws/lambda/${FnName}' | filter event = 'research_request' and not ispresent(internal) and not ispresent(smoke) | stats count() as questions, count_distinct(ip) as visitors by bin(1d) as day | sort day desc",
                   "period": 604800
                 }
               }

@@ -54,6 +54,9 @@ describe('the dashboard in template.yaml', () => {
       if (/event = 'research_request'/.test(q)) expect([q, /not ispresent\(smoke\)/.test(q)]).toEqual([q, true]);
     }
   });
+  test('no widget sorts by a function call: Logs Insights rejects `sort bin(1d)` (MalformedQueryException); a sort names a field or an alias', () => {
+    for (const q of queries) expect([q, /\bsort\s+\w+\(/.test(q)]).toEqual([q, false]);
+  });
   test('there is a questions-and-visitors widget', () => {
     expect(queries.some(q => /count_distinct\(ip\) as visitors/.test(q))).toBe(true);
   });
