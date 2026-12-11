@@ -39,7 +39,7 @@ One DynamoDB row per purchase (a new table in the same stack, like the daily cou
 
 0. Done: the tint (`platform.paywall_preview`).
 1. The free/paid split under `platform.paywall`: free answer = lookups + small call + code tables, research only on unlock (Branches 1 and 2 first, then 3); on the test site, with a test-only free unlock (`platform.paywall_test_unlock`). **Optimisation 5 below is now part of this step.**
-2. Fake door: an unlock button with three prices (one report £1, 5 reports £4, 40 reports £15; owner's decisions 2026-12-10: no unlimited pass, because 40 caps our worst-case cost at about £1.60, and round prices, no .99) that only counts which one is clicked; no payment.
+2. Built 2026-12-11 (`platform.paywall_fake_door`): the free answer shows the three offers as buttons; a choice is counted (analytics event `unlock_interest`, the offer's id in the event's `section` field) and the page says plainly that nothing is on sale and nothing was charged. The prices live in one list (`PRICE_OPTIONS` in `paywall.js`) and come to the page with the answer, so changing a price needs no page change. Count them with the query in docs/source-tracking.md. Originally: an unlock button with three prices (one report £1, 5 reports £4, 40 reports £15; owner's decisions 2026-12-10: no unlimited pass, because 40 caps our worst-case cost at about £1.60, and round prices, no .99) that only counts which one is clicked; no payment.
 3. Purchase codes, credits and the restore email, with Stripe in test mode.
 4. Real payment, on the test site first; then the real site.
 5. Done as part of step 1: research only on unlock. Left: reuse the free answer's header on unlock instead of running the small call again.
