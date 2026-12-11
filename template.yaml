@@ -384,7 +384,7 @@ Resources:
                   "title": "Feedback submissions per day",
                   "region": "${AWS::Region}",
                   "view": "bar",
-                  "query": "SOURCE '/aws/lambda/${FnName}' | filter event = 'feedback' and not ispresent(internal) | stats count() by bin(1d)",
+                  "query": "SOURCE '/aws/lambda/${FnName}' | filter event = 'feedback' and name = 'feedback_submit' and not ispresent(internal) | stats count() as submissions by bin(1d)",
                   "period": 86400
                 }
               },
@@ -395,7 +395,7 @@ Resources:
                   "title": "Section feedback (thumbs)",
                   "region": "${AWS::Region}",
                   "view": "table",
-                  "query": "SOURCE '/aws/lambda/${FnName}' | filter event = 'feedback' and not ispresent(internal) and ispresent(section) and strlen(section) > 0 | fields ts, section, rating | sort ts desc | limit 10",
+                  "query": "SOURCE '/aws/lambda/${FnName}' | filter event = 'feedback' and name = 'section_feedback' and not ispresent(internal) and ispresent(section) and strlen(section) > 0 | fields ts, section, rating | sort ts desc | limit 10",
                   "period": 86400
                 }
               },
@@ -406,7 +406,7 @@ Resources:
                   "title": "Bottom form submissions",
                   "region": "${AWS::Region}",
                   "view": "table",
-                  "query": "SOURCE '/aws/lambda/${FnName}' | filter event = 'feedback' and not ispresent(internal) and ispresent(text) and strlen(text) > 0 | fields ts, text, email | sort ts desc | limit 10",
+                  "query": "SOURCE '/aws/lambda/${FnName}' | filter event = 'feedback' and name = 'feedback_submit' and not ispresent(internal) and ispresent(text) and strlen(text) > 0 | fields ts, text, email | sort ts desc | limit 10",
                   "period": 86400
                 }
               }
@@ -418,6 +418,28 @@ Resources:
                   "region": "${AWS::Region}",
                   "view": "table",
                   "query": "SOURCE '/aws/lambda/${FnName}' | filter event = 'research_request' and not ispresent(internal) and not ispresent(smoke) | stats count() as questions, count_distinct(ip) as visitors by bin(1d) as day | sort day desc",
+                  "period": 604800
+                }
+              }
+              ,{
+                "type": "log",
+                "x": 12, "y": 16, "width": 6, "height": 6,
+                "properties": {
+                  "title": "Visits per day (page loads, not counting us)",
+                  "region": "${AWS::Region}",
+                  "view": "table",
+                  "query": "SOURCE '/aws/lambda/${FnName}' | filter event = 'feedback' and name = 'page_view' and not ispresent(internal) | stats count() as visits, count_distinct(ip) as visitors by bin(1d) as day | sort day desc",
+                  "period": 604800
+                }
+              }
+              ,{
+                "type": "log",
+                "x": 18, "y": 16, "width": 6, "height": 6,
+                "properties": {
+                  "title": "Price chosen (the fake door: one report, 5 reports or 40 reports)",
+                  "region": "${AWS::Region}",
+                  "view": "table",
+                  "query": "SOURCE '/aws/lambda/${FnName}' | filter event = 'feedback' and name = 'unlock_interest' and not ispresent(internal) | stats count() as choices by section | sort choices desc",
                   "period": 604800
                 }
               }

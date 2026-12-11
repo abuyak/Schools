@@ -49,7 +49,9 @@ describe('Smoke — deployed Lambda', () => {
     const res = await fetchWithRetry(LAMBDA_URL, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ branch, question, ...(SMOKE_KEY ? { _adminKey: SMOKE_KEY, _smoke: true } : {}) }),
+      // `src` tags the call as our own (utm_source=internal, internal-traffic.js), so the dashboards leave it out even when the admin key does not match the site's
+      // (then the call is an ordinary visitor's and the `smoke` mark is not applied).
+      body: JSON.stringify({ branch, question, src: { source: 'internal', medium: 'smoke' }, ...(SMOKE_KEY ? { _adminKey: SMOKE_KEY, _smoke: true } : {}) }),
       signal: AbortSignal.timeout(TIMEOUT_MS),
     });
     expect(res.status).toBe(200);
