@@ -2,7 +2,7 @@ import { readFileSync } from 'fs';
 import { isIP } from 'net';
 import { join, dirname } from 'path';
 import { fileURLToPath } from 'url';
-import { suggestSchools } from './school-suggest.js';
+import { suggestSchools, confidentCorrection } from './school-suggest.js';
 import { plainQuotes, cleanTypedName } from './name-match.js';
 import { withTitles } from './section-titles.js';
 import { withOfficialSources } from './official-sources.js';
@@ -12,7 +12,7 @@ import { fetchGovDataForPrompt, renderPartA, renderPartAComparison, computeFlags
 import { fetchCrimeSummary, crimeModelBlock } from './police-uk.js';
 import { buildStationRows, stationDestinations, stationsModelBlock } from './stations.js';
 import { originNote, placeLabel } from './area-origin.js';
-import { tidySections, hasResearchParts, missingResearchParts } from './format-fixes.js';
+import { tidySections, hasResearchParts, missingResearchParts, repairModelTables } from './format-fixes.js';
 import { buildVerdict, areaVerdict, verdictToneMismatch } from './verdict.js';
 import { areaAssessmentModelBlock, takeB5, b5Check } from './area-b5.js';
 import { trelloConfig, ticketFor, createFeedbackCard, appVersion } from './feedback-tickets.js';
@@ -296,6 +296,35 @@ export function explicitSchoolNames(body, branch) {
   return names.length === want ? names : null;
 }
 
+/**
+ * The government lookup for Branch 1 or 2, with one extra step: a name that found no school but is plainly a misspelling of ONE register school
+ * ("redriff primaery school") is corrected and looked up again. Only a confident match is used (school-suggest.js confidentCorrection); anything
+ * less sure stays a "did you mean" for the visitor. The corrected name replaces the typed one in the question the model sees, and the answer says
+ * what was done (requestCorrections, in okResponse). Feature branch.N.name_autocorrect.
+ */
+async function lookupSchools({ body, branch, features, apiKey, baseUrl, model }) {
+  const names = explicitSchoolNames(body, branch);
+  const first = await fetchGovDataForPrompt(body.question, branch, apiKey, baseUrl, model, { names });
+  if (!isOn(features, `${BRANCH_FEATURES[branch]}.name_autocorrect`)) return first;
+  const fixes = [];
+  for (const s of first?.schools ?? []) {
+    if (s.identity?.urn || s.lookupOutcome?.fetchFailed || !s.input) continue;
+    const c = confidentCorrection(s.input);
+    if (c) fixes.push({ typed: String(s.input), official: c.name, urn: c.urn });
+  }
+  if (!fixes.length) return first;
+  let question = body.question;
+  for (const f of fixes) question = question.replace(new RegExp(f.typed.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i'), f.official);
+  const fixedNames = names ? names.map(n => fixes.find(f => f.typed === n)?.official ?? n) : null;
+  const again = await fetchGovDataForPrompt(question, branch, apiKey, baseUrl, model, { names: fixedNames });
+  const found = (r) => (r?.schools ?? []).filter(x => x.identity?.urn).length;
+  if (found(again) <= found(first)) return first;               // the correction found nothing new: leave things as they were
+  body.question = question;
+  requestCorrections = fixes.map(f => ({ typed: f.typed, official: f.official }));
+  log('name_autocorrect', { branch, corrected: fixes.map(f => ({ typed: f.typed.slice(0, 100), urn: f.urn })) });
+  return again;
+}
+
 function validatePayload(body) {
   const errors = [];
 
@@ -347,9 +376,11 @@ function getBCInstructions(promptFile) {
 }
 
 // Strip AI search result markers (turn0search2, turn1view0, etc.) that
-// gpt-5.4-mini sometimes leaks into section bodies.
+// gpt-5.4-mini sometimes leaks into section bodies. Only runs of SPACES and tabs are collapsed (what a removed marker leaves behind): line breaks
+// are kept. They used to be collapsed too (`\s{2,}` matched a blank line), which glued the paragraph after a table onto the table's last row as an
+// extra cell (feedback ticket: the Head-to-Head Verdict's "Destinations" row had 4 cells) and ran paragraphs and a closing sentence together.
 export function cleanBody(text) {
-  return (text ?? '').replace(/\.?turn\d+(?:search|view)\d+\.?/gi, '').replace(/\s{2,}/g, ' ').trim();
+  return (text ?? '').replace(/\.?turn\d+(?:search|view)\d+\.?/gi, '').replace(/[ \t]{2,}/g, ' ').trim();
 }
 
 // Strip markdown heading prefixes (##, ###, #, ####) from section headings
@@ -449,11 +480,15 @@ function errorResponse(statusCode, body) {
   };
 }
 
+/** Says what was corrected, at the top of the summary of an answer that was written for the corrected name. */
+const correctionNote = (fixes) => fixes.map(f => `Showing results for **${f.official}**. You typed "${String(f.typed).replace(/[<>`*_\[\]|"]/g, '')}".`).join(' ');
+
 function okResponse(body) {
+  const note = requestCorrections.length && (body.status === 'completed' || body.status === 'partial') && typeof body.summary === 'string' ? correctionNote(requestCorrections) : '';
   return {
     statusCode: body.httpStatus ?? 200,
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ ...withTitles(body), _v: '2026-05-18-p2-v2' }),     // every section also carries a plain `title` for the reader (no A/B/C prefix or number)
+    body: JSON.stringify({ ...withTitles(repairModelTables(note ? { ...body, summary: `${note}\n\n${body.summary}` } : body)), _v: '2026-05-18-p2-v2' }),     // every section also carries a plain `title` for the reader (no A/B/C prefix or number)
   };
 }
 
@@ -502,6 +537,7 @@ let requestSmoke = false;
 // questions and visitors by source. Set per request, and only while platform.analytics is on.
 let requestSource = {};
 let requestTier = null;            // 'free' | 'unlock' while the paywall is on for this request (logged on research_request lines); null otherwise
+let requestCorrections = [];       // school names corrected for THIS request ([{typed, official}]): the answer's summary says so (okResponse)
 const SOURCE_LOG_EVENTS = new Set(['research_request']);
 const IP_LOG_EVENTS = new Set(['research_request', 'feedback']);
 const addressFor = (event, flags) => {
@@ -1136,6 +1172,7 @@ export const handler = async (event) => {
   requestSmoke = false;                     // set again below, and only for an admin-keyed request
   requestSource = {};                       // set again below, once the features are known
   requestTier = null;
+  requestCorrections = [];
   rateNote = null;
   const res = await handleRequest(event);
   if (rateNote && res && typeof res === 'object') res.headers = { ...(res.headers ?? {}), 'X-Answers-Used': rateNote };
@@ -1322,7 +1359,7 @@ async function handleRequest(event) {
     let govukSchools = null;      // null = the fetch itself threw (carry on as before); an array = it ran
     try {
       const govukT0 = Date.now();
-      const govukResult = await fetchGovDataForPrompt(body.question, 'prompt_branch_1', apiKey, baseUrl, model, { names: explicitSchoolNames(body, 'prompt_branch_1') });
+      const govukResult = await lookupSchools({ body, branch: 'prompt_branch_1', features, apiKey, baseUrl, model });
       govukSchools = govukResult?.schools ?? [];
       govukBlock  = govukResult?.block  ?? '';
       govukFlags  = govukResult?.flags  ?? {};
@@ -1643,7 +1680,7 @@ async function handleRequest(event) {
     let govukResult;
     try {
       const govukT0 = Date.now();
-      govukResult = await fetchGovDataForPrompt(body.question, 'prompt_branch_2', apiKey, baseUrl, model, { names: explicitSchoolNames(body, 'prompt_branch_2') });
+      govukResult = await lookupSchools({ body, branch: 'prompt_branch_2', features, apiKey, baseUrl, model });
       govukBlock = govukResult?.block ?? '';
       qt2Block   = govukResult?.quickTakeBlock ?? '';
       govukMs = Date.now() - govukT0;

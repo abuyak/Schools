@@ -51,6 +51,11 @@ describe('cleanBody', () => {
     expect(cleanBody('hello    world  again')).toBe('hello world again');
   });
 
+  test('keeps line breaks and blank lines: a paragraph after a table stays a paragraph (it used to be glued onto the last table row)', () => {
+    expect(cleanBody('| a | b |\n|---|---|\n| 1 | 2 |\n\nThe verdict.')).toBe('| a | b |\n|---|---|\n| 1 | 2 |\n\nThe verdict.');
+    expect(cleanBody('first\n\nsecond  turn0search1 third')).toBe('first\n\nsecond third');
+  });
+
   it('trims leading and trailing whitespace', () => {
     expect(cleanBody('  padded  ')).toBe('padded');
   });

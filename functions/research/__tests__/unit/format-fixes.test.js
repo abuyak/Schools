@@ -1,7 +1,7 @@
 /**
  * The small layout repairs for text the model writes (format-fixes.js), each in the shape seen live.
  */
-import { splitRunOnLabels, splitClosingSentence, unpipeProse, tidySections, missingResearchParts, REQUIRED_RESEARCH } from '../../format-fixes.js';
+import { splitRunOnLabels, splitClosingSentence, unpipeProse, tidySections, missingResearchParts, REQUIRED_RESEARCH, repairTableColumns, repairModelTables } from '../../format-fixes.js';
 
 describe('splitRunOnLabels: a label run onto the end of the previous line starts its own paragraph', () => {
   const C2 = '**Reasons to choose this school:**\n- Outstanding inspection.\n- Diverse intake and a curriculum that connects to the local community. **Reasons to think twice:**\n- The school\'s finances are in deficit.';
@@ -106,3 +106,34 @@ describe('missingResearchParts: which required research sections a reply skipped
   });
 });
 
+
+describe('repairTableColumns / repairModelTables: a model table row with the wrong number of cells', () => {
+  const HEAD = '| Dimension | Winner | By how much |\n|---|---|---|';
+  test('a row with one cell too many has the extra joined into the last cell (nothing is lost)', () => {
+    expect(repairTableColumns(`${HEAD}\n| Destinations | Reigate | Clearly | 31% vs 18% |`)).toBe(`${HEAD}\n| Destinations | Reigate | Clearly - 31% vs 18% |`);
+  });
+  test('an extra EMPTY cell is dropped, a short row is padded', () => {
+    expect(repairTableColumns(`${HEAD}\n| Absence | Redriff | Slightly | |\n| Financial | Reigate |`)).toBe(`${HEAD}\n| Absence | Redriff | Slightly |\n| Financial | Reigate |  |`);
+  });
+  test('right rows, the separator, text around the table and escaped pipes are left exactly as they are', () => {
+    const body = `Intro.\n\n${HEAD}\n| Inspection | Redriff | A \\| B |\n\nThe verdict paragraph.`;
+    expect(repairTableColumns(body)).toBe(body);
+  });
+  test('something that is not a readable table (no separator row) is left alone', () => {
+    const body = '| just | some | pipes | here |\n| and | more |';
+    expect(repairTableColumns(body)).toBe(body);
+  });
+  test('each table in a section is repaired by its own header', () => {
+    const body = `${HEAD}\n| A | B | C | D |\n\ntext\n\n| X | Y |\n|---|---|\n| 1 | 2 | 3 |`;
+    expect(repairTableColumns(body)).toBe(`${HEAD}\n| A | B | C - D |\n\ntext\n\n| X | Y |\n|---|---|\n| 1 | 2 - 3 |`);
+  });
+  test('repairModelTables touches only model-written (paid) sections, and keeps every other field', () => {
+    const broken = `${HEAD}\n| Destinations | Reigate | Clearly | extra |`;
+    const out = repairModelTables({ status: 'completed', sections: [{ heading: 'C1. Head-to-Head Verdict', body: broken, flag: 'none' }, { heading: 'A2. Inspection Outcomes', body: broken, flag: 'none' }] });
+    expect(out.status).toBe('completed');
+    expect(out.sections[0].body).toContain('Clearly - extra |');
+    expect(out.sections[0].flag).toBe('none');
+    expect(out.sections[1].body).toBe(broken);                 // a table built by code is not bent
+    expect(repairModelTables({ status: 'x' })).toEqual({ status: 'x' });
+  });
+});
