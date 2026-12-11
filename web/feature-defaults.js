@@ -18,5 +18,6 @@ window.SS_FEATURE_DEFAULTS = {
   "platform.paywall": false,
   "platform.paywall_test_unlock": false,
   "platform.paywall_fake_door": false,
+  "platform.paywall_lock_area_data": true,
   "platform.paywall_preview": false
 };

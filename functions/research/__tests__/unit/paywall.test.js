@@ -1,5 +1,5 @@
 /** UNIT: the unlock token and the tier decision (paywall.js). */
-import { signUnlock, checkUnlock, paywallTier, freeAnswer, PAYWALLED_BRANCHES, PREMIUM_POINTS, UNLOCK_MAX_AGE_MS, PRICE_OPTIONS } from '../../paywall.js';
+import { signUnlock, checkUnlock, paywallTier, freeAnswer, PAYWALLED_BRANCHES, PREMIUM_POINTS, UNLOCK_MAX_AGE_MS, PRICE_OPTIONS, splitLocked, LOCKED_FREE_TITLES } from '../../paywall.js';
 
 const env = { ADMIN_KEY: 'a-secret-key' };
 const NOW = Date.UTC(2026, 11, 10, 12, 0, 0);
@@ -93,5 +93,25 @@ describe('the fake door: the offers and what the free answer says about them', (
     expect(on.gate.note).toMatch(/Nothing is charged/i);
     const off = freeAnswer({ branch: 'prompt_branch_1', question: 'q', header, sections: [], testUnlockOn: false, fakeDoorOn: false, env, now: NOW });
     expect(off.options).toBeUndefined();
+  });
+});
+
+describe('splitLocked: code-built sections held back from the free answer', () => {
+  const secs = [{ heading: 'A2. Nearby Schools' }, { heading: 'A3. Where to look first' }, { heading: 'B1. Area Profile' }, { heading: 'B2. Crime & Safety' }, { heading: 'B3. Housing' }, { heading: 'B4. Connectivity' }, { heading: 'C4. Sources' }];
+  test('Branch 3: the four area sections are held back, in order, and every other section stays', () => {
+    const { shown, locked } = splitLocked('prompt_branch_3', secs);
+    expect(locked).toEqual(['Area Profile', 'Crime & Safety', 'Housing', 'Connectivity']);
+    expect(shown.map(s => s.heading)).toEqual(['A2. Nearby Schools', 'A3. Where to look first', 'C4. Sources']);
+  });
+  test('a branch with no list keeps everything; the list names only plain titles', () => {
+    expect(splitLocked('prompt_branch_1', secs)).toEqual({ shown: secs, locked: [] });
+    for (const set of Object.values(LOCKED_FREE_TITLES)) for (const t of set) expect(t).not.toMatch(/^[ABC]\d/);
+  });
+  test('freeAnswer holds them back only when asked to (lockData)', () => {
+    const header = { title: 'T', summary: 'S', scorecard: [] };
+    const on = freeAnswer({ branch: 'prompt_branch_3', question: 'q', header, sections: secs, lockData: true, env, now: NOW });
+    expect(on.locked).toHaveLength(4); expect(on.sections).toHaveLength(3);
+    const off = freeAnswer({ branch: 'prompt_branch_3', question: 'q', header, sections: secs, lockData: false, env, now: NOW });
+    expect(off.locked).toBeUndefined(); expect(off.sections).toHaveLength(7);
   });
 });

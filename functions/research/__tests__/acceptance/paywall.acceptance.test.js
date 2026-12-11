@@ -171,7 +171,8 @@ describe('Branch 3: free and unlock', () => {
     expect(free.body.summary).toBeTruthy();
     expect(free.body.scorecard).toEqual(full.body.scorecard);                                      // computed from the table, the same
     expect(free.body.verdict).toEqual(full.body.verdict);
-    expect(headings(free)).toEqual(expect.arrayContaining(['A2. Nearby Schools', 'A3. Where to look first', 'B1. Area Profile', 'B2. Crime & Safety']));
+    expect(headings(free)).toEqual(expect.arrayContaining(['A2. Nearby Schools', 'A3. Where to look first']));
+    expect(headings(free).some(h => /^B\d\./.test(h))).toBe(false);                                // the area figures are held back (platform.paywall_lock_area_data, on by default)
     expect(paidIn(free)).toEqual([]);
     expect(headings(free).some(h => /^A1\./.test(h))).toBe(false);                                // no model-written Direct Answer section: the summary is the short answer
     expect(headings(free)).toContain('C4. Sources');
@@ -199,6 +200,35 @@ describe('Branch 3: free and unlock', () => {
     expect(paidIn(r).length).toBeGreaterThan(0);
     expect(headings(r)).toEqual(expect.arrayContaining(['A2. Nearby Schools', 'A4. Area Strengths & Weaknesses']));
     expect(researchLog(r).tier).toBe('unlock');
+  }, SLOW);
+});
+
+describe('Branch 3: the area figures are held back from the free answer', () => {
+  flagTest('platform.paywall_lock_area_data', 'on', 'the free answer has the schools table and the shortlist, not Area Profile, Crime & Safety, Housing or Connectivity; it names them as held back; the unlock brings them', async () => {
+    const free = await runScenario('b3-se16-area', { env: ON_TEST_UNLOCK });
+    expect(headings(free)).toEqual(expect.arrayContaining(['A2. Nearby Schools', 'A3. Where to look first', 'C4. Sources']));
+    for (const h of ['B1. Area Profile', 'B2. Crime & Safety', 'B3. Housing', 'B4. Connectivity']) expect(headings(free)).not.toContain(h);
+    expect(free.body.locked).toEqual(['Area Profile', 'Crime & Safety', 'Housing', 'Connectivity']);
+    // nothing of the held-back sections is anywhere in the free response
+    const text = JSON.stringify(free.body.sections);
+    expect(text).not.toMatch(/Crime & Safety|Police UK|IMD|index of multiple deprivation/i);
+    const full = await runScenario('b3-se16-area', { env: ON_TEST_UNLOCK, bodyExtras: { _unlock: free.body.unlock.token } });
+    expect(headings(full)).toEqual(expect.arrayContaining(['B1. Area Profile', 'B2. Crime & Safety', 'B3. Housing', 'B4. Connectivity']));
+    expect(full.body.locked).toBeUndefined();
+  }, SLOW);
+
+  flagTest('platform.paywall_lock_area_data', 'off', 'the area figures stay in the free answer, and nothing is listed as held back', async () => {
+    const free = await runScenario('b3-se16-area', { env: { ADMIN_KEY: KEY, FEATURES: 'platform.paywall:on,platform.paywall_lock_area_data:off' } });
+    expect(free.body.free).toBe(true);
+    expect(headings(free)).toEqual(expect.arrayContaining(['B1. Area Profile', 'B2. Crime & Safety', 'B3. Housing', 'B4. Connectivity']));
+    expect(free.body.locked).toBeUndefined();
+  }, SLOW);
+
+  test('Branches 1 and 2 keep every table free until the owner decides', async () => {
+    for (const name of ['b1-redriff-primary', 'b2-redriff-vs-reigate']) {
+      const r = await runScenario(name, { env: ON });
+      expect([name, r.body.locked]).toEqual([name, undefined]);
+    }
   }, SLOW);
 });
 

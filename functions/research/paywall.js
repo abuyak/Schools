@@ -13,12 +13,34 @@
  * Which branches are paywalled is listed here (Branches 1, 2 and 3; Branch 4 is left alone for now); admin-keyed requests are never limited to the free answer.
  */
 import { createHmac, createHash, hkdfSync, randomBytes, timingSafeEqual } from 'crypto';
+import { sectionTitle } from './section-titles.js';
 
 /** Branches whose answer is split into free and unlocked. */
 export const PAYWALLED_BRANCHES = new Set(['prompt_branch_1', 'prompt_branch_2', 'prompt_branch_3']);
 
 /** A token is good for a day: long enough to read a free answer and decide, short enough that an old one cannot be kept for ever. */
 export const UNLOCK_MAX_AGE_MS = 24 * 3600 * 1000;
+
+/**
+ * Sections built by CODE that are held back from the FREE answer (they come with the unlock), by branch, by the plain title the reader sees.
+ * The owner's decision (2026-12-11) so far: Branch 3's area figures. Branches 1 and 2 keep all their tables free until the owner decides.
+ * One list: change it here and the free answer, the "also in the full report" list and the tests follow.
+ */
+export const LOCKED_FREE_TITLES = {
+  prompt_branch_3: new Set(['Area Profile', 'Crime & Safety', 'Housing', 'Connectivity']),
+};
+
+/** @returns {{shown: object[], locked: string[]}} the sections the free answer shows, and the titles of those held back (in order) */
+export function splitLocked(branch, sections) {
+  const lockedSet = LOCKED_FREE_TITLES[branch];
+  if (!lockedSet) return { shown: sections, locked: [] };
+  const shown = [], locked = [];
+  for (const s of sections) {
+    const t = sectionTitle(s?.heading ?? '');
+    if (lockedSet.has(t)) locked.push(t); else shown.push(s);
+  }
+  return { shown, locked };
+}
 
 /** What the full report adds, in the reader's words (shown under the free answer). One list per branch. */
 export const PREMIUM_POINTS = {
@@ -117,8 +139,9 @@ export function paywallTier({ paywallOn, isAdmin, branch, token, question, testU
  * The free answer's body: the header the cheap call wrote, the tables built by code, what the full report adds, and the unlock token.
  * `status` stays 'completed' (it is a finished answer, just a short one); `free: true` says it is the cheap one.
  */
-export function freeAnswer({ branch, question, header, sections, testUnlockOn, fakeDoorOn, env = process.env, now = Date.now() }) {
+export function freeAnswer({ branch, question, header, sections, testUnlockOn, fakeDoorOn, lockData = false, env = process.env, now = Date.now() }) {
   const token = signUnlock({ branch, question }, { env, now });
+  const { shown, locked } = lockData ? splitLocked(branch, sections) : { shown: sections, locked: [] };
   return {
     status: 'completed',
     httpStatus: 200,
@@ -127,7 +150,8 @@ export function freeAnswer({ branch, question, header, sections, testUnlockOn, f
     summary: header.summary ?? '',
     scorecard: header.scorecard ?? [],
     ...(header.verdict ? { verdict: header.verdict } : {}),
-    sections,
+    sections: shown,
+    ...(locked.length ? { locked } : {}),
     premiumPoints: PREMIUM_POINTS[branch] ?? [],
     gate: { note: testUnlockOn ? GATE_NOTE_TEST : fakeDoorOn ? GATE_NOTE_FAKE_DOOR : GATE_NOTE_NO_SALE },
     ...(fakeDoorOn ? { options: PRICE_OPTIONS } : {}),

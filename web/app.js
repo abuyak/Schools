@@ -1199,7 +1199,8 @@
     if (isOn("platform.paywall") && result.free) {
       // The free answer: say what the full report adds; the unlock button only when the server offers one (the test site's free unlock)
       premiumPanel.hidden = false;
-      renderList(premiumPoints, result.premiumPoints || []);
+      // what the full report adds, then the official figures held back from this free answer (the server names them)
+      renderList(premiumPoints, (result.premiumPoints || []).concat((result.locked || []).map(function (t) { return t + " (the official figures)"; })));
       gateNote.textContent = result.gate && result.gate.note ? result.gate.note : "";
       freeAnswer = result.unlock && result.unlock.available && lastPayload ? { result: result, token: result.unlock.token, payload: lastPayload } : null;
       unlockBtn.hidden = !freeAnswer;
