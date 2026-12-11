@@ -1326,7 +1326,7 @@ async function handleRequest(event) {
   requestTier = tier === 'full' ? null : tier;
   const testUnlockOn = isOn(features, 'platform.paywall_test_unlock');
   const fakeDoorOn = isOn(features, 'platform.paywall_fake_door');
-  const lockData = isOn(features, 'platform.paywall_lock_area_data');
+  const lockData = !isOn(features, 'platform.paywall_free_area_figures');      // the figures are held back unless the owner keeps them free
 
   // ── Daily limit on answers (rate-limit.js): counted before any lookup or model call, so a refused request costs nothing ────────────
   // Not applied to the admin key. Any failure of the counter lets the request through (we never block a visitor for our own fault).
