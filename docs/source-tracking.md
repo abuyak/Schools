@@ -121,3 +121,7 @@ Our visits, and Claude's live test calls, would otherwise count as visitors and 
 
 The dashboard (template.yaml) filters every widget with `not ispresent(internal)` (and `not ispresent(smoke)` on the question widgets) and has a "Questions and visitors per day" widget. In your own Logs Insights queries add the same: `| filter not ispresent(internal) and not ispresent(smoke)`. Marks only apply to lines logged after the change: older lines are filtered by address in the query, for example `| filter ip not in ['203.0.113.7']`.
 
+**The post-deploy smoke tests** send the `utm_source=internal` tag as well as the admin key (`__tests__/live/smoke.test.js`), so the dashboard leaves them out even if the GitHub secret `SMOKE_ADMIN_KEY` does not match the site's admin key (then the `smoke` mark is not applied). To see the technical lines again, delete the `and not ispresent(internal)` and `and not ispresent(smoke)` parts from a widget's query: nothing is removed from the logs.
+
+**What the dashboard shows** (all without our own traffic): requests per day, by status and by branch, latency, recent questions, questions and visitors per day, visits per day (page loads), feedback submissions per day (the feedback form only), section thumbs (thumbs only), bottom-form submissions, and the price chosen at the fake door. Analytics events (page views, button clicks) are no longer counted as "feedback".
+

@@ -57,6 +57,23 @@ describe('the dashboard in template.yaml', () => {
   test('no widget sorts by a function call: Logs Insights rejects `sort bin(1d)` (MalformedQueryException); a sort names a field or an alias', () => {
     for (const q of queries) expect([q, /\bsort\s+\w+\(/.test(q)]).toEqual([q, false]);
   });
+  test('the feedback widgets read real feedback only: analytics events (page views, clicks) are not "feedback submissions" or "thumbs"', () => {
+    const byTitle = (t) => json.widgets.find(w => w.properties.title.startsWith(t)).properties.query;
+    expect(byTitle('Feedback submissions per day')).toMatch(/name = 'feedback_submit'/);
+    expect(byTitle('Section feedback')).toMatch(/name = 'section_feedback'/);
+    expect(byTitle('Bottom form submissions')).toMatch(/name = 'feedback_submit'/);
+  });
+  test('visits per day and the price chosen (fake door) are on the dashboard, reading their own events', () => {
+    expect(queries.some(q => /name = 'page_view'/.test(q) && /count_distinct\(ip\) as visitors/.test(q))).toBe(true);
+    expect(queries.some(q => /name = 'unlock_interest'/.test(q) && /by section/.test(q))).toBe(true);
+  });
+  test('the widgets do not overlap on the grid', () => {
+    const boxes = json.widgets.map(w => [w.x, w.y, w.x + w.width, w.y + w.height]);
+    for (let i = 0; i < boxes.length; i++) for (let j = i + 1; j < boxes.length; j++) {
+      const [a, b] = [boxes[i], boxes[j]];
+      expect([i, j, a[0] < b[2] && b[0] < a[2] && a[1] < b[3] && b[1] < a[3]]).toEqual([i, j, false]);
+    }
+  });
   test('there is a questions-and-visitors widget', () => {
     expect(queries.some(q => /count_distinct\(ip\) as visitors/.test(q))).toBe(true);
   });
