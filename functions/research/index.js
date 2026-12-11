@@ -18,6 +18,7 @@ import { areaAssessmentModelBlock, takeB5, b5Check } from './area-b5.js';
 import { trelloConfig, ticketFor, createFeedbackCard, appVersion } from './feedback-tickets.js';
 import { rateLimitConfig, checkLimits, limitMessage } from './rate-limit.js';
 import { cleanSource } from './source-tracking.js';
+import { parseInternalIps, isInternal } from './internal-traffic.js';
 import { placePhrase, resolvePlace, nearestPostcode, NEEDS_POSTCODE } from './place-lookup.js';
 import { isiFor } from './isi-lookup.js';
 import { paywallTier, freeAnswer } from './paywall.js';
@@ -560,17 +561,23 @@ let requestSmoke = false;
 // Where this visit came from (source-tracking.js: utm tags and the referring site's name, cleaned), put on the question's log line so the dashboard can count
 // questions and visitors by source. Set per request, and only while platform.analytics is on.
 let requestSource = {};
+let requestInternal = false;       // our own visit or test call (internal-traffic.js): marked `internal: true` on its log lines so the dashboards can leave it out
 let requestTier = null;            // 'free' | 'unlock' while the paywall is on for this request (logged on research_request lines); null otherwise
 let requestCorrections = [];       // school names corrected for THIS request ([{typed, official}]): the answer's summary says so (okResponse)
 const SOURCE_LOG_EVENTS = new Set(['research_request']);
 const IP_LOG_EVENTS = new Set(['research_request', 'feedback']);
+/** Is this caller us? (the address list from INTERNAL_IPS, or the utm_source=internal tag). The address is only compared, never logged here. */
+const internalCaller = (event, src) => {
+  const ip = event?.requestContext?.http?.sourceIp;
+  return isInternal({ ip: typeof ip === 'string' && isIP(ip) ? ip : null, utmSource: cleanSource(src).utm_source, ips: parseInternalIps(process.env.INTERNAL_IPS) });
+};
 const addressFor = (event, flags) => {
   if (!isOn(flags, 'platform.log_ip')) return null;
   const ip = event?.requestContext?.http?.sourceIp;
   return typeof ip === 'string' && isIP(ip) ? ip : null;      // only a real address: nothing else a caller could put there is logged
 };
 function log(event, props = {}) {
-  console.log(JSON.stringify({ event, ts: new Date().toISOString(), ...(requestIp && IP_LOG_EVENTS.has(event) ? { ip: requestIp } : {}), ...(requestSmoke ? { smoke: true } : {}), ...(SOURCE_LOG_EVENTS.has(event) ? requestSource : {}), ...(requestTier && event === 'research_request' ? { tier: requestTier } : {}), ...props }));
+  console.log(JSON.stringify({ event, ts: new Date().toISOString(), ...(requestIp && IP_LOG_EVENTS.has(event) ? { ip: requestIp } : {}), ...(requestSmoke ? { smoke: true } : {}), ...(SOURCE_LOG_EVENTS.has(event) ? requestSource : {}), ...(requestInternal && IP_LOG_EVENTS.has(event) ? { internal: true } : {}), ...(requestTier && event === 'research_request' ? { tier: requestTier } : {}), ...props }));
 }
 
 // Normalises the C1 table when the AI outputs it without markdown pipes.
@@ -1195,6 +1202,7 @@ export const handler = async (event) => {
   requestIp = null;                         // set again below once the features are known
   requestSmoke = false;                     // set again below, and only for an admin-keyed request
   requestSource = {};                       // set again below, once the features are known
+  requestInternal = false;
   requestTier = null;
   requestCorrections = [];
   rateNote = null;
@@ -1242,6 +1250,7 @@ async function handleRequest(event) {
     const eventFeature = featureForEvent(fbBody.event);
     const feedbackFlags = resolveFeatures().flags;
     requestIp = addressFor(event, feedbackFlags);
+    requestInternal = internalCaller(event, fbBody.src);
     if (!isOn(feedbackFlags, eventFeature)) return okResponse({ status: 'ignored', httpStatus: 200 });
     const fb = {
       name: (fbBody.event || 'feedback').slice(0, 64),
@@ -1308,6 +1317,7 @@ async function handleRequest(event) {
   if (featureState.warnings.length) log('features_warning', { warnings: featureState.warnings });
   const features = featureState.flags;
   requestIp = addressFor(event, features);
+  requestInternal = internalCaller(event, body.src);
   requestSource = isOn(features, 'platform.analytics') ? cleanSource(body.src) : {};       // where the visit came from: analytics, so off = not logged
   const branchFeature = BRANCH_FEATURES[body.branch];
   if (branchFeature && !isOn(features, branchFeature)) {

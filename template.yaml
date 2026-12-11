@@ -18,6 +18,12 @@ Parameters:
     Description: >-
       Feature flags (functions/research/features.js): "id:off,id:on", e.g. "branch.4:off,platform.paywall:on".
       "defaults" (or empty) means every feature at its default. CI passes the GitHub repository variable FEATURES here.
+  InternalIps:
+    Type: String
+    Default: none
+    Description: >-
+      Our own IP addresses, comma-separated (functions/research/internal-traffic.js): their requests are marked `internal: true` in the logs and the dashboard leaves them out.
+      CI passes the GitHub repository variable INTERNAL_IPS here ("none" = no list). Never put an address in this file.
   AppVersion:
     Type: String
     Default: ''
@@ -92,6 +98,8 @@ Globals:
         # Feature flags (functions/research/features.js). Set by the deploy from the GitHub repository variable FEATURES.
         # Editing it in the Lambda console switches a feature at once, but the NEXT deploy puts the variable's value back.
         FEATURES: !Ref Features
+        # Our own addresses (internal-traffic.js): marked internal in the logs. Set by the deploy from the GitHub repository variable INTERNAL_IPS.
+        INTERNAL_IPS: !Ref InternalIps
         # Feedback tickets on Trello (feedback-tickets.js). All three must be set, and the feature platform.feedback_tickets switched on.
         TRELLO_KEY: !Ref TrelloKey
         TRELLO_TOKEN: !Ref TrelloToken
@@ -321,7 +329,7 @@ Resources:
                   "title": "Requests per day",
                   "region": "${AWS::Region}",
                   "view": "bar",
-                  "query": "SOURCE '/aws/lambda/${FnName}' | filter event = 'research_request' | stats count() as requests by bin(1d)",
+                  "query": "SOURCE '/aws/lambda/${FnName}' | filter event = 'research_request' and not ispresent(internal) and not ispresent(smoke) | stats count() as requests by bin(1d)",
                   "period": 86400
                 }
               },
@@ -332,7 +340,7 @@ Resources:
                   "title": "Status breakdown",
                   "region": "${AWS::Region}",
                   "view": "pie",
-                  "query": "SOURCE '/aws/lambda/${FnName}' | filter event = 'research_request' | stats count() as requests by status",
+                  "query": "SOURCE '/aws/lambda/${FnName}' | filter event = 'research_request' and not ispresent(internal) and not ispresent(smoke) | stats count() as requests by status",
                   "period": 86400
                 }
               },
@@ -343,7 +351,7 @@ Resources:
                   "title": "Requests by branch",
                   "region": "${AWS::Region}",
                   "view": "pie",
-                  "query": "SOURCE '/aws/lambda/${FnName}' | filter event = 'research_request' and status = 'completed' | stats count() as requests by branch",
+                  "query": "SOURCE '/aws/lambda/${FnName}' | filter event = 'research_request' and status = 'completed' and not ispresent(internal) and not ispresent(smoke) | stats count() as requests by branch",
                   "period": 86400
                 }
               },
@@ -354,7 +362,7 @@ Resources:
                   "title": "Latency (p50 / p90 / p99) ms",
                   "region": "${AWS::Region}",
                   "view": "timeSeries",
-                  "query": "SOURCE '/aws/lambda/${FnName}' | filter event = 'research_request' and status = 'completed' | stats pct(ms, 50) as p50, pct(ms, 90) as p90, pct(ms, 99) as p99 by bin(1h)",
+                  "query": "SOURCE '/aws/lambda/${FnName}' | filter event = 'research_request' and status = 'completed' and not ispresent(internal) and not ispresent(smoke) | stats pct(ms, 50) as p50, pct(ms, 90) as p90, pct(ms, 99) as p99 by bin(1h)",
                   "period": 3600
                 }
               },
@@ -365,7 +373,7 @@ Resources:
                   "title": "Recent questions",
                   "region": "${AWS::Region}",
                   "view": "table",
-                  "query": "SOURCE '/aws/lambda/${FnName}' | filter event = 'research_request' and status = 'completed' | fields ts, branch, ms, question | sort ts desc | limit 20",
+                  "query": "SOURCE '/aws/lambda/${FnName}' | filter event = 'research_request' and status = 'completed' and not ispresent(internal) and not ispresent(smoke) | fields ts, branch, ms, question | sort ts desc | limit 20",
                   "period": 86400
                 }
               },
@@ -376,7 +384,7 @@ Resources:
                   "title": "Feedback submissions per day",
                   "region": "${AWS::Region}",
                   "view": "bar",
-                  "query": "SOURCE '/aws/lambda/${FnName}' | filter event = 'feedback' | stats count() by bin(1d)",
+                  "query": "SOURCE '/aws/lambda/${FnName}' | filter event = 'feedback' and not ispresent(internal) | stats count() by bin(1d)",
                   "period": 86400
                 }
               },
@@ -387,7 +395,7 @@ Resources:
                   "title": "Section feedback (thumbs)",
                   "region": "${AWS::Region}",
                   "view": "table",
-                  "query": "SOURCE '/aws/lambda/${FnName}' | filter event = 'feedback' and ispresent(section) and strlen(section) > 0 | fields ts, section, rating | sort ts desc | limit 10",
+                  "query": "SOURCE '/aws/lambda/${FnName}' | filter event = 'feedback' and not ispresent(internal) and ispresent(section) and strlen(section) > 0 | fields ts, section, rating | sort ts desc | limit 10",
                   "period": 86400
                 }
               },
@@ -398,8 +406,19 @@ Resources:
                   "title": "Bottom form submissions",
                   "region": "${AWS::Region}",
                   "view": "table",
-                  "query": "SOURCE '/aws/lambda/${FnName}' | filter event = 'feedback' and ispresent(text) and strlen(text) > 0 | fields ts, text, email | sort ts desc | limit 10",
+                  "query": "SOURCE '/aws/lambda/${FnName}' | filter event = 'feedback' and not ispresent(internal) and ispresent(text) and strlen(text) > 0 | fields ts, text, email | sort ts desc | limit 10",
                   "period": 86400
+                }
+              }
+              ,{
+                "type": "log",
+                "x": 0, "y": 16, "width": 12, "height": 6,
+                "properties": {
+                  "title": "Questions and visitors per day (not counting us)",
+                  "region": "${AWS::Region}",
+                  "view": "table",
+                  "query": "SOURCE '/aws/lambda/${FnName}' | filter event = 'research_request' and not ispresent(internal) and not ispresent(smoke) | stats count() as questions, count_distinct(ip) as visitors by bin(1d) | sort bin(1d) desc",
+                  "period": 604800
                 }
               }
             ]

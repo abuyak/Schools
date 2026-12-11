@@ -79,6 +79,18 @@ async function emitted() {
       body: JSON.stringify({ event: 'feedback_submit', branch: 'prompt_branch_1', section: 'A3. Academic Performance', rating: 'up', text: 'good', email: 'a@b.c' }),
       requestContext: { http: { method: 'POST', path: '/api/feedback' } },
     });
+    // The dashboard leaves out OUR traffic by two marks the handler must really emit: `internal` (the utm_source=internal tag) on questions and events,
+    // and `smoke` (an admin-keyed `_smoke` request) on questions.
+    mockFetch.mockReset().mockResolvedValueOnce(ok(QT)).mockResolvedValueOnce(ok(BC));
+    await handler({ body: JSON.stringify({ branch: 'prompt_branch_1', question: 'Tell me about Redriff Primary School', src: { source: 'internal' } }) });
+    await handler({
+      body: JSON.stringify({ event: 'page_view', src: { source: 'internal' } }),
+      requestContext: { http: { method: 'POST', path: '/api/analytics/click' } },
+    });
+    process.env.ADMIN_KEY = 'contract-test-key';
+    mockFetch.mockReset().mockResolvedValueOnce(ok(QT)).mockResolvedValueOnce(ok(BC));
+    await handler({ body: JSON.stringify({ branch: 'prompt_branch_1', question: 'Tell me about Redriff Primary School', _adminKey: 'contract-test-key', _smoke: true }) });
+    delete process.env.ADMIN_KEY;
   } finally { stop(); delete process.env.FEATURES; }
   return entries;
 }
