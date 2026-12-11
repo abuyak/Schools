@@ -1,4 +1,4 @@
-import { suggestSchools } from '../../school-suggest.js';
+import { suggestSchools, confidentCorrection } from '../../school-suggest.js';
 import { wordSimilarity, sameWord } from '../../govuk.js';
 
 const names = (q, n) => suggestSchools(q, n).map(x => x.name);
@@ -35,5 +35,21 @@ describe('wordSimilarity', () => {
     const v = wordSimilarity(a, b);
     expect(v).toBeGreaterThanOrEqual(lo); expect(v).toBeLessThanOrEqual(hi);
     expect(sameWord(a, b)).toBe(v > 0);
+  });
+});
+
+describe('confidentCorrection: a misspelling is USED only when one school is plainly meant', () => {
+  test('an obvious typo of one distinctive name is corrected', () => {
+    expect(confidentCorrection('redriff primaery school')?.name).toBe('Redriff Primary, City of London Academy');
+    expect(confidentCorrection('Redriff Primery')?.urn).toBe('137648');
+  });
+  test('a name that fits several schools about equally is NOT corrected (it stays a "did you mean")', () => {
+    expect(confidentCorrection("St Mary's Primary School")).toBeNull();
+    expect(confidentCorrection('Holy Trinity Primary School')).toBeNull();
+  });
+  test('nothing like any school, or no distinctive word: null', () => {
+    expect(confidentCorrection('Zzqx Vwrp Academy')).toBeNull();
+    expect(confidentCorrection('Primary School')).toBeNull();
+    expect(confidentCorrection('')).toBeNull();
   });
 });

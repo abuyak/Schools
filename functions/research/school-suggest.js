@@ -20,6 +20,22 @@ const prepared = () => _prepared ??= giasSchools()
  * @returns {{urn, name, la, postcode, score}[]}  up to `limit`, best first (empty when nothing is close enough or the
  *          name has no distinctive word to compare, e.g. just "Primary School")
  */
+/** A suggestion this close, and clearly ahead of the next, is used as typed-by-mistake instead of only offered (the register search found nothing for the typed name). */
+export const CONFIDENT_SCORE = 0.9;
+export const CONFIDENT_GAP = 0.08;
+
+/**
+ * The one school a misspelt name plainly means, or null: the best suggestion scores at least CONFIDENT_SCORE AND the runner-up is at least
+ * CONFIDENT_GAP behind (or there is none). Anything less sure stays a "did you mean" for the visitor to choose from.
+ * @returns {{urn, name, la, postcode, score}|null}
+ */
+export function confidentCorrection(name) {
+  const [best, next] = suggestSchools(name, 2);
+  if (!best || best.score < CONFIDENT_SCORE) return null;
+  if (next && best.score - next.score < CONFIDENT_GAP) return null;
+  return best;
+}
+
 export function suggestSchools(name, limit = 3) {
   // A misspelt kind-of-school word ("Grammer", "Scool") says nothing about WHICH school: leave it out of the comparison.
   const kindWords = [...SCHOOL_WORDS].filter(k => k.length >= 6);

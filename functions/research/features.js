@@ -28,6 +28,8 @@
 export const FEATURES = {
   'branch.1': { label: 'Branch 1: evaluate a school', parent: null, default: true, kind: 'branch' },
   'branch.2': { label: 'Branch 2: compare schools', parent: null, default: true, kind: 'branch' },
+  'branch.1.name_autocorrect': { label: 'Branch 1: a school name that matches nothing but is plainly a misspelling of one school (e.g. "primaery") is corrected, and the answer says so', parent: 'branch.1', default: true, kind: 'lookup', note: 'off: a name that matches nothing gets "School not found" with a "did you mean" list, as before' },
+  'branch.2.name_autocorrect': { label: 'Branch 2: a school name that matches nothing but is plainly a misspelling of one school is corrected, and the answer says so', parent: 'branch.2', default: true, kind: 'lookup', note: 'off: that school\'s column stays empty, as before' },
   'branch.3': { label: 'Branch 3: check an area', parent: null, default: true, kind: 'branch' },
   'branch.4': { label: 'Branch 4: plan backup options', parent: null, default: false, kind: 'branch', note: 'off by default: not enough official data behind it yet (it is one web-research call); turn on with FEATURES=branch.4:on' },
 

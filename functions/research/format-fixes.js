@@ -6,6 +6,8 @@
  * sentence glued to the last bullet; a prose paragraph starting with a table pipe, so the page draws a vertical line.
  */
 
+import { isPaidSection } from './section-titles.js';
+
 const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 /**
@@ -52,6 +54,53 @@ export function unpipeProse(body) {
     } else out.push(line);
   }
   return out.join('\n');
+}
+
+/** The cells of a markdown table row, split on pipes that are not escaped (`\|`). */
+const tableCells = (line) => line.trim().replace(/^\|/, '').replace(/(?<!\\)\|$/, '').split(/(?<!\\)\|/).map(c => c.trim());
+const isTableRow = (line) => line.trim().startsWith('|');
+const isSeparatorRow = (line) => /^\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)*\|?$/.test(line.trim());
+
+/**
+ * Every row of a markdown table has as many cells as the table's header (the separator row says how many). The model sometimes writes a row
+ * with one cell too many ("| Destinations | Reigate | Slightly | and a note |"), which the page draws as a broken row: here the extra cells are
+ * joined into the last cell (nothing is lost), and a short row is padded. Only tables the model wrote (the paid sections) are touched: the
+ * tables built by code are already right, and a code table with a deliberately different shape must not be bent.
+ * @param {string} body
+ * @returns {string}
+ */
+export function repairTableColumns(body) {
+  const lines = String(body ?? '').split('\n');
+  const out = [];
+  let i = 0;
+  while (i < lines.length) {
+    if (!isTableRow(lines[i])) { out.push(lines[i]); i++; continue; }
+    let j = i;
+    while (j < lines.length && isTableRow(lines[j])) j++;
+    const block = lines.slice(i, j);
+    const sep = block.find(isSeparatorRow);
+    const n = sep ? tableCells(sep).length : 0;
+    if (n < 2) { out.push(...block); i = j; continue; }              // not a table we can read: leave it as written
+    for (const line of block) {
+      if (isSeparatorRow(line)) { out.push(line); continue; }
+      const cells = tableCells(line);
+      if (cells.length === n) { out.push(line); continue; }
+      let fixed;
+      if (cells.length > n) {
+        const extra = cells.slice(n - 1).filter(Boolean).join(' - ');
+        fixed = [...cells.slice(0, n - 1), extra];
+      } else fixed = [...cells, ...Array(n - cells.length).fill('')];
+      out.push(`| ${fixed.join(' | ')} |`);
+    }
+    i = j;
+  }
+  return out.join('\n');
+}
+
+/** A response body whose model-written (paid) sections have their table rows repaired (repairTableColumns). Other sections and fields are untouched. */
+export function repairModelTables(body) {
+  if (!Array.isArray(body?.sections)) return body;
+  return { ...body, sections: body.sections.map(s => (s && typeof s.body === 'string' && isPaidSection(s.heading ?? '') ? { ...s, body: repairTableColumns(s.body) } : s)) };
 }
 
 /** Applies the repairs that belong to each section of a Branch 1 or 2 answer. Mutates and returns `sections`. */
