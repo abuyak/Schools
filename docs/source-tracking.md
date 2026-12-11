@@ -98,3 +98,17 @@ Only lines logged after this was deployed carry the fields.
 - A visitor who blocks the referrer or arrives from an app that hides it has no `ref_host`; tagged links still work.
 - One person on two networks counts twice in `visitors`, and one shared network counts once (it is the IP address).
 - Nothing here follows a person across visits (nothing is stored), so a visitor who comes back another day is a new visit.
+
+## Which price did visitors choose? (the paywall's fake door)
+
+With `platform.paywall_fake_door` on, a choice among the offers is logged as an analytics event (`event = 'feedback'`, `name = 'unlock_interest'`) with the offer in the `section` field: `single` (one report, £1), `pack5` (5 for £4) or `pack40` (40 for £15). In CloudWatch Logs Insights, on the research function's log group:
+
+```
+fields @timestamp, section, branch, utm_source, utm_term
+| filter event = 'feedback' and name = 'unlock_interest'
+| stats count(*) as choices by section
+| sort choices desc
+```
+
+Compare with the number of free answers shown (`research_request` lines with `tier = 'free'`) to see what share of readers chose any offer. Nothing is sold: it measures interest only.
+

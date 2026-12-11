@@ -91,3 +91,6 @@ CloudFormation > delete the stack `schoolscanner-test`. Empty its bucket first (
 ## Trying the free answer and the unlock
 
 Deploy test site with the features `platform.paywall:on,platform.paywall_test_unlock:on`. A search for a school (Branch 1) or a comparison (Branch 2) now returns the free answer in about 10 seconds: the header, the official-record tables and a panel "What unlocks behind the paywall" with an **Unlock the full report** button. The button is free on the test site; it runs the full research (about 35 seconds) and shows the full report under the same header. Without `platform.paywall_test_unlock` the panel says the full report is not on sale yet and offers no button. Never switch `platform.paywall_test_unlock` on for the real site: it gives the full report away.
+
+**Price buttons (the fake door).** Add `platform.paywall_fake_door:on` to the features: the free answer then shows three offers (one report £1, 5 for £4, 40 for £15). Choosing one is only counted (see docs/source-tracking.md); the page says nothing is on sale and nothing was charged. This is the one to switch on for the real site first, when the owner decides to measure interest: it sells nothing and gives nothing away.
+

@@ -1,5 +1,5 @@
 /** UNIT: the unlock token and the tier decision (paywall.js). */
-import { signUnlock, checkUnlock, paywallTier, freeAnswer, PAYWALLED_BRANCHES, PREMIUM_POINTS, UNLOCK_MAX_AGE_MS } from '../../paywall.js';
+import { signUnlock, checkUnlock, paywallTier, freeAnswer, PAYWALLED_BRANCHES, PREMIUM_POINTS, UNLOCK_MAX_AGE_MS, PRICE_OPTIONS } from '../../paywall.js';
 
 const env = { ADMIN_KEY: 'a-secret-key' };
 const NOW = Date.UTC(2026, 11, 10, 12, 0, 0);
@@ -76,5 +76,22 @@ describe('what the free answer says it is missing', () => {
     const a = freeAnswer({ branch: 'prompt_branch_1', question: 'q', header, sections: [], testUnlockOn: true, env, now: NOW });
     expect(a).toMatchObject({ status: 'completed', httpStatus: 200, free: true, title: 'T', unlock: { available: true } });
     expect(freeAnswer({ branch: 'prompt_branch_1', question: 'q', header, sections: [], testUnlockOn: false, env: {}, now: NOW }).unlock).toBeUndefined();
+  });
+});
+
+describe('the fake door: the offers and what the free answer says about them', () => {
+  const header = { title: 'T', summary: 'S', scorecard: [] };
+  test('the offers are the owner\'s three prices, each with an id to count and a price to show', () => {
+    expect(PRICE_OPTIONS.map(o => [o.id, o.price])).toEqual([['single', '£1'], ['pack5', '£4'], ['pack40', '£15']]);
+    expect(new Set(PRICE_OPTIONS.map(o => o.id)).size).toBe(3);
+    for (const o of PRICE_OPTIONS) expect(o.title).toBeTruthy();
+  });
+  test('with the fake door on, the free answer carries the offers and says nothing is on sale or charged; off, no offers', () => {
+    const on = freeAnswer({ branch: 'prompt_branch_1', question: 'q', header, sections: [], testUnlockOn: false, fakeDoorOn: true, env, now: NOW });
+    expect(on.options).toEqual(PRICE_OPTIONS);
+    expect(on.gate.note).toMatch(/not on sale yet/i);
+    expect(on.gate.note).toMatch(/Nothing is charged/i);
+    const off = freeAnswer({ branch: 'prompt_branch_1', question: 'q', header, sections: [], testUnlockOn: false, fakeDoorOn: false, env, now: NOW });
+    expect(off.options).toBeUndefined();
   });
 });

@@ -73,6 +73,7 @@
   const premiumPanel = document.getElementById("premium-panel");
   const unlockBtn = document.getElementById("unlock-btn");
   const unlockProgress = document.getElementById("unlock-progress");
+  const priceOptions = document.getElementById("price-options");
   const unlockText = document.getElementById("unlock-text");
   const unlockCancel = document.getElementById("unlock-cancel");
   const verdictBlock = document.getElementById("verdict-block");
@@ -1203,9 +1204,11 @@
       freeAnswer = result.unlock && result.unlock.available && lastPayload ? { result: result, token: result.unlock.token, payload: lastPayload } : null;
       unlockBtn.hidden = !freeAnswer;
       unlockBtn.disabled = false;
+      renderPriceOptions(result.options || []);
     } else {
       freeAnswer = null;
       unlockBtn.hidden = true;
+      renderPriceOptions([]);
       premiumPanel.hidden = true;
       premiumPoints.replaceChildren();
       gateNote.textContent = "";
@@ -1243,6 +1246,33 @@
 
   // Unlock (the test site's free unlock): sends the same question with the answer's token; the server then does the full research.
   // The header the reader has already read stays exactly as it was; the sections are replaced by the full report.
+  // The fake door (platform.paywall_fake_door): the offers the server sends, as choices. A choice only COUNTS (the analytics event unlock_interest,
+  // with the offer's id) and the reader is told plainly that nothing is on sale and nothing was charged. One choice per answer.
+  function renderPriceOptions(options) {
+    priceOptions.replaceChildren();
+    priceOptions.hidden = !options.length;
+    options.forEach(function (o) {
+      var b = document.createElement("button");
+      b.type = "button";
+      b.className = "price-option";
+      b.setAttribute("data-option", o.id);
+      [["price-option-price", o.price], ["price-option-title", o.title], ["price-option-note", o.note]].forEach(function (pair) {
+        if (!pair[1]) return;
+        var span = document.createElement("span");
+        span.className = pair[0];
+        span.textContent = pair[1];
+        b.appendChild(span);
+      });
+      b.addEventListener("click", function () {
+        priceOptions.querySelectorAll(".price-option").forEach(function (x) { x.disabled = true; });
+        b.classList.add("is-chosen");
+        trackEvent("unlock_interest", { branch: (lastPayload && lastPayload.branch) || branchInput.value, section: o.id });
+        gateNote.textContent = "Thanks, noted: " + o.title + " for " + o.price + ". Full reports are not on sale yet, and nothing was charged.";
+      });
+      priceOptions.appendChild(b);
+    });
+  }
+
   // The button comes back and the reason is said in the panel (the status line at the top of the page is out of sight down here)
   function unlockFailed(message) {
     setStatus(message);

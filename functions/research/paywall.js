@@ -46,6 +46,17 @@ export const PREMIUM_POINTS = {
   ],
 };
 
+/**
+ * The offers shown by the fake door (feature platform.paywall_fake_door): ONE place for the prices (owner's decisions, 2026-12-10). `id` is what is counted.
+ * Nothing is sold: the page says so plainly after a choice.
+ */
+export const PRICE_OPTIONS = [
+  { id: 'single', title: '1 full report', price: '£1', note: '' },
+  { id: 'pack5', title: '5 full reports', price: '£4', note: '80p each' },
+  { id: 'pack40', title: '40 full reports', price: '£15', note: 'valid for 12 months' },
+];
+
+export const GATE_NOTE_FAKE_DOOR = 'Full reports are not on sale yet. Which would you buy? Nothing is charged.';
 export const GATE_NOTE_NO_SALE = 'The full report is not on sale yet.';
 export const GATE_NOTE_TEST = 'Test site: the unlock is free here.';
 
@@ -106,7 +117,7 @@ export function paywallTier({ paywallOn, isAdmin, branch, token, question, testU
  * The free answer's body: the header the cheap call wrote, the tables built by code, what the full report adds, and the unlock token.
  * `status` stays 'completed' (it is a finished answer, just a short one); `free: true` says it is the cheap one.
  */
-export function freeAnswer({ branch, question, header, sections, testUnlockOn, env = process.env, now = Date.now() }) {
+export function freeAnswer({ branch, question, header, sections, testUnlockOn, fakeDoorOn, env = process.env, now = Date.now() }) {
   const token = signUnlock({ branch, question }, { env, now });
   return {
     status: 'completed',
@@ -118,7 +129,8 @@ export function freeAnswer({ branch, question, header, sections, testUnlockOn, e
     ...(header.verdict ? { verdict: header.verdict } : {}),
     sections,
     premiumPoints: PREMIUM_POINTS[branch] ?? [],
-    gate: { note: testUnlockOn ? GATE_NOTE_TEST : GATE_NOTE_NO_SALE },
+    gate: { note: testUnlockOn ? GATE_NOTE_TEST : fakeDoorOn ? GATE_NOTE_FAKE_DOOR : GATE_NOTE_NO_SALE },
+    ...(fakeDoorOn ? { options: PRICE_OPTIONS } : {}),
     ...(token ? { unlock: { token, available: Boolean(testUnlockOn) } } : {}),
   };
 }
