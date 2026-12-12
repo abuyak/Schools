@@ -18,6 +18,7 @@ describe('A5 Absence & Engagement', () => {
     const body = a5(school(s => { delete s.performance.ABS_25; }));
     expect(body).toMatch(/not available at the moment/);
     expect(body).toMatch(/local authorities and England/);
+    expect(body).not.toMatch(/Do not draw/);                     // an instruction for the model is never shown to the reader
     expect(body).not.toMatch(/independent/i);
     expect(body).not.toMatch(/\| — \|/);
     expect(body).toMatch(/6\.6%/);                                     // England for comparison
