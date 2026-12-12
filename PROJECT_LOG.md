@@ -1201,3 +1201,6 @@ docs and stray `tests/async_test.txt`.
 - **Correction to my own review:** I proposed building Ofsted Parent View; it already is fetched live and shown free. Card corrected.
 - **Tests:** unit (search-link removal, NO_FINDINGS, absence wording for state and independent, heading classification against the prompt files), acceptance (nothing-found sections left out, search page not shown, today's date and the rules in the research call). Four golden files regenerated (only the absence line changed).
 - **Follow-up cards:** Oxbridge data, school-level absence, outside voices (Mumsnet, Good Schools Guide), Parent View in the paid reading.
+
+## 2026-12-12 — Live check of the honest reports, and one leak fixed
+- **Live check (Reigate School, tagged internal, after the #161 deploy):** no search pages cited, the empty "what parents say" section left out, the admissions section says the next open event "has not been published yet" instead of inventing a date, and the absence section is truthful. One flaw: the visible absence note ended with an instruction meant for the model ("Do not draw any conclusion about this school's absence."). The reader's note now has only the fact; the instruction stays in the model's data block only (unit test added).

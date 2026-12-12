@@ -4211,7 +4211,7 @@ function fmtCensusSlim(performance, schoolEthnicity) {
 export function absenceUnavailableNote(isIndependent) {
   return isIndependent
     ? 'Independent schools do not report absence to the DfE.'
-    : "School-level absence figures are not available at the moment: the DfE's statistics service now publishes absence for local authorities and England, not for each school. Do not draw any conclusion about this school's absence.";
+    : "School-level absence figures are not available at the moment: the DfE's statistics service now publishes absence for local authorities and England, not for each school.";
 }
 
 function fmtAbsenceSlim(performance, isIndependent = false) {
@@ -4226,7 +4226,8 @@ function fmtAbsenceSlim(performance, isIndependent = false) {
   const pers  = anyNsField('PPERSABS10');
   const nat   = NATIONAL_AVG.ABSENCE;
 
-  if (!abs && !pers) return `_No absence data available. ${absenceUnavailableNote(isIndependent)}_`;
+  // (the data block is for the MODEL: the instruction at the end is not shown to the reader, who gets absenceUnavailableNote alone in A5)
+  if (!abs && !pers) return `_No absence data available. ${absenceUnavailableNote(isIndependent)}${isIndependent ? '' : ' Do not draw any conclusion about this school\'s absence.'}_`;
 
   const lines = [
     '| Category | School | National avg |',
