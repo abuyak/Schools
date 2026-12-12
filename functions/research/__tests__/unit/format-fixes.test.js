@@ -1,7 +1,7 @@
 /**
  * The small layout repairs for text the model writes (format-fixes.js), each in the shape seen live.
  */
-import { splitRunOnLabels, splitClosingSentence, unpipeProse, tidySections, missingResearchParts, REQUIRED_RESEARCH, repairTableColumns, repairModelTables } from '../../format-fixes.js';
+import { splitRunOnLabels, splitClosingSentence, unpipeProse, tidySections, missingResearchParts, REQUIRED_RESEARCH, repairTableColumns, repairModelTables, removeSearchPageLinks, cleanModelSections, NO_FINDINGS } from '../../format-fixes.js';
 
 describe('splitRunOnLabels: a label run onto the end of the previous line starts its own paragraph', () => {
   const C2 = '**Reasons to choose this school:**\n- Outstanding inspection.\n- Diverse intake and a curriculum that connects to the local community. **Reasons to think twice:**\n- The school\'s finances are in deficit.';
@@ -137,3 +137,35 @@ describe('repairTableColumns / repairModelTables: a model table row with the wro
     expect(repairModelTables({ status: 'x' })).toEqual({ status: 'x' });
   });
 });
+
+describe('removeSearchPageLinks: a search-results page is not a source', () => {
+  test('a link to a Google (or Bing, DuckDuckGo) results page is removed from a sentence, and the sentence stays', () => {
+    expect(removeSearchPageLinks('No strong complaint trail was found. [Search results](https://www.google.com/search?q=Redriff+mumsnet) [Ofsted](https://reports.ofsted.gov.uk/provider/21/137648)'))
+      .toBe('No strong complaint trail was found. [Ofsted](https://reports.ofsted.gov.uk/provider/21/137648)');
+    expect(removeSearchPageLinks('Thin. [x](https://www.bing.com/search?q=a) [y](https://duckduckgo.com/?q=b)')).toBe('Thin.');
+  });
+  test('a line that was only such a link (a source-list entry) goes entirely; real sources and other lines are untouched', () => {
+    const body = '[Search](https://www.google.com/search?q=a)\n- [School](https://school.example/admissions)\n- - [r](https://www.google.com/search?q=b)';
+    expect(removeSearchPageLinks(body)).toBe('- [School](https://school.example/admissions)');
+  });
+  test('a Google Maps or Google Docs link is NOT a search page and stays; text without such links is returned as it is', () => {
+    const keep = 'See [the map](https://www.google.com/maps/place/Redriff) and [the form](https://docs.google.com/forms/d/1).';
+    expect(removeSearchPageLinks(keep)).toBe(keep);
+    expect(removeSearchPageLinks('plain text')).toBe('plain text');
+  });
+});
+
+describe('cleanModelSections: a section that found nothing is left out', () => {
+  test('NO_FINDINGS (any formatting) as the whole body removes the section; a section that merely mentions it stays', () => {
+    for (const body of ['NO_FINDINGS', '`NO_FINDINGS`', '**NO_FINDINGS**.', '  no_findings  ']) expect([body, NO_FINDINGS.test(body)]).toEqual([body, true]);
+    const out = cleanModelSections({ status: 'completed', sections: [
+      { heading: 'B4. Community Sentiment', body: 'NO_FINDINGS' }, { heading: 'B5. Destinations', body: '`NO_FINDINGS`' },
+      { heading: 'B2. Admissions', body: 'Apply through the council. The NO_FINDINGS rule is not applied here.' }, { heading: 'A2. Inspection Outcomes', body: '| a | b |' } ] });
+    expect(out.sections.map(s => s.heading)).toEqual(['B2. Admissions', 'A2. Inspection Outcomes']);
+    expect(out.status).toBe('completed');
+  });
+  test('a response with no sections is returned unchanged', () => {
+    expect(cleanModelSections({ status: 'x' })).toEqual({ status: 'x' });
+  });
+});
+

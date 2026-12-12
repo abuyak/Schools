@@ -4099,7 +4099,7 @@ ${fmtAcademicResultsSlim(performance, identity?.phase, identity?.numberOnRoll ??
 ${fmtCensusSlim(performance, schoolEthnicity)}
 
 ### ${pa('A5')}
-${fmtAbsenceSlim(performance)}
+${fmtAbsenceSlim(performance, identity?.isIndependent ?? false)}
 
 ### ${pa('A6')}
 ${fmtFinancial(financial, identity?.isIndependent ?? false)}
@@ -4203,7 +4203,18 @@ function fmtCensusSlim(performance, schoolEthnicity) {
 
 // ─── Absence (A6) ───────────────────────────────────────────────────────────
 
-function fmtAbsenceSlim(performance) {
+/**
+ * Why a school has no absence figure, in words that are TRUE for that school. Independent schools do not report absence to the DfE. For a state school the
+ * figure is missing because the DfE's new statistics service (api.education.gov.uk) publishes absence for local authorities and England only, not per school
+ * (checked 2026-12-12), so the old school-level file is no longer reached: it is a gap in our data, never "because independent schools do not report".
+ */
+export function absenceUnavailableNote(isIndependent) {
+  return isIndependent
+    ? 'Independent schools do not report absence to the DfE.'
+    : "School-level absence figures are not available at the moment: the DfE's statistics service now publishes absence for local authorities and England, not for each school. Do not draw any conclusion about this school's absence.";
+}
+
+function fmtAbsenceSlim(performance, isIndependent = false) {
   const anyNsField = (variable) => {
     const sorted = Object.entries(performance ?? {})
       .sort(([a], [b]) => (parseInt(b.match(/_(\d+)$/)?.[1] ?? '0', 10) - parseInt(a.match(/_(\d+)$/)?.[1] ?? '0', 10)))
@@ -4215,7 +4226,7 @@ function fmtAbsenceSlim(performance) {
   const pers  = anyNsField('PPERSABS10');
   const nat   = NATIONAL_AVG.ABSENCE;
 
-  if (!abs && !pers) return '_No absence data available — independent schools do not report absence to DfE._';
+  if (!abs && !pers) return `_No absence data available. ${absenceUnavailableNote(isIndependent)}_`;
 
   const lines = [
     '| Category | School | National avg |',
@@ -5496,7 +5507,7 @@ export function renderPartAComparison(schools) {
             : 'Persistent absence equal.');
         }
       } else if (schools.every(s => !isState(s))) {
-        analysis = 'Absence data not reported — independent schools do not report absence to DfE.';
+        analysis = 'Absence data not reported: independent schools do not report absence to the DfE.';
       }
     }
 
@@ -5786,12 +5797,15 @@ export function renderPartA(school, flags = {}) {
   {
     const abs  = v('PERCTOT');
     const pers = v('PPERSABS10');
-    const lines = [
-      '| Metric | School | National avg |',
-      '|---|---:|---:|',
-      `| Overall absence | ${d(abs)} | 6.6% |`,
-      `| Persistent absence (missed 10%+ of sessions) | ${d(pers)} | 21.3% |`,
-    ];
+    // No school figure at all: say why, truthfully, instead of a table of dashes (England: 6.6% overall, 21.3% persistent)
+    const lines = ((abs == null || abs === '') && (pers == null || pers === ''))
+      ? [`_${absenceUnavailableNote(isIndependent)}_`, '', 'England, for comparison: overall absence 6.6%; persistent absence (missed 10% or more of sessions) 21.3%.']
+      : [
+        '| Metric | School | National avg |',
+        '|---|---:|---:|',
+        `| Overall absence | ${d(abs)} | 6.6% |`,
+        `| Persistent absence (missed 10%+ of sessions) | ${d(pers)} | 21.3% |`,
+      ];
 
     sections.push({ heading: pa('A5'), body: lines.join('\n'), flag: flags[paFlag('A5')] ?? 'none' });
   }

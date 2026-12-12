@@ -183,6 +183,8 @@ Never write this section as a single prose paragraph.
 
 Using results from searches 1 and 2:
 
+**Dates:** today's date is at the end of these instructions. Give an open day or application date ONLY if it is today or later. If every date you found is in the past, say the next date has not been published yet and say where it will appear (the school's admissions page). Never present a past date as upcoming.
+
 Report:
 - Entry points (e.g. Nursery, Reception, 4+, 7+, 11+, sixth form)
 - Admissions criteria and oversubscription rules
@@ -223,7 +225,9 @@ Report:
 - Negative themes: prioritise safeguarding, SEN, staff turnover, bullying response, communication
 - Flag sudden leadership changes, supply teacher reliance, or significant events since last Ofsted
 
-If no substantive school-specific discussion was found, say so clearly.
+This section is ONLY what parents and pupils say, from outside the school (parent forums, review sites, local press). The school's own website, its marketing and the inspection report are NOT community sentiment: do not put them here. A search page is not a source.
+
+If no substantive school-specific discussion from parents or pupils was found, write the single line `NO_FINDINGS` as the whole body and nothing else (the section is then left out of the report). Never pad with "external discussion was thin".
 
 ---
 
@@ -233,7 +237,7 @@ If no substantive school-specific discussion was found, say so clearly.
 
 **Secondary schools:** search for published post-16 or university destinations.
 
-Note clearly if no destinations data is published.
+If no destinations data is published for this school, write the single line `NO_FINDINGS` as the whole body and nothing else (the section is then left out of the report). Do not explain what could not be found.
 
 ---
 

@@ -44,27 +44,26 @@ export function splitLocked(branch, sections) {
 
 /** What the full report adds, in the reader's words (shown under the free answer). One list per branch. */
 export const PREMIUM_POINTS = {
+  // Written from what the full reports really contain (a critical review of two real full reports, 2026-12-12): what we cannot find (parents' voices,
+  // where pupils go next) is NOT promised, and a section that finds nothing is left out of the report.
   prompt_branch_1: [
-    'What parents and pupils say, from independent web research',
-    'How hard it is to get in, and how admissions really work',
-    'Clubs, activities and school character',
-    'Where pupils go next',
+    'A plain-English reading of every official figure: what stands out and what to watch',
+    'Who thrives here, and who should look elsewhere',
+    'What the school says about its clubs, music and sport',
+    'Admissions: how to apply, the policy and the key dates, where we could find them',
     'Pros and cons, and your next steps',
-    'A written reading of each official figure: what it means for your child',
   ],
   prompt_branch_3: [
     'A written reading of the area: its strengths and weaknesses',
-    'An independent check on how easy admissions are, from web research',
     'Tradeoffs and risks for your family',
     'Your best next moves',
     'The ranked list and extra columns for the things you said matter',
   ],
   prompt_branch_2: [
-    'A head-to-head verdict',
-    'Which child thrives where',
+    'A head-to-head verdict, and which child thrives where',
+    'A plain-English reading of each school\'s official figures',
+    'Admissions and key dates for each school, where we could find them',
     'The tradeoffs and your best next move',
-    'What parents say about each school, from independent web research',
-    'A written reading of each official figure',
   ],
 };
 
