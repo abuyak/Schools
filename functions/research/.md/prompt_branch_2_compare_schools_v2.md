@@ -193,6 +193,8 @@ Then 1–2 sentences comparing the extracurricular offer — which school has br
 
 ### B4. Community Sentiment
 
+*(Only what parents and pupils say from outside the school. If nothing school-specific was found for BOTH schools, write the single line `NO_FINDINGS` as the whole body and nothing else; the section is then left out. The school's own website and the inspection report are not community sentiment. A search page is not a source.)*
+
 Heading: `## B4. What Parents Say`
 
 Using results from search 5:
@@ -205,6 +207,8 @@ Report:
 If no substantive school-specific discussion was found for a school, say so clearly.
 
 ### B5. Destinations
+
+*(If no destinations data is published for either school, write the single line `NO_FINDINGS` as the whole body and nothing else; the section is then left out.)*
 
 Heading: `## B5. Where Pupils Go Next`
 

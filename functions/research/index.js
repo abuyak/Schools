@@ -12,7 +12,7 @@ import { fetchGovDataForPrompt, renderPartA, renderPartAComparison, computeFlags
 import { fetchCrimeSummary, crimeModelBlock } from './police-uk.js';
 import { buildStationRows, stationDestinations, stationsModelBlock } from './stations.js';
 import { originNote, placeLabel } from './area-origin.js';
-import { tidySections, hasResearchParts, missingResearchParts, repairModelTables } from './format-fixes.js';
+import { tidySections, hasResearchParts, missingResearchParts, repairModelTables, cleanModelSections } from './format-fixes.js';
 import { buildVerdict, areaVerdict, verdictToneMismatch } from './verdict.js';
 import { areaAssessmentModelBlock, takeB5, b5Check } from './area-b5.js';
 import { trelloConfig, ticketFor, createFeedbackCard, appVersion } from './feedback-tickets.js';
@@ -71,7 +71,7 @@ const OUTPUT_CONSTRAINTS = `
 - Return valid JSON only. No markdown fences, no prose outside the JSON object.
 ${VOICE_RULE}
 - Populate the scorecard array with 4-6 key dimensions. Each item: dimension (label), rating (strong|good|mixed|weak|unknown), note (one short sentence). Do not repeat scorecard content verbatim in the sections.
-- Cite each fact inline using markdown link format: [source name](url).
+- Cite each fact inline using markdown link format: [source name](url). Link a claim ONLY to a page you read that states it. Never link a search-results page (google.com/search, bing.com, duckduckgo.com and the like): a search page is not a source. For a figure from the pre-fetched block, cite the source the block names for that figure, not another page.
 - For fee-paying schools always search for current fees. If not found on first search, try "[school name] fees" as a dedicated search.
 - Within each section body, use \\n to separate paragraphs. Use \\n- item for bullet points and \\n1. item for numbered lists. Never write a section body as one long unbroken paragraph.
 - Use the exact section heading text from the prompt (the text after ### in the prompt) as the heading field value. Do NOT create separate section objects for structural part headers like "Part A — Official Record" or "Part B — Independent Research" — these are layout labels in the prompt only, not output sections. Do NOT add or remove numeric prefixes from headings unless the prompt already includes them.
@@ -370,6 +370,9 @@ function validatePayload(body) {
   return errors;
 }
 
+/** Today's date for the model (UK), at the end of its instructions: without it a past open day is presented as the "next" one. */
+export const todayLine = (now = new Date()) => `\n\n## Today's date\nToday is ${now.toLocaleDateString('en-CA', { timeZone: 'Europe/London' })} (UK). A date before today is in the past: never present it as upcoming.`;
+
 function getBranchInstructions(branch, promptFile) {
   // If a specific file is requested (admin test), validate and use it.
   // Otherwise fall back to the branch default.
@@ -383,7 +386,7 @@ function getBranchInstructions(branch, promptFile) {
     if (!file) throw new Error(`Unknown branch: ${branch}`);
   }
   const prompt = readFileSync(join(MD_ROOT, file), 'utf8');
-  return prompt + OUTPUT_CONSTRAINTS;
+  return prompt + OUTPUT_CONSTRAINTS + todayLine();
 }
 
 // Returns the Call 2 (B+C) instructions for branch 1.
@@ -397,7 +400,7 @@ function getBCInstructions(promptFile) {
     file = BRANCH_1_BC_FILE;
   }
   const prompt = readFileSync(join(MD_ROOT, file), 'utf8');
-  return prompt + OUTPUT_CONSTRAINTS;
+  return prompt + OUTPUT_CONSTRAINTS + todayLine();
 }
 
 // Strip AI search result markers (turn0search2, turn1view0, etc.) that
@@ -513,7 +516,7 @@ function okResponse(body) {
   return {
     statusCode: body.httpStatus ?? 200,
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ ...withTitles(repairModelTables(note ? { ...body, summary: `${note}\n\n${body.summary}` } : body)), _v: '2026-05-18-p2-v2' }),     // every section also carries a plain `title` for the reader (no A/B/C prefix or number)
+    body: JSON.stringify({ ...withTitles(repairModelTables(cleanModelSections(note ? { ...body, summary: `${note}\n\n${body.summary}` } : body))), _v: '2026-05-18-p2-v2' }),     // every section also carries a plain `title` for the reader (no A/B/C prefix or number)
   };
 }
 

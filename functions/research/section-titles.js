@@ -32,6 +32,8 @@ export function sectionTitle(heading) {
 export const PAID_TITLES = new Set([
   // single school and comparison: research and verdict sections
   'Pupil Experience', 'Admissions', 'Extracurricular & Clubs', 'Community Sentiment', 'Destinations', 'School Character', 'Pros and Cons', 'Next Steps',
+  // the names the prompts really use (a test, unit/section-headings-vs-prompts, reads the prompt files so the two cannot drift again)
+  "What It's Like to Be a Pupil", 'Extracurricular',
   'What Parents Say', 'Where Pupils Go Next', 'Head-to-Head Verdict', 'Which Child Thrives Where', 'Tradeoffs', 'Best Next Move',
   // area: the model's reading of the figures
   'Area Strengths & Weaknesses', 'Area Assessment', 'Tradeoffs & Risks', 'Best Next Moves',
@@ -42,7 +44,8 @@ export const FREE_MODEL_TITLES = new Set(['Direct Answer', 'Quick Comparison Gri
 /** True for a section that will sit behind the paywall (by its heading). */
 export function isPaidSection(heading) {
   const t = sectionTitle(heading);
-  return /(^|\s-\s)Observations$/.test(t) || PAID_TITLES.has(t);
+  // "School Character — Who Thrives Here (and Who Should Look Elsewhere)": the model's own subtitle follows the name
+  return /(^|\s-\s)Observations$/.test(t) || PAID_TITLES.has(t) || /^School Character\b/.test(t);
 }
 
 /** A response body with a `title` added to every section (the `heading` is left exactly as it was), and `paid: true` on the sections that will sit behind the paywall (isPaidSection). */

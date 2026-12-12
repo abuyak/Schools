@@ -103,6 +103,40 @@ export function repairModelTables(body) {
   return { ...body, sections: body.sections.map(s => (s && typeof s.body === 'string' && isPaidSection(s.heading ?? '') ? { ...s, body: repairTableColumns(s.body) } : s)) };
 }
 
+/** A markdown link to a search engine's results page: not a source (the model has cited google.com/search?q=... as if it were one). */
+const SEARCH_PAGE_LINK = /\s*\[[^\]]*\]\(\s*https?:\/\/(?:www\.)?(?:google|bing|duckduckgo|yahoo|ecosia|brave|search\.brave)\.[a-z.]+\/(?:search|html|\?q=|\?)[^)]*\)/gi;
+
+/** A body without links to search-results pages. A line that was only such a link (a source list entry) goes entirely. */
+export function removeSearchPageLinks(body) {
+  const text = String(body ?? '');
+  if (!/(google|bing|duckduckgo|yahoo|ecosia|brave)\./i.test(text)) return text;
+  return text.split('\n').map(line => {
+    const cleaned = line.replace(SEARCH_PAGE_LINK, '');
+    if (cleaned !== line && !/[A-Za-z0-9]/.test(cleaned.replace(/^[\s>*\-\d.)]+/, ''))) return null;        // nothing but the link (and a bullet) was on the line
+    return cleaned !== line ? cleaned.replace(/\s+([.,;])/g, '$1').replace(/\s+$/, '') : line;
+  }).filter(l => l !== null).join('\n');
+}
+
+/** The one-line "found nothing" a research section may write (the prompts say so): the section is then left out of the report. */
+export const NO_FINDINGS = /^[\s*_`>-]*NO_FINDINGS[\s*_`.!-]*$/i;
+
+/**
+ * The response after the model's text is cleaned: search-page links removed from every section, and sections whose whole body is NO_FINDINGS left out
+ * (a section that found nothing is not sold as content). Other fields are untouched.
+ */
+export function cleanModelSections(body) {
+  if (!Array.isArray(body?.sections)) return body;
+  const sections = [];
+  for (const s of body.sections) {
+    if (s && typeof s.body === 'string') {
+      if (NO_FINDINGS.test(s.body)) continue;
+      const cleaned = removeSearchPageLinks(s.body);
+      sections.push(cleaned === s.body ? s : { ...s, body: cleaned });
+    } else sections.push(s);
+  }
+  return { ...body, sections };
+}
+
 /** Applies the repairs that belong to each section of a Branch 1 or 2 answer. Mutates and returns `sections`. */
 export function tidySections(sections) {
   for (const s of sections ?? []) {
