@@ -19,6 +19,7 @@ import { trelloConfig, ticketFor, createFeedbackCard, appVersion } from './feedb
 import { rateLimitConfig, checkLimits, limitMessage } from './rate-limit.js';
 import { cleanSource } from './source-tracking.js';
 import { parseInternalIps, isInternal } from './internal-traffic.js';
+import { walesInQuestion, isWelshPostcode, anyWelshSchool, WALES_RESULT } from './wales.js';
 import { placePhrase, resolvePlace, nearestPostcode, NEEDS_POSTCODE } from './place-lookup.js';
 import { isiFor } from './isi-lookup.js';
 import { paywallTier, freeAnswer } from './paywall.js';
@@ -1341,6 +1342,18 @@ async function handleRequest(event) {
   const fakeDoorOn = isOn(features, 'platform.paywall_fake_door');
   const lockData = !isOn(features, 'platform.paywall_free_area_figures');      // the figures are held back unless the owner keeps them free
 
+  // ── Wales (wales.js, platform.wales_notice): every source here is English, so say so plainly. Before the daily limit and before any
+  // lookup or model call: the answer costs nothing and must not use up the visitor's allowance. ─────────────────────────────────
+  const walesOn = isOn(features, 'platform.wales_notice');
+  const walesNotice = (via) => {
+    log('research_request', { status: 'not_covered', reason: 'wales', via, httpStatus: 200, branch: body.branch });
+    return okResponse({ httpStatus: 200, ...WALES_RESULT, sections: WALES_RESULT.sections.map(x => ({ ...x })) });
+  };
+  if (walesOn && !(isAdmin && body._debugGovuk)) {
+    const hit = await walesInQuestion(body.question, safeFetchJson);
+    if (hit) return walesNotice(hit.via);
+  }
+
   // ── Daily limit on answers (rate-limit.js): counted before any lookup or model call, so a refused request costs nothing ────────────
   // Not applied to the admin key. Any failure of the counter lets the request through (we never block a visitor for our own fault).
   if (!isAdmin && isOn(features, 'platform.rate_limit')) {
@@ -1409,6 +1422,9 @@ async function handleRequest(event) {
       log('govuk_inject_error', { branch: 'prompt_branch_1', error: err.message });
       // Non-fatal — continue with empty data; server-rendered Part A will show "not retrieved"
     }
+
+    // A school the register found that sits at a Welsh postcode: every figure here is English, so say so instead of a thin report.
+    if (walesOn && govukSchools?.length && await anyWelshSchool(govukSchools, safeFetchJson)) return walesNotice('school');
 
     // A school was asked for and none matched: say so. Never ask the model to write about a school we could not identify.
     // (Nothing asked for at all, an empty list, keeps the old behaviour.)
@@ -1727,6 +1743,8 @@ async function handleRequest(event) {
       log('govuk_inject_error', { branch: 'prompt_branch_2', error: err.message });
     }
 
+    if (walesOn && govukResult?.schools?.length && await anyWelshSchool(govukResult.schools, safeFetchJson)) return walesNotice('school');
+
     // No school matched at all: say so (one of two matched keeps the comparison, with the other's column empty).
     if (govukResult?.schools?.length && !govukResult.schools.some(x => x.identity?.urn)) {
       log('research_request', { status: 'school_not_found', httpStatus: 200, branch: body.branch, model, question: body.question.slice(0, 200), ms: Date.now() - t0 });
@@ -2030,6 +2048,7 @@ async function handleRequest(event) {
         log('place_lookup', { found: !!pc, source: place?.source ?? null, phraseChars: phrase.length });
         if (pc) { postcode = pc; askedPlace = phrase; }
       }
+      if (postcode && askedPlace && walesOn && await isWelshPostcode(postcode, safeFetchJson).catch(() => false)) return walesNotice('place');
       if (!postcode) {
         log('research_request', { status: 'needs_postcode', httpStatus: 200, branch: body.branch });
         return okResponse({ status: 'needs_postcode', httpStatus: 200, ...NEEDS_POSTCODE, scorecard: [], sections: [] });
