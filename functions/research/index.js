@@ -12,7 +12,7 @@ import { fetchGovDataForPrompt, renderPartA, renderPartAComparison, computeFlags
 import { fetchCrimeSummary, crimeModelBlock } from './police-uk.js';
 import { buildStationRows, stationDestinations, stationsModelBlock } from './stations.js';
 import { originNote, placeLabel } from './area-origin.js';
-import { tidySections, hasResearchParts, missingResearchParts, repairModelTables, cleanModelSections } from './format-fixes.js';
+import { tidySections, hasResearchParts, missingResearchParts, repairModelTables, cleanModelSections, mergeSourceSections } from './format-fixes.js';
 import { buildVerdict, areaVerdict, verdictToneMismatch } from './verdict.js';
 import { areaAssessmentModelBlock, takeB5, b5Check } from './area-b5.js';
 import { trelloConfig, ticketFor, createFeedbackCard, appVersion } from './feedback-tickets.js';
@@ -509,6 +509,9 @@ function errorResponse(statusCode, body) {
   };
 }
 
+/** The response with its several sources sections made one (format-fixes.js mergeSourceSections). */
+const mergeSourcesIn = (body) => (Array.isArray(body?.sections) ? { ...body, sections: mergeSourceSections(body.sections) } : body);
+
 /** Says what was corrected, at the top of the summary of an answer that was written for the corrected name. */
 const correctionNote = (fixes) => fixes.map(f => `Showing results for **${f.official}**. You typed "${String(f.typed).replace(/[<>`*_\[\]|"]/g, '')}".`).join(' ');
 
@@ -517,7 +520,7 @@ function okResponse(body) {
   return {
     statusCode: body.httpStatus ?? 200,
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ ...withTitles(repairModelTables(cleanModelSections(note ? { ...body, summary: `${note}\n\n${body.summary}` } : body))), _v: '2026-05-18-p2-v2' }),     // every section also carries a plain `title` for the reader (no A/B/C prefix or number)
+    body: JSON.stringify({ ...withTitles(repairModelTables(mergeSourcesIn(cleanModelSections(note ? { ...body, summary: `${note}\n\n${body.summary}` } : body)))), _v: '2026-05-18-p2-v2' }),     // every section also carries a plain `title` for the reader (no A/B/C prefix or number)
   };
 }
 

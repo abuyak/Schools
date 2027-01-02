@@ -52,6 +52,12 @@ describe('Branch 1: the free answer', () => {
     const free = await runScenario('b1-redriff-primary', { env: ON });
     const full = await runScenario('b1-redriff-primary', { env: { ADMIN_KEY: KEY, FEATURES: undefined } });
     for (const s of free.body.sections) {
+      // the free answer's "Official Sources" becomes the first AREA of the full answer's ONE "Sources" section (mergeSourceSections)
+      if (s.heading === 'Official Sources') {
+        const merged = full.body.sections.find(x => /^(?:C\d+\.\s*)?Sources$/.test(x.heading));
+        expect(merged?.body).toContain(s.body);
+        continue;
+      }
       const same = full.body.sections.find(x => x.heading === s.heading);
       expect([s.heading, same?.body]).toEqual([s.heading, s.body]);
     }
@@ -124,7 +130,7 @@ describe('Branch 2: free and unlock', () => {
     expect(full.body.free).toBeUndefined();
     expect(full.modelPayloads.filter(hasWebSearch)).toHaveLength(1);
     expect(paidIn(full).length).toBeGreaterThan(0);
-    for (const s of free.body.sections) expect(full.body.sections.map(x => x.heading)).toContain(s.heading);
+    for (const s of free.body.sections) expect(full.body.sections.map(x => x.heading.replace(/^(?:C\d+\.\s*)?Sources$/, 'Official Sources'))).toContain(s.heading);   // the full answer has ONE Sources section that holds the official list
   }, SLOW);
 });
 
