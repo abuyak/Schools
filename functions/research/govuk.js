@@ -78,6 +78,7 @@ const GLOG_ALWAYS = new Set([
   'govuk_gias_detail_fail',  // GIAS detail page failed → age range/admissions/religion missing
   'govuk_gias_detail_empty', // GIAS detail page fetched but nothing parsed
   'govuk_fin_census_fail',   // FBIT census ZIP failed → staffing/QTS missing
+  'govuk_fin_outage',        // FBIT closed for the holidays (notice page): finance figures missing, and the answer says so
   'govuk_area_postcode_fail',// postcodes.io failed → area section missing
 ]);
 
@@ -2368,12 +2369,35 @@ async function unzipFirst(buf) {
  * Per-category detail lives on spending-and-costs (131KB, all 8 categories).
  * Both fetches run in parallel.
  */
+/**
+ * The finance service closes for holidays ("This service is temporarily unavailable over the Christmas and New Year period. You will be able to use
+ * the service again from 10.00am on Tuesday 5th January 2027") and answers HTTP 200 with that notice instead of the school's figures. Feedback ticket
+ * 2027-01-02: "Funding not retrieved for a state funded school". The figures cannot come back until it reopens, so the answer must say THAT, not
+ * "not published" / "only for state-funded schools". `financeOutage` is a fact about the service (not one school), set by the fetch that saw the notice
+ * and cleared by one that saw a school page.
+ */
+export const financeOutageReason = (html) => {
+  const t = String(html ?? '');
+  if (!/Financial Benchmarking and Insights Tool/i.test(t) || !/temporarily unavailable|problem with the service/i.test(t)) return null;
+  const until = /again from (.{0,60}?\b20\d{2})\b/i.exec(t)?.[1]?.replace(/\s+/g, ' ').trim();
+  return until ? `is closed for the holiday period and reopens ${until.replace(/^10\.00am on /, '')}` : 'is temporarily unavailable';
+};
+let financeOutage = null;
+export const currentFinanceOutage = () => financeOutage;
+/** The sentence for a state school's missing finance figures: the outage when the service said so, else the old wording. */
+export const financeMissingNote = () => financeOutage
+  ? `Finance figures are not available right now: the DfE's Financial Benchmarking and Insights Tool ${financeOutage}. This is a temporary closure, not a sign that nothing is published for this school.`
+  : null;
+
 async function fetchFBITSpending(urn) {
   const [mainHtml, costsHtml] = await Promise.all([
     safeFetchText(`${FIN_BENCH}/school/${urn}`),
     safeFetchText(`${FIN_BENCH}/school/${urn}/spending-and-costs`),
   ]);
   if (!mainHtml && !costsHtml) return null;
+  const outage = financeOutageReason(mainHtml) ?? financeOutageReason(costsHtml);
+  if (outage) { financeOutage = outage; glog('govuk_fin_outage', { urn, reason: outage }); return null; }
+  if (mainHtml && /<h1[^>]*>[^<]*\S/.test(mainHtml)) financeOutage = null;
 
   const decode = (s) => (s ?? '').replace(/&#xA3;/g, '£').replace(/&amp;/g, '&').replace(/&nbsp;/g, ' ');
   const main   = decode(mainHtml);
@@ -2759,7 +2783,8 @@ function fmtAcademicResults(perf, phase) {
 function fmtFinancial(fin, isIndependent) {
   if (!fin) {
     if (isIndependent) return '- _Not available for independent schools._';
-    return '- _Not retrieved — data may not be published for this school on the financial benchmarking service. Check https://financial-benchmarking-and-insights-tool.education.gov.uk by URN._';
+    return financeMissingNote() ? `- _${financeMissingNote()} Check https://financial-benchmarking-and-insights-tool.education.gov.uk by URN once it reopens. Do not draw any conclusion about this school's finances._`
+      : '- _Not retrieved — data may not be published for this school on the financial benchmarking service. Check https://financial-benchmarking-and-insights-tool.education.gov.uk by URN._';
   }
   const lines = [];
 
@@ -5819,7 +5844,7 @@ export function renderPartA(school, flags = {}) {
     if (isIndependent || !financial) {
       body = isIndependent
         ? '_Independent school — FBIT data not published for independent schools._'
-        : '_Not retrieved — only available for state-funded schools._';
+        : `_${financeMissingNote() ?? 'Not retrieved: the DfE finance service returned no figures for this school.'}_`;
     } else {
       const lines = [
         '| Metric | School | Comparator avg |',
