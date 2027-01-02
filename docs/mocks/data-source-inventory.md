@@ -104,3 +104,8 @@ sustained; state and independent), *Key stage 4 leavers destinations* (state onl
 | Catchment area boundaries | Not centrally published for most schools |
 | Waiting lists / oversubscription | Published by LAs individually |
 | Building / facilities condition | Not centrally published |
+
+## School attendance: DfE Find and compare school and college profiles (added 2027-01-02)
+
+`https://find-compare-schools-colleges.service.gov.uk/school/{URN}/school/attendance` (any name works in the middle of the address). Server-rendered, no JavaScript. For the previous academic year: attendance rate and persistent absence for the school, the local authority average and the England average for state-funded schools of the same type. Read by `functions/research/attendance.js` (parser, saved real page in `__tests__/fixtures/attendance-137648.html`, live check in `__tests__/contract/gov-sources.contract.test.js`). Used because the DfE statistics API has no school-level absence (its absence data sets are local authority, regional and national only). Independent schools do not report absence and are not asked. Left behind: nothing on that page beyond the policy links.
+

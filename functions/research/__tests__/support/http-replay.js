@@ -22,7 +22,13 @@ import { dirname, join } from 'path';
 const HTTP_DIR = join(dirname(fileURLToPath(import.meta.url)), '..', 'fixtures', 'http');
 const BLOBS = join(HTTP_DIR, 'blobs');
 
-export const DEFAULT_STUBS = [{ host: 'landregistry.data.gov.uk', status: 403, type: 'text/html', body: '403 Forbidden' }];
+// The Find and compare attendance page (attendance.js) is not in the recorded cassettes: Redriff (137648) gets the saved real page, every other school "no attendance figure".
+const ATTENDANCE_REDRIFF = readFileSync(join(dirname(fileURLToPath(import.meta.url)), '..', 'fixtures', 'attendance-137648.html'), 'utf8');
+export const DEFAULT_STUBS = [
+  { host: 'landregistry.data.gov.uk', status: 403, type: 'text/html', body: '403 Forbidden' },
+  { host: 'find-compare-schools-colleges.service.gov.uk', match: '/school/137648/', status: 200, type: 'text/html', body: ATTENDANCE_REDRIFF },
+  { host: 'find-compare-schools-colleges.service.gov.uk', status: 404, type: 'text/html', body: 'not found' },
+];
 const isModel = (url) => /\/responses(\?|$)/.test(url);
 const keyOf = (method, url) => `${method} ${url}`;
 

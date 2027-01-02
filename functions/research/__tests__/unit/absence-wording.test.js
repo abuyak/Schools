@@ -14,10 +14,9 @@ describe('A5 Absence & Engagement', () => {
     expect(body).toMatch(/\| Overall absence \| 4\.66%? /);
     expect(body).not.toMatch(/not available/i);
   });
-  test('a STATE school with no figure says the statistics service does not publish it per school, and never blames independent schools; no table of dashes', () => {
+  test('a STATE school with no figure says it could not be found on the Find and compare service, and never blames independent schools; no table of dashes', () => {
     const body = a5(school(s => { delete s.performance.ABS_25; }));
-    expect(body).toMatch(/not available at the moment/);
-    expect(body).toMatch(/local authorities and England/);
+    expect(body).toMatch(/could not be found for this school on the DfE's Find and compare service/);
     expect(body).not.toMatch(/Do not draw/);                     // an instruction for the model is never shown to the reader
     expect(body).not.toMatch(/independent/i);
     expect(body).not.toMatch(/\| — \|/);
