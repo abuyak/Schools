@@ -160,7 +160,8 @@ describe('Branch 1 — Academic performance: a collapsible area per Key Stage', 
 
   test('draws the Secondary and Sixth form areas, no raw marker, and no second "Academic performance" heading inside the group', async () => {
     const labels = await site.page.$$eval('#grp-academic-performance .answer-section--stage > .answer-section-heading-row h4', hs => hs.map(h => h.textContent));
-    expect(labels).toEqual(['Secondary — Key Stage 4 (GCSE)', 'Sixth form — Key Stage 5 (A-level)']);
+    // the third area is the school's Oxford and Cambridge admissions (branch.1.oxbridge, on by default since 2027-01-02)
+    expect(labels).toEqual(['Secondary — Key Stage 4 (GCSE)', 'Sixth form — Key Stage 5 (A-level)', 'Sixth form — Oxbridge admissions']);
     const text = await site.page.$eval('#answer-sections', e => e.textContent);
     expect(text).not.toContain('::phase::');
     expect(text).not.toMatch(/Key Stage 4 \(2024\/25\)/);
@@ -215,7 +216,7 @@ describe('Branch 2 — comparison: the same Key Stage areas as Branch 1', () => 
     const other = await answered({ branch: 'prompt_branch_1', name: 'b1-caterham-independent' });
     try {
       const b1 = await shape(other.page);
-      expect(b1.filter(x => x === 'stage').length).toBe(b2.filter(x => x === 'stage').length);   // both: Secondary and Sixth form
+      expect(b1.filter(x => x === 'stage').length).toBe(b2.filter(x => x === 'stage').length + 1);   // both: Secondary and Sixth form; Branch 1 also has the Oxbridge admissions area (branch.1.oxbridge)
       expect(b1.slice(0, 2)).toEqual(b2.slice(0, 2));
       expect(b1[b1.length - 1]).toBe('section'); expect(b2[b2.length - 1]).toBe('section');       // observations last in both
     } finally { await other.close(); }
