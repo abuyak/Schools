@@ -68,8 +68,15 @@ Required searches (run all now):
 1. `[school name] admissions [local authority]`
 2. `[school name] open day`
 3. `[school name] clubs activities extracurricular`
+<!-- if:!branch.1.sentiment_areas -->
 4. `"[school name]" mumsnet OR "school review" [school name]`
 5. `[school name] site:reddit.com`
+<!-- /if:!branch.1.sentiment_areas -->
+<!-- if:branch.1.sentiment_areas -->
+4. `"[school name]" mumsnet`
+5. `[school name] "Good Schools Guide" OR snobe OR schoolguide.co.uk parent reviews`
+6. `[school name] site:reddit.com`
+<!-- /if:branch.1.sentiment_areas -->
 
 ---
 
@@ -226,16 +233,40 @@ Report:
 
 ### **B4. Community Sentiment**
 
+<!-- if:!branch.1.sentiment_areas -->
 Using results from searches 4 and 5:
 
 Report:
 - Positive themes: recurring praise
 - Negative themes: prioritise safeguarding, SEN, staff turnover, bullying response, communication
 - Flag sudden leadership changes, supply teacher reliance, or significant events since last Ofsted
+<!-- /if:!branch.1.sentiment_areas -->
+<!-- if:branch.1.sentiment_areas -->
+Write FOUR labelled areas, in this order. Each starts with its label in bold on a line of its own, then bullets. Use only what was retrieved in THIS research (never quote or recall from memory) and put a markdown link on every quote or figure.
+
+**Parent View (official survey)**
+From the pre-fetched block's Parent View figures ONLY (never from the web): the two or three strongest and the two or three weakest answers, each with its percentage, plus the survey year and the number of responses. No quotes. If the block has no Parent View figures, write "No Parent View results are published for this school."
+
+**Mumsnet and parent forums**
+From searches 4 and 6. Up to three short quotes (each under 25 words, the exact words of a page you read, never edited), each with the thread's year and a link; after them ONE sentence summarising the pattern. If no school-specific thread was found, write "No Mumsnet or forum discussion about this school was found." Old threads (more than 4 years) must say so.
+
+**Guides and rating sites**
+From search 5: the Good Schools Guide, SNOBE and schoolguide.co.uk. Give a rating, the number of reviews and the date wherever the page shows them; fewer than 10 reviews must be called too few to rely on. Add a short public quote only if the page shows one. The Good Schools Guide review is behind a subscription: unless the page you read shows its text, write "The Good Schools Guide review is not publicly readable." and do not describe it. A school's own pages that quote a guide are promotional: do not use them.
+
+**What it adds up to**
+Two or three sentences: where the sources agree, where they disagree, how much weight they deserve (sample size, age of the posts), and one thing to ask the school. Write it only when at least one area above has real content.
+
+An area with nothing to report says so in one plain line (as above); never pad it, and never write "external discussion was thin". Prioritise safeguarding, SEN, staff turnover, bullying response and communication; flag sudden leadership changes or significant events since the last inspection.
+<!-- /if:branch.1.sentiment_areas -->
 
 This section is ONLY what parents and pupils say, from outside the school (parent forums, review sites, local press). The school's own website, its marketing and the inspection report are NOT community sentiment: do not put them here. A search page is not a source.
 
+<!-- if:!branch.1.sentiment_areas -->
 If no substantive school-specific discussion from parents or pupils was found, write the single line `NO_FINDINGS` as the whole body and nothing else (the section is then left out of the report). Never pad with "external discussion was thin".
+<!-- /if:!branch.1.sentiment_areas -->
+<!-- if:branch.1.sentiment_areas -->
+If there is no Parent View AND nothing at all from the other three areas, write the single line `NO_FINDINGS` as the whole body and nothing else.
+<!-- /if:branch.1.sentiment_areas -->
 
 ---
 

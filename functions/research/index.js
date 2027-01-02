@@ -1070,7 +1070,7 @@ async function processCall2(job, event, body, t0) {
     // ── Branch 1: Call 2 (Part B + Part C) ────────────────────────────────
     const { govukSchool, partAFlags, partASections, qt1Title, qt1Summary, qt1Scorecard, qt1Verdict } = call2Data;
 
-    const call2Instructions = getBCInstructions(promptFile) + (govukBlock ? `\n\n${govukBlock}` : '');
+    const call2Instructions = applyPromptFeatures(getBCInstructions(promptFile), call2Data.features) + (govukBlock ? `\n\n${govukBlock}` : '');     // text for a feature that is off is not sent
     const call2IsReasoning = /^o\d/i.test(model);
     const call2Payload = {
       _auth:  `Bearer ${apiKey}`,
@@ -1545,7 +1545,7 @@ async function handleRequest(event) {
           govukBlock, govukSchool, partAFlags,
           partASections: partASections.map(s => ({ ...s })),
           qt1Title, qt1Summary, qt1Scorecard, qt1Verdict,
-          question: body.question,
+          question: body.question, features,
         },
         apiConfig: { model, baseUrl, apiKey, promptFile, isAdmin },
       });
@@ -1556,7 +1556,7 @@ async function handleRequest(event) {
     }
 
     // ── Step 4: Call 2 — Part B + Part C ─────────────────────────────────────
-    const call2Instructions = getBCInstructions(promptFile) + (govukBlock ? `\n\n${govukBlock}` : '');
+    const call2Instructions = applyPromptFeatures(getBCInstructions(promptFile), features) + (govukBlock ? `\n\n${govukBlock}` : '');
     const call2IsReasoning  = /^o\d/i.test(model);
 
     let call2Response = null;
