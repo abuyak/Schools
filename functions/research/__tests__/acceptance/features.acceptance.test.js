@@ -558,3 +558,40 @@ describe('platform.log_ip: the visitor address in the question log line (on by d
     expect(JSON.stringify(r.body)).not.toContain(IP);
   }, SLOW);
 });
+
+describe('platform.wales_notice: a question about Wales gets a plain "not covered yet" answer', () => {
+  const json = (body) => JSON.stringify(body);
+  const WELSH_PC = [...DEFAULT_STUBS, { host: 'api.postcodes.io', match: '/postcodes/CF101AA', status: 200, type: 'application/json', body: json({ result: { postcode: 'CF10 1AA', country: 'Wales' } }) }];
+  const ASKS = [
+    ['prompt_branch_1', 'b1-redriff-primary', 'Tell me about Ysgol Gyfun Bro Morgannwg'],
+    ['prompt_branch_2', 'b2-caterham-vs-ucs', 'Compare Cardiff High School and Whitchurch High School'],
+    ['prompt_branch_3', 'b3-se16-area', 'What are the schools like near CF10 1AA?'],
+    ['prompt_branch_4', 'b4-southwark-backup', 'We live in Swansea. What are our backup options if we miss our first choice?'],
+  ];
+
+  test.each(ASKS)('%s: answered in code, with no model call and no research', async (branch, scenario, question) => {
+    const r = await runScenario(scenario, { stubs: WELSH_PC, bodyExtras: { question }, env: { FEATURES: 'branch.4:on' } });
+    expect(r.statusCode).toBe(200);
+    expect(r.body).toMatchObject({ status: 'not_covered', reason: 'wales', title: "Wales isn't covered yet", scorecard: [] });
+    expect(r.body.summary).toMatch(/English government data/);
+    expect(r.modelCalls).toHaveLength(0);
+    expect(r.logs.find(l => l.event === 'research_request')).toMatchObject({ status: 'not_covered', reason: 'wales' });
+  }, SLOW);
+
+  flagTest('platform.wales_notice', 'on', 'a Welsh postcode typed in is recognised by the country postcodes.io gives, and an English one is not turned away', async () => {
+    const wales = await runScenario('b3-se16-area', { stubs: WELSH_PC, bodyExtras: { question: 'Schools near CF10 1AA' } });
+    expect(wales.body.status).toBe('not_covered');
+    expect(wales.requested.some(u => /postcodes\/CF101AA/.test(u))).toBe(true);
+    const on = await runScenario('b3-se16-area', { bodyExtras: { question: 'Schools near SE16 5LQ (not Cardiff or anywhere in Wales)' } });
+    expect(on.body.status).toBe('not_covered');            // the same words, with the flag on
+    const england = await runScenario('b3-se16-area');               // SE16 5LQ: no Welsh words, no Welsh area, no extra lookup
+    expect(england.body.status).toBe('completed');
+  }, SLOW);
+
+  flagTest('platform.wales_notice', 'off', 'switched off, nothing is checked and the question goes through as before (the model is asked)', async () => {
+    const r = await runScenario('b3-se16-area', { stubs: WELSH_PC, bodyExtras: { question: 'Schools near SE16 5LQ (not Cardiff or anywhere in Wales)' }, env: { FEATURES: 'platform.wales_notice:off' } });
+    expect(r.body.status).not.toBe('not_covered');
+    expect(r.body.status).toBe('completed');
+    expect(r.modelCalls.length).toBeGreaterThan(0);
+  }, SLOW);
+});
