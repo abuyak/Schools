@@ -13,7 +13,7 @@
  * Run: npm run test:contract   (CI: job `contract`, daily + every push/PR).
  * Behind a proxy use NODE_USE_ENV_PROXY=1 (Node >= 22.21).
  */
-import { lookupSchoolURN, getOfstedData, fetchParentView, getFinancialData, getAreaData } from '../../govuk.js';
+import { lookupSchoolURN, getOfstedData, fetchParentView, getFinancialData, getAreaData, financeOutageReason } from '../../govuk.js';
 import { getISIInspection } from '../../independent.js';
 import { attendancePageUrl, parseAttendancePage } from '../../attendance.js';
 
@@ -61,6 +61,12 @@ describe('Ofsted Parent View (A8)', () => {
 describe('FBIT — school financial benchmarking', () => {
   test('a state secondary returns spend per pupil and spending categories', async () => {
     const f = await getFinancialData('145217');
+    // The DfE closes this service for the holidays (a 200 page saying so). That is INCONCLUSIVE, not a break: anything else still fails.
+    if (f === null) {
+      const page = await (await fetch('https://financial-benchmarking-and-insights-tool.education.gov.uk/school/145217', { headers: { 'User-Agent': UA }, signal: AbortSignal.timeout(30_000) })).text();
+      const outage = financeOutageReason(page);
+      if (outage) { console.warn(`[contract] INCONCLUSIVE: the DfE Financial Benchmarking and Insights Tool ${outage}. Spend per pupil and spending categories were NOT verified in this run.`); return; }
+    }
     expect(f).not.toBeNull();
     expect(f.totalSpendPerPupil).toMatch(/£[\d,]+/);
     expect(Object.keys(f.spendingCategories ?? {}).length).toBeGreaterThan(3);
