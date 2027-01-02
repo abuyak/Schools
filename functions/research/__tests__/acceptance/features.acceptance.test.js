@@ -595,3 +595,36 @@ describe('platform.wales_notice: a question about Wales gets a plain "not covere
     expect(r.modelCalls.length).toBeGreaterThan(0);
   }, SLOW);
 });
+
+describe('branch.1.sentiment_areas: Community Sentiment as labelled areas (feedback ticket 2027-01-02)', () => {
+  const research = (r) => r.modelPayloads.find(p => Array.isArray(p.tools) && p.tools.some(t => t.type === 'web_search'))?.instructions ?? '';
+
+  flagTest('branch.1.sentiment_areas', 'on', 'the research call is asked for Parent View, Mumsnet and forums, guides and rating sites, and an overall reading; it searches the guides and rating sites too; nothing of the old wording or the tags is sent', async () => {
+    const r = await runScenario('b1-redriff-primary', { env: { FEATURES: 'branch.1.sentiment_areas:on' } });
+    const text = research(r);
+    expect(text).toContain('**Parent View (official survey)**');
+    expect(text).toContain('**Mumsnet and parent forums**');
+    expect(text).toContain('**Guides and rating sites**');
+    expect(text).toContain('**What it adds up to**');
+    expect(text).toMatch(/The Good Schools Guide review is not publicly readable/);
+    expect(text).toMatch(/Up to three short quotes/);
+    expect(text).toMatch(/a ranking, a page about the site itself or a list of schools is not a parent rating/);
+    expect(text).toMatch(/No parent ratings for this school are publicly visible on SNOBE or School Guide/);
+    expect(text).toMatch(/5\. `\[school name\] "Good Schools Guide" OR snobe OR schoolguide\.co\.uk parent reviews`/);
+    expect(text).toMatch(/6\. `\[school name\] site:reddit\.com`/);
+    expect(text).not.toContain('Using results from searches 4 and 5');
+    expect(text).not.toMatch(/<!--\s*\/?if:/);
+    expect(r.body.status).toBe('completed');
+  }, 120_000);
+
+  flagTest('branch.1.sentiment_areas', 'off', 'the research call is asked for the old single section and the two old searches, and none of the new areas; the web-search tool is still sent', async () => {
+    const r = await runScenario('b1-redriff-primary', { env: { FEATURES: 'branch.1.sentiment_areas:off' } });
+    const text = research(r);
+    expect(text).toContain('Using results from searches 4 and 5');
+    expect(text).toMatch(/5\. `\[school name\] site:reddit\.com`/);
+    for (const gone of ['**Parent View (official survey)**', '**Mumsnet and parent forums**', '**Guides and rating sites**', 'Good Schools Guide', 'snobe']) expect(text).not.toContain(gone);
+    expect(text).not.toMatch(/<!--\s*\/?if:/);
+    expect(r.modelPayloads.some(p => Array.isArray(p.tools) && p.tools.some(t => t.type === 'web_search'))).toBe(true);
+  }, 120_000);
+});
+
