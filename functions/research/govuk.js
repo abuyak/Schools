@@ -25,6 +25,7 @@ import { renderCrimeSection } from './police-uk.js';
 import { fetchCensusProfile, areaQualifications, renderCensusB1 } from './census-area.js';
 import { renderStationsSection } from './stations.js';
 import { getISIInspection, getIndependentFees } from './independent.js';
+import { fetchAttendance, attendanceRows, attendanceNamespace, attendanceComparison } from './attendance.js';
 
 const FETCH_TIMEOUT_MS      =  8000;  // standard HTML / JSON fetches
 const FETCH_TIMEOUT_LONG_MS = 20000;  // binary / ZIP downloads (FBIT census, DfE performance)
@@ -78,6 +79,8 @@ const GLOG_ALWAYS = new Set([
   'govuk_gias_detail_fail',  // GIAS detail page failed → age range/admissions/religion missing
   'govuk_gias_detail_empty', // GIAS detail page fetched but nothing parsed
   'govuk_fin_census_fail',   // FBIT census ZIP failed → staffing/QTS missing
+  'govuk_attendance_ok',     // attendance read from the Find and compare service
+  'govuk_attendance_none',   // no attendance figure for the school (independent, too new or small, or the service is unavailable)
   'govuk_area_postcode_fail',// postcodes.io failed → area section missing
 ]);
 
@@ -4211,10 +4214,12 @@ function fmtCensusSlim(performance, schoolEthnicity) {
 export function absenceUnavailableNote(isIndependent) {
   return isIndependent
     ? 'Independent schools do not report absence to the DfE.'
-    : "School-level absence figures are not available at the moment: the DfE's statistics service now publishes absence for local authorities and England, not for each school.";
+    : "School-level absence figures could not be found for this school on the DfE's Find and compare service (it may not publish them, for example for a very new or very small school, or it may be unavailable at the moment).";
 }
 
 function fmtAbsenceSlim(performance, isIndependent = false) {
+  const anyRows = Object.values(performance ?? {}).flat();
+  const cmp = attendanceComparison((v) => anyRows.find(r => r.variable === v)?.value ?? null);
   const anyNsField = (variable) => {
     const sorted = Object.entries(performance ?? {})
       .sort(([a], [b]) => (parseInt(b.match(/_(\d+)$/)?.[1] ?? '0', 10) - parseInt(a.match(/_(\d+)$/)?.[1] ?? '0', 10)))
@@ -4229,6 +4234,14 @@ function fmtAbsenceSlim(performance, isIndependent = false) {
   // (the data block is for the MODEL: the instruction at the end is not shown to the reader, who gets absenceUnavailableNote alone in A5)
   if (!abs && !pers) return `_No absence data available. ${absenceUnavailableNote(isIndependent)}${isIndependent ? '' : ' Do not draw any conclusion about this school\'s absence.'}_`;
 
+  // From the Find and compare service: the averages are for state-funded schools of the SAME TYPE, local authority and England
+  if (cmp) {
+    const lines = [`| Category (${cmp.year}) | School | ${cmp.laName ?? 'Local authority'} average | England average |`, '|---|---:|---:|---:|'];
+    if (abs)  lines.push(`| Overall absence | ${abs}% | ${cmp.absLa ?? '—'}% | ${cmp.absEng ?? '—'}% |`);
+    if (pers) lines.push(`| Persistent absence | ${pers}% | ${cmp.persLa ?? '—'}% | ${cmp.persEng ?? '—'}% |`);
+    lines.push('_Averages are for state-funded schools of the same type. Source: DfE Find and compare school and college profiles._');
+    return lines.join('\n');
+  }
   const lines = [
     '| Category | School | National avg |',
     '|---|---:|---:|',
@@ -4555,12 +4568,18 @@ export async function fetchGovDataForPrompt(question, branch, apiKey, baseUrl, m
 
       // Phase 2: performance + financial + Parent View + GIAS detail — all in parallel
       // Ofsted PDF fetch and sub-grade merge is now handled inside getOfstedData/getISIInspection.
-      const [performance, financial, parentView, giasDetails] = await Promise.all([
+      const [performanceRaw, financial, parentView, giasDetails, attendance] = await Promise.all([
         getPerformanceData(urn),
         identity.isIndependent ? Promise.resolve(null) : getFinancialData(urn),
         identity.isIndependent ? Promise.resolve(null) : fetchParentView(urn),
         getGIASDetails(urn),
+        // School-level attendance: the DfE statistics API has none, the Find and compare service publishes it per school (attendance.js). Independent schools do not report.
+        identity.isIndependent ? Promise.resolve(null) : fetchAttendance(urn, safeFetchText),
       ]);
+      // Attendance joins the performance data under ABS_<year> (the old name), only when that data has no absence of its own
+      const hasAbsence = Object.values(performanceRaw ?? {}).flat().some(r => r.variable === 'PERCTOT' || r.variable === 'PPERSABS10');
+      const performance = attendance && !hasAbsence ? { ...(performanceRaw ?? {}), [attendanceNamespace(attendance)]: attendanceRows(attendance) } : performanceRaw;
+      glog(attendance ? 'govuk_attendance_ok' : 'govuk_attendance_none', { urn, independent: !!identity.isIndependent, year: attendance?.academicYear ?? null, hadOwn: hasAbsence });
 
       // RELCHAR (religious character) lives on the GIAS detail page, which is fetched in
       // parallel with performance, so merge it into the identity (L) rows here.
@@ -5798,15 +5817,25 @@ export function renderPartA(school, flags = {}) {
   {
     const abs  = v('PERCTOT');
     const pers = v('PPERSABS10');
+    const cmp  = attendanceComparison(v);
     // No school figure at all: say why, truthfully, instead of a table of dashes (England: 6.6% overall, 21.3% persistent)
     const lines = ((abs == null || abs === '') && (pers == null || pers === ''))
       ? [`_${absenceUnavailableNote(isIndependent)}_`, '', 'England, for comparison: overall absence 6.6%; persistent absence (missed 10% or more of sessions) 21.3%.']
-      : [
-        '| Metric | School | National avg |',
-        '|---|---:|---:|',
-        `| Overall absence | ${d(abs)} | 6.6% |`,
-        `| Persistent absence (missed 10%+ of sessions) | ${d(pers)} | 21.3% |`,
-      ];
+      : cmp
+        ? [
+          `| Metric (${cmp.year}) | School | ${cmp.laName ?? 'Local authority'} average | England average |`,
+          '|---|---:|---:|---:|',
+          `| Overall absence | ${d(abs)} | ${cmp.absLa ?? '—'}% | ${cmp.absEng ?? '—'}% |`,
+          `| Persistent absence (missed 10%+ of sessions) | ${d(pers)} | ${cmp.persLa ?? '—'}% | ${cmp.persEng ?? '—'}% |`,
+          '',
+          `_Averages are for state-funded schools of the same type. Source: DfE [Find and compare school and college profiles](https://find-compare-schools-colleges.service.gov.uk/school/${school.identity?.urn}/school/attendance)${cmp.pupils ? `; persistent absence counts ${cmp.persistentPupils ?? '?'} of ${cmp.pupils} pupils` : ''}._`,
+        ]
+        : [
+          '| Metric | School | National avg |',
+          '|---|---:|---:|',
+          `| Overall absence | ${d(abs)} | 6.6% |`,
+          `| Persistent absence (missed 10%+ of sessions) | ${d(pers)} | 21.3% |`,
+        ];
 
     sections.push({ heading: pa('A5'), body: lines.join('\n'), flag: flags[paFlag('A5')] ?? 'none' });
   }

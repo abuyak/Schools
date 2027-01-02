@@ -12,6 +12,7 @@ const OFSTED = (urn) => `https://reports.ofsted.gov.uk/provider/21/${urn}`;
 const PARENT_VIEW = 'https://parentview.ofsted.gov.uk/';
 const ISI = 'https://www.isi.net/';
 const CENSUS = 'https://www.nomisweb.co.uk/';
+const ATTENDANCE = (urn) => `https://find-compare-schools-colleges.service.gov.uk/school/${urn}/school/attendance`;
 const IMD = 'https://www.gov.uk/government/collections/english-indices-of-deprivation';
 const LAND_REGISTRY = 'https://www.gov.uk/government/collections/price-paid-data';
 
@@ -25,6 +26,7 @@ export function officialLinks(s) {
   if (s.performance && Object.keys(s.performance).some(isExamNamespace)) out.push({ label: 'DfE Compare school performance (exam results)', url: COMPARE(urn) });
   if (s.ofsted) out.push(s.identity?.isIndependent ? { label: 'Independent Schools Inspectorate (inspection)', url: ISI } : { label: 'Ofsted inspection reports', url: OFSTED(urn) });
   if (s.ofsted?.parentView) out.push({ label: 'Ofsted Parent View', url: PARENT_VIEW });
+  if (s.performance && Object.values(s.performance).flat().some(r => r.variable === 'ATT_YEAR')) out.push({ label: 'DfE Find and compare (school attendance)', url: ATTENDANCE(urn) });
   if (s.financial) out.push({ label: 'DfE Financial Benchmarking and Insights Tool', url: FINANCE(urn) });
   if (s.area) {
     out.push({ label: 'Census 2021 (ONS, via Nomis)', url: CENSUS });
