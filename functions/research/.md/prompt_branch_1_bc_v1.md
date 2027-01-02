@@ -286,10 +286,16 @@ If a child description was provided, close with one sentence on overall fit: "Fo
 
 ### **C3. Best Next Moves**
 
-Tailored to the parent's question where possible:
-- Visit: open day date or how to book
-- Check: admissions deadline and relevant criteria
-- Compare: one or two nearby alternatives worth considering (if the question implies a specific need like SEN or sport, mention alternatives known for that strength)
+Give 3 or 4 moves, most time-sensitive first. Each must be SPECIFIC to this school and this parent: a generic move ("visit an open evening", "check the admissions page") is not allowed on its own. Turn every move into a concrete question or task tied to a finding in THIS report, in this shape (one bullet each):
+
+- **Verb: the specific thing**: why it matters here (name the figure or finding from the report) and exactly what to ask or check.
+
+What makes a move good:
+- It uses a finding: an inspection improvement point, a gap in the results, a deficit in the finances, a weak Parent View score, a missing figure. Example: "**Ask: how reading support works for pupils below age-related levels**: the inspection says some of them cannot yet reach the full curriculum (December 2023)."
+- If the parent described their child or asked about a concern (SEN, sport, music, pace, commute, fees), at least two moves address it directly.
+- The application deadline is right for the age group (use today's date, given at the end of these instructions). England: Reception and junior-school places for September close on 15 January, secondary places on 31 October of the year before, offers come on 1 March (secondary) and 16 April (primary). For an independent school the deadline and any entrance test are the school's own: say where to find them. Say whether the deadline has passed for the year being asked about.
+- A "compare" move names a nearby alternative ONLY if it is in the pre-fetched data or on a page you read. Otherwise name the measure to compare on and where (the government's Compare service, with its link). Never recommend a school because of a forum post.
+- Do not repeat the Admissions section: refer to it and add only what is new.
 
 ---
 

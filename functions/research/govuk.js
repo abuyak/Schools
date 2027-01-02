@@ -5843,6 +5843,7 @@ export function renderPartA(school, flags = {}) {
     const abs  = v('PERCTOT');
     const pers = v('PPERSABS10');
     const cmp  = attendanceComparison(v);
+    const pc   = (x) => (x == null || x === '' ? '—' : `${String(x).replace(/%$/, '')}%`);      // the service's figures carry no % sign
     // No school figure at all: say why, truthfully, instead of a table of dashes (England: 6.6% overall, 21.3% persistent)
     const lines = ((abs == null || abs === '') && (pers == null || pers === ''))
       ? [`_${absenceUnavailableNote(isIndependent)}_`, '', 'England, for comparison: overall absence 6.6%; persistent absence (missed 10% or more of sessions) 21.3%.']
@@ -5850,8 +5851,8 @@ export function renderPartA(school, flags = {}) {
         ? [
           `| Metric (${cmp.year}) | School | ${cmp.laName ?? 'Local authority'} average | England average |`,
           '|---|---:|---:|---:|',
-          `| Overall absence | ${d(abs)} | ${cmp.absLa ?? '—'}% | ${cmp.absEng ?? '—'}% |`,
-          `| Persistent absence (missed 10%+ of sessions) | ${d(pers)} | ${cmp.persLa ?? '—'}% | ${cmp.persEng ?? '—'}% |`,
+          `| Overall absence | ${pc(abs)} | ${cmp.absLa ?? '—'}% | ${cmp.absEng ?? '—'}% |`,
+          `| Persistent absence (missed 10%+ of sessions) | ${pc(pers)} | ${cmp.persLa ?? '—'}% | ${cmp.persEng ?? '—'}% |`,
           '',
           `_Averages are for state-funded schools of the same type. Source: DfE [Find and compare school and college profiles](https://find-compare-schools-colleges.service.gov.uk/school/${school.identity?.urn}/school/attendance)${cmp.pupils ? `; persistent absence counts ${cmp.persistentPupils ?? '?'} of ${cmp.pupils} pupils` : ''}._`,
         ]

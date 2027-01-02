@@ -1,7 +1,7 @@
 /**
  * The small layout repairs for text the model writes (format-fixes.js), each in the shape seen live.
  */
-import { splitRunOnLabels, splitClosingSentence, unpipeProse, tidySections, missingResearchParts, REQUIRED_RESEARCH, repairTableColumns, repairModelTables, removeSearchPageLinks, cleanModelSections, NO_FINDINGS } from '../../format-fixes.js';
+import { splitRunOnLabels, splitClosingSentence, unpipeProse, tidySections, missingResearchParts, REQUIRED_RESEARCH, repairTableColumns, repairModelTables, removeSearchPageLinks, cleanModelSections, NO_FINDINGS, mergeSourceSections } from '../../format-fixes.js';
 
 describe('splitRunOnLabels: a label run onto the end of the previous line starts its own paragraph', () => {
   const C2 = '**Reasons to choose this school:**\n- Outstanding inspection.\n- Diverse intake and a curriculum that connects to the local community. **Reasons to think twice:**\n- The school\'s finances are in deficit.';
@@ -166,6 +166,41 @@ describe('cleanModelSections: a section that found nothing is left out', () => {
   });
   test('a response with no sections is returned unchanged', () => {
     expect(cleanModelSections({ status: 'x' })).toEqual({ status: 'x' });
+  });
+});
+
+describe('mergeSourceSections: ONE Sources section, with areas', () => {
+  const official = { heading: 'Official Sources', body: 'Government data used in the tables:\n- [GIAS](https://gias.example/1)', flag: 'none' };
+  const primary = { heading: 'C4. Sources', body: '- [Ofsted](https://ofsted.example/1)', flag: 'none' };
+  const secondary = { heading: 'Secondary Sources', body: '[School site](https://school.example/)', flag: 'none' };
+  const other = { heading: 'C3. Best Next Moves', body: '- x', flag: 'none' };
+
+  test('three sections become one, in the order official, cited, web pages; it keeps the model\'s number and the place of the first', () => {
+    const out = mergeSourceSections([other, official, primary, secondary]);
+    expect(out.map(s => s.heading)).toEqual(['C3. Best Next Moves', 'C4. Sources']);
+    const body = out[1].body;
+    expect(body.indexOf('**Official data**')).toBeGreaterThanOrEqual(0);
+    expect(body.indexOf('**Official data**')).toBeLessThan(body.indexOf('**Cited in this report**'));
+    expect(body.indexOf('**Cited in this report**')).toBeLessThan(body.indexOf('**Other web pages read during the research**'));
+    for (const u of ['gias.example/1', 'ofsted.example/1', 'school.example/']) expect(body).toContain(u);          // nothing is lost
+  });
+  test('two sections merge too (official + web pages); a single one, or none, is left exactly as it is', () => {
+    expect(mergeSourceSections([official, secondary]).map(s => s.heading)).toEqual(['Sources']);
+    const one = [other, official];
+    expect(mergeSourceSections(one)).toBe(one);
+    expect(mergeSourceSections([other])).toEqual([other]);
+    expect(mergeSourceSections(undefined)).toBeUndefined();
+  });
+  test('a piece that starts with its own bold heading keeps it (the area answer\'s sources already say Primary Sources)', () => {
+    const area = { heading: 'C4. Sources', body: '**Primary Sources** (the data behind the tables):\n- [GIAS](https://g.example)\n\n**Secondary Sources:** none.', flag: 'none' };
+    const out = mergeSourceSections([area, secondary]);
+    expect(out).toHaveLength(1);
+    expect(out[0].body.startsWith('**Primary Sources**')).toBe(true);
+    expect(out[0].body).not.toMatch(/\*\*Cited in this report\*\*/);
+  });
+  test('the part label of the first labelled piece is carried over, so the page groups it as before', () => {
+    const out = mergeSourceSections([{ ...official, _partLabel: 'Part C — Verdict' }, primary]);
+    expect(out[0]._partLabel).toBe('Part C — Verdict');
   });
 });
 

@@ -41,8 +41,8 @@ describe('the Absence section', () => {
   test('with the service figures: school, local authority and England, the year, and the source link', () => {
     const body = a5(withAttendance(base()));
     expect(body).toContain('| Metric (2024/25) | School | Southwark average | England average |');
-    expect(body).toMatch(/\| Overall absence \| 4\.7%? \| 5\.3% \| 5\.2% \|/);
-    expect(body).toMatch(/\| Persistent absence \(missed 10%\+ of sessions\) \| 10\.2%? \| 14\.5% \| 13\.0% \|/);
+    expect(body).toMatch(/\| Overall absence \| 4\.7% \| 5\.3% \| 5\.2% \|/);
+    expect(body).toMatch(/\| Persistent absence \(missed 10%\+ of sessions\) \| 10\.2% \| 14\.5% \| 13\.0% \|/);
     expect(body).toContain('find-compare-schools-colleges.service.gov.uk/school/137648/school/attendance');
     expect(body).toContain('39 of 382 pupils');
     expect(body).not.toMatch(/not available|—\s*\|/);

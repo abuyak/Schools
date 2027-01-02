@@ -6,7 +6,7 @@
  * sentence glued to the last bullet; a prose paragraph starting with a table pipe, so the page draws a vertical line.
  */
 
-import { isPaidSection } from './section-titles.js';
+import { isPaidSection, sectionTitle } from './section-titles.js';
 
 const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
@@ -135,6 +135,38 @@ export function cleanModelSections(body) {
     } else sections.push(s);
   }
   return { ...body, sections };
+}
+
+const isOfficial = (h) => /^Official Sources$/i.test(sectionTitle(h));
+const isPrimary = (h) => /^(?:Primary )?Sources?$/i.test(sectionTitle(h));
+const isSecondary = (h) => /^Secondary Sources$/i.test(sectionTitle(h));
+
+/**
+ * ONE "Sources" section instead of up to three (feedback ticket 2027-01-02: "There are 3 sources sections ... Looks ugly. We need to have 1, maybe
+ * broken down into separate areas"): the government data the server listed ("Official Sources"), the list the report cites ("Sources"/"Primary
+ * Sources") and the web pages the research read ("Secondary Sources") become one section with those three areas, in that order, at the place of the
+ * first. With fewer than two such sections nothing changes. A piece that already starts with its own bold heading keeps it.
+ * @param {object[]} sections
+ */
+export function mergeSourceSections(sections) {
+  if (!Array.isArray(sections)) return sections;
+  const pieces = sections.filter(s => s && typeof s.heading === 'string' && (isOfficial(s.heading) || isPrimary(s.heading) || isSecondary(s.heading)));
+  if (pieces.length < 2) return sections;
+  const official = pieces.filter(p => isOfficial(p.heading)), primary = pieces.filter(p => isPrimary(p.heading)), secondary = pieces.filter(p => isSecondary(p.heading));
+  const area = (group, title) => group.map(g => String(g.body ?? '').trim()).filter(Boolean).map(b => (/^\*\*[^*]+\*\*/.test(b) ? b : `**${title}**\n${b}`)).join('\n\n');
+  const body = [area(official, 'Official data'), area(primary, 'Cited in this report'), area(secondary, 'Other web pages read during the research')].filter(Boolean).join('\n\n');
+  const first = pieces[0];
+  const numbered = /^(C\d+\.\s*)?/.exec((primary[0] ?? first).heading)?.[1] ?? '';          // "C4. " when the model's own list was numbered
+  const merged = { ...first, heading: `${numbered}Sources`, body, flag: 'none' };
+  const label = pieces.map(p => p._partLabel).find(Boolean);
+  if (label) merged._partLabel = label;
+  let placed = false;
+  const out = [];
+  for (const s of sections) {
+    if (pieces.includes(s)) { if (!placed) { out.push(merged); placed = true; } continue; }
+    out.push(s);
+  }
+  return out;
 }
 
 /** Applies the repairs that belong to each section of a Branch 1 or 2 answer. Mutates and returns `sections`. */
