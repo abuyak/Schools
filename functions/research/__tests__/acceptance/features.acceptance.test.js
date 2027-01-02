@@ -608,6 +608,8 @@ describe('branch.1.sentiment_areas: Community Sentiment as labelled areas (feedb
     expect(text).toContain('**What it adds up to**');
     expect(text).toMatch(/The Good Schools Guide review is not publicly readable/);
     expect(text).toMatch(/Up to three short quotes/);
+    expect(text).toMatch(/a ranking, a page about the site itself or a list of schools is not a parent rating/);
+    expect(text).toMatch(/No parent ratings for this school are publicly visible on SNOBE or School Guide/);
     expect(text).toMatch(/5\. `\[school name\] "Good Schools Guide" OR snobe OR schoolguide\.co\.uk parent reviews`/);
     expect(text).toMatch(/6\. `\[school name\] site:reddit\.com`/);
     expect(text).not.toContain('Using results from searches 4 and 5');
