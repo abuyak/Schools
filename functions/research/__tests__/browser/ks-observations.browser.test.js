@@ -37,3 +37,20 @@ test('each stage\'s observations follow that stage, whatever order the server se
     expect(site.pageErrors).toEqual([]);
   } finally { await site.close(); }
 }, SLOW);
+
+test('an "Oxbridge admissions" area after the sixth-form stage is drawn as its own area with its table, and the KS5 observations stay next to the KS5 stage', async () => {
+  const b = body();
+  b.sections[0].body += '\n\n::phase:: Sixth form — Oxbridge admissions\n\n| | Oxford | Cambridge |\n|---|---:|---:|\n| Offers | 174–176 | 67 |\n\n_Totals across the years shown, not one year._';
+  const site = await openSite({ browser, port: server.port, viewport: { width: 390, height: 844 }, respond: () => ({ status: 200, body: b }) });
+  try {
+    await ask(site.page, { branch: 'prompt_branch_1', fields: { 'f-a': 'Redriff Primary School' } });
+    await site.page.waitForSelector('#result-card:not([hidden])');
+    const text = await site.page.textContent('#answer-sections');
+    expect(text).toContain('Oxbridge admissions');
+    expect(text).toContain('174–176');
+    expect(text).toContain('Totals across the years shown');
+    expect(text).not.toContain('::phase::');
+    expect(text.indexOf('KS5 observation text')).toBeGreaterThan(text.indexOf('Grade'));
+    expect(site.pageErrors).toEqual([]);
+  } finally { await site.close(); }
+}, SLOW);

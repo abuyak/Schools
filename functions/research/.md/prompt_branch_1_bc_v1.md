@@ -275,6 +275,9 @@ If there is no Parent View AND nothing at all from the other three areas, write 
 **Primary schools:** search `[school name] Year 6 secondary destinations` and report the top secondary schools pupils move to.
 
 **Secondary schools:** search for published post-16 or university destinations.
+<!-- if:branch.1.oxbridge -->
+If the data block has an "Oxbridge (official admissions statistics ..." line, those figures are already shown to the reader: never repeat them and never search for other Oxbridge numbers. Write about the other destinations (universities, apprenticeships, employment) and mention Oxbridge at most once, only as what that line shows.
+<!-- /if:branch.1.oxbridge -->
 
 If no destinations data is published for this school, write the single line `NO_FINDINGS` as the whole body and nothing else (the section is then left out of the report). Do not explain what could not be found.
 
