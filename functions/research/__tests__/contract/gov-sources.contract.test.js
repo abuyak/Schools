@@ -15,6 +15,7 @@
  */
 import { lookupSchoolURN, getOfstedData, fetchParentView, getFinancialData, getAreaData } from '../../govuk.js';
 import { getISIInspection } from '../../independent.js';
+import { attendancePageUrl, parseAttendancePage } from '../../attendance.js';
 
 const T = 90_000;
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36';
@@ -139,3 +140,18 @@ describe('Area data (A7 / Branch 3 Part B)', () => {
     expect(num(area.crystalRoof.income.meanAnnualHouseholdIncome)).toBeGreaterThan(10_000);
   });
 });
+
+describe('Find and compare: school attendance (attendance.js)', () => {
+  test('Redriff: the live page still parses into school, local authority and England figures', async () => {
+    const res = await fetch(attendancePageUrl('137648'), { headers: { 'User-Agent': UA }, signal: AbortSignal.timeout(30_000) });
+    expect(res.status).toBe(200);
+    const att = parseAttendancePage(await res.text());
+    expect(att).not.toBeNull();                       // null = the page layout changed, or the service is unavailable
+    expect(att.academicYear).toMatch(/^20\d{2}\/\d{2}$/);
+    expect(att.attendance.school).toBeGreaterThan(80);
+    expect(att.attendance.school).toBeLessThanOrEqual(100);
+    expect(att.attendance.england).toBeGreaterThan(80);
+    expect(att.persistent.school).toBeGreaterThanOrEqual(0);
+  }, T);
+});
+
