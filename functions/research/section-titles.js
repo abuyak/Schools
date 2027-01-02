@@ -19,8 +19,9 @@ export const PART_A_NAMES = {
 /** "A2. Observations" -> "Inspection Outcomes - Observations"; "B1. Pupil Experience" -> "Pupil Experience"; "A3.1. Attainment 8" -> "Attainment 8"; "2. Backup Routes" -> "Backup Routes". */
 export function sectionTitle(heading) {
   const h = String(heading ?? '').trim();
-  const obs = /^A(\d+)\.\s*Observations?$/i.exec(h);
-  if (obs) return PART_A_NAMES[`A${obs[1]}`] ? `${PART_A_NAMES[`A${obs[1]}`]} - Observations` : 'Observations';
+  // "A3. KS2 Observations" (one per Key Stage, feedback ticket 2027-01-02) -> "Academic Performance (KS2) - Observations"
+  const obs = /^A(\d+)\.\s*(?:(KS[245])\s+)?Observations?$/i.exec(h);
+  if (obs) return PART_A_NAMES[`A${obs[1]}`] ? `${PART_A_NAMES[`A${obs[1]}`]}${obs[2] ? ` (${obs[2].toUpperCase()})` : ''} - Observations` : 'Observations';
   return h.replace(/^(?:[ABC]\d+(?:\.\d+)*|\d+)\.\s*/, '') || h;
 }
 

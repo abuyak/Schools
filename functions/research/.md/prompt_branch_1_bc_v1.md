@@ -109,14 +109,22 @@ Bullet-point list:
 
 ### A3. Observations
 
-**Analyse this data:** The academic performance section in the pre-fetched block, headed `### A3. Academic Performance`. It contains Key Stage attainment, progress scores, subjects, and results-over-time tables.
-**Output heading:** `## A3. Observations`
+**One section for EACH Key Stage in the data** (see below).
 
-Bullet-point list:
-- Overall attainment vs national and LA benchmarks
-- Progress scores if present — direction, significance, disadvantaged gap
-- Multi-year trend from results-over-time tables; cohort-size caveat if below 30
-- KS5/A-level: grade, progress, and facilitating subjects if sixth form
+**Analyse this data:** The academic performance section in the pre-fetched block, headed `### A3. Academic Performance`. It contains Key Stage attainment, progress scores, subjects, and results-over-time tables, in up to three stages: Key Stage 2 (primary), Key Stage 4 (GCSE) and Key Stage 5 (A-level).
+
+Write a SEPARATE observations section for every Key Stage that has figures in the block, each using ONLY that stage's figures (never mix a primary figure into the GCSE section or the reverse):
+- `## A3. KS2 Observations` (only if the block has a Key Stage 2 part)
+- `## A3. KS4 Observations` (only if the block has a Key Stage 4 part)
+- `## A3. KS5 Observations` (only if the block has a Key Stage 5 part)
+
+If the block has figures for one stage only, write just that stage's section (for example only `## A3. KS2 Observations` for a primary school). Never write a general `## A3. Observations`, and never write a section for a stage the block does not have.
+
+Bullet-point list in each:
+- Attainment vs national and LA benchmarks for THAT stage
+- Progress scores if present: direction, significance, disadvantaged gap
+- Multi-year trend from that stage's results-over-time table; cohort-size caveat if below 30
+- KS4: Attainment 8, Progress 8, English and maths 5+/4+, EBacc, post-16 destinations. KS5: A-level grades, progress, facilitating subjects, destinations
 
 ### A4. Observations
 

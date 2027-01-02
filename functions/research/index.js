@@ -875,7 +875,9 @@ export function interleaveVerdicts(partASections, call2Sections) {
   aVerdicts.sort((a, b) => {
     const na = parseInt(a.heading.match(/^A(\d+)/i)?.[1] ?? '0', 10);
     const nb = parseInt(b.heading.match(/^A(\d+)/i)?.[1] ?? '0', 10);
-    return na - nb;
+    if (na !== nb) return na - nb;
+    const ks = (h) => parseInt(/^A\d+\.\s*KS(\d)\b/i.exec(h)?.[1] ?? '0', 10);          // "A3. KS2 Observations" before "A3. KS4 ...": stage order
+    return ks(a.heading) - ks(b.heading);
   });
 
   // Build result by inserting each verdict after its matching data section
@@ -929,9 +931,9 @@ export function enforceObservations(sections, partADataSections) {
   //    the prompt's bold-label bullet format. Only an exact "A<n>. Observations" heading counts as a repeat.
   const seenObs = new Set();
   for (let i = 0; i < result.length; i++) {
-    const m = /^(A\d+)\.\s*Observations?$/i.exec((result[i].heading ?? '').trim());
+    const m = /^(A\d+)\.\s*(?:(KS[245])\s+)?Observations?$/i.exec((result[i].heading ?? '').trim());
     if (!m) continue;
-    const key = m[1].toUpperCase();
+    const key = `${m[1]}${m[2] ? ' ' + m[2] : ''}`.toUpperCase();          // A3 KS2, A3 KS4 ... are different observations
     if (seenObs.has(key)) { result.splice(i, 1); i--; dupesDropped++; } else seenObs.add(key);
   }
   if (dupesDropped) log('observations_deduped', { dropped: dupesDropped });
