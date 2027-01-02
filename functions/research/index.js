@@ -33,6 +33,7 @@ const CALL2_RETRY_BUDGET_MS = 70000;
 const call2RetryNote = (missing, allMissing) => (allMissing || !missing?.length
   ? '[Note: your previous reply left out the Part B and Part C sections. Write every section the instructions list, in full, even if the question above asks for a short answer.]'
   : `[Note: your previous reply left out these sections: ${missing.join(', ')}. Write every section the instructions list, in full, even if the question above asks for a short answer.]`);
+import { findOxbridge, addOxbridgeArea, oxbridgeModelLine } from './oxbridge.js';
 import { resolveFeatures, isOn, applyPromptFeatures, publicFeatures, BRANCH_FEATURES, featureForEvent } from './features.js';
 import { buildAreaSchoolRows, missingPhases, nearestOfPhases, FURTHER_MILES, fetchWalkingBatch, renderAreaSchools, areaSchoolsModelBlock, renderShortlist, shortlistModelBlock, assessArea, areaScorecard, summaryWithRealityCheck, liftChildFitOut, splitStrengthsWeaknesses, alignC1Ratings, branch3Sources, RADIUS_MILES } from './area-schools.js';
 
@@ -1520,6 +1521,12 @@ async function handleRequest(event) {
     const partASections = govukSchool
       ? renderPartA(govukSchool, partAFlags)
       : [];  // No school data — Part A will be empty; Call 2 can note this
+
+    // Oxbridge admissions for THIS school (oxbridge.js), as a sixth-form area of A3 and one line for the model. Matched by postcode and name; no match, no area.
+    if (govukSchool && isOn(features, 'branch.1.oxbridge')) {
+      const oxRec = findOxbridge(govukSchool.identity);
+      if (addOxbridgeArea(partASections, oxRec)) { govukBlock += `\n\n${oxbridgeModelLine(oxRec)}`; log('oxbridge_shown', { urn: govukSchool.identity?.urn }); }
+    }
 
     // Deferred sections (e.g. A9 Pupil Experience) are held back from partial
     // responses and only included in the full response when Call 2 succeeds.

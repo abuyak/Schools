@@ -628,3 +628,28 @@ describe('branch.1.sentiment_areas: Community Sentiment as labelled areas (feedb
   }, 120_000);
 });
 
+
+describe('branch.1.oxbridge: Oxford and Cambridge admissions for this school (feedback ticket 2027-01-02)', () => {
+  const a3 = (r) => r.body.sections.find(s => /^A3\. Academic Performance$/.test(s.heading))?.body ?? '';
+  const research = (r) => r.modelPayloads.find(p => Array.isArray(p.tools) && p.tools.some(t => t.type === 'web_search'))?.instructions ?? '';
+
+  flagTest('branch.1.oxbridge', 'on', 'the school\'s Oxford and Cambridge figures are an area of Academic Performance and one line for the model, which is told not to repeat them; the source is named', async () => {
+    const r = await runScenario('b1-caterham-independent', { env: { FEATURES: 'branch.1.oxbridge:on' } });
+    const body = a3(r);
+    expect(body).toContain('::phase:: Sixth form — Oxbridge admissions');
+    expect(body).toMatch(/\| Applications from this school \| 278 \| 94 \|/);
+    expect(body).toMatch(/\| Offers \| 83–91 \| 19–21 \|/);
+    expect(body).toContain('https://www.ox.ac.uk/adstats');
+    const text = research(r);
+    expect(text).toContain('Oxbridge (official admissions statistics');
+    expect(text).toMatch(/never repeat them and never search for other Oxbridge numbers/);
+    expect(r.logs.some(l => l.event === 'oxbridge_shown')).toBe(true);
+  }, 120_000);
+
+  flagTest('branch.1.oxbridge', 'off', 'no Oxbridge area, nothing about it in the model\'s data or instructions', async () => {
+    const r = await runScenario('b1-caterham-independent', { env: { FEATURES: 'branch.1.oxbridge:off' } });
+    expect(a3(r)).not.toContain('Oxbridge');
+    expect(JSON.stringify(r.modelPayloads)).not.toContain('Oxbridge');
+    expect(r.logs.some(l => l.event === 'oxbridge_shown')).toBe(false);
+  }, 120_000);
+});
