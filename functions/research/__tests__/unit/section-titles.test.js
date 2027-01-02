@@ -1,4 +1,4 @@
-import { sectionTitle, withTitles, PART_A_NAMES } from '../../section-titles.js';
+import { sectionTitle, withTitles, PART_A_NAMES, isPaidSection } from '../../section-titles.js';
 
 describe('sectionTitle: the plain name the reader sees (owner feedback: remove the A/B/C prefixes and numbering)', () => {
   test.each([
@@ -22,6 +22,10 @@ describe('sectionTitle: the plain name the reader sees (owner feedback: remove t
     expect(sectionTitle('A2. Observations')).toBe('Inspection Outcomes - Observations');
     expect(sectionTitle('A3. Observations')).toBe('Academic Performance - Observations');
     expect(sectionTitle('A5. Observation')).toBe('Absence & Engagement - Observations');
+    expect(sectionTitle('A3. KS2 Observations')).toBe('Academic Performance (KS2) - Observations');
+    expect(sectionTitle('A3. KS4 Observations')).toBe('Academic Performance (KS4) - Observations');
+    expect(sectionTitle('A3. ks5 Observations')).toBe('Academic Performance (KS5) - Observations');
+    for (const h of ['A3. KS2 Observations', 'A3. KS4 Observations', 'A3. KS5 Observations']) expect(isPaidSection(h)).toBe(true);
     expect(sectionTitle('A7. Observations')).toBe('Area Context - Observations');
     for (const n of [2, 3, 4, 5, 6, 7]) expect(sectionTitle(`A${n}. Observations`)).toBe(`${PART_A_NAMES[`A${n}`]} - Observations`);
   });

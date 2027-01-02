@@ -66,6 +66,13 @@ describe('Smoke — deployed Lambda', () => {
     expect(b.summary).not.toMatch(/\b(I|I'm|I've|I'll|my)\b/);          // the voice rule: School Scanner is never "I"
     expect(Array.isArray(b.sections) && b.sections.length > 0).toBe(true);
   };
+  // The official list is the first area of the ONE "Sources" section (mergeSourceSections, 2027-01-02)
+  const expectOfficialSources = (b) => {
+    const src = (b.sections ?? []).filter(x => /^(?:C\d+\.\s*)?(?:Official )?Sources$/.test(x.heading));
+    expect(src).toHaveLength(1);
+    expect(src[0].body).toMatch(/Government data used in the tables|\*\*Official data\*\*/);
+    expect(src[0].body).toMatch(/gov\.uk/);
+  };
   const scorecardOk = (b) => {
     expect(Array.isArray(b.scorecard) && b.scorecard.length > 0).toBe(true);
     for (const c of b.scorecard) expect(RATINGS).toContain(c.rating);
@@ -75,14 +82,14 @@ describe('Smoke — deployed Lambda', () => {
     const b = await ask('prompt_branch_1', 'Tell me about Redriff Primary School');
     common(b); scorecardOk(b);
     expect(b.title).toMatch(/Redriff/);
-    expect(headings(b)).toContain('Official Sources');
+    expectOfficialSources(b);
   }, TIMEOUT_MS);
 
   test('Branch 2, two schools: a completed comparison naming both, with a scorecard and the official sources', async () => {
     const b = await ask('prompt_branch_2', 'Redriff Primary School vs Reigate School');
     common(b); scorecardOk(b);
     expect(b.title).toMatch(/Redriff/); expect(b.title).toMatch(/Reigate/);
-    expect(headings(b)).toContain('Official Sources');
+    expectOfficialSources(b);
   }, TIMEOUT_MS);
 
   test('Branch 3, an area with a wish: the table of nearby schools, the shortlist, and the wish answered by a column, a ranked list and a line', async () => {

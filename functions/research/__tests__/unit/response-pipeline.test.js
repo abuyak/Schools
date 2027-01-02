@@ -1132,3 +1132,23 @@ describe('interleaveVerdicts keeps observations without a table in numeric posit
     expect(heads(interleaveVerdicts(partA, ai))).toEqual(['A1. School Identity', 'A5. Absence & Engagement', 'A5. Observations', 'A8. Observations']);
   });
 });
+
+describe('one observations section per Key Stage (feedback ticket 2027-01-02)', () => {
+  const data = [{ heading: 'A2. Inspection Outcomes', body: 'x' }, { heading: 'A3. Academic Performance', body: '::phase:: Primary — Key Stage 2\nx\n::phase:: Secondary — Key Stage 4 (GCSE)\ny' }];
+  const obs = (h) => ({ heading: h, body: `- ${h}`, flag: 'none' });
+
+  test('A3 KS2 and A3 KS4 observations are both kept, in stage order, after the A3 data; no general A3 placeholder is added', () => {
+    const merged = interleaveVerdicts(data, [obs('A2. Observations'), obs('A3. KS4 Observations'), obs('A3. KS2 Observations')]);
+    const kept = enforceObservations(merged, data).map(s => s.heading);
+    expect(kept).toEqual(['A2. Inspection Outcomes', 'A2. Observations', 'A3. Academic Performance', 'A3. KS2 Observations', 'A3. KS4 Observations']);
+  });
+  test('a repeated stage section is dropped once, the other stage is not mistaken for a repeat', () => {
+    const merged = interleaveVerdicts(data, [obs('A3. KS2 Observations'), obs('A3. KS2 Observations'), obs('A3. KS4 Observations')]);
+    expect(enforceObservations(merged, data).filter(s => /^A3.*Observations/.test(s.heading)).map(s => s.heading)).toEqual(['A3. KS2 Observations', 'A3. KS4 Observations']);
+  });
+  test('an old-style general "A3. Observations" still works (one section, no stage)', () => {
+    const kept = enforceObservations(interleaveVerdicts(data, [obs('A3. Observations')]), data).map(s => s.heading);
+    expect(kept.filter(h => /A3\. Observations/.test(h))).toHaveLength(1);
+  });
+});
+

@@ -963,7 +963,7 @@
     // Academic performance (A3) is drawn as one collapsible area per Key Stage, the same way for both branches:
     //   Branch 1 sends ONE "A3. Academic Performance" section whose text holds "::phase:: <stage>" lines: each stage's text becomes an area.
     //   Branch 2 sends separate "A3.n" sections, the first of each stage carrying _phaseLabel: they are gathered under that stage's area.
-    // The A3 section's own heading is not drawn (the group already says "Academic performance"); "A3. Observations" and a "not published"
+    // The A3 section's own heading is not drawn (the group already says "Academic performance"); "A3. Observations" (one per Key Stage: "A3. KS2 Observations"…, each moved to sit after its stage) and a "not published"
     // marker stay ordinary sections after the stage areas.
     var units = [];        // {key, section} | {key, stage:{label, text|sections, flag}} | {key, note}
     var openStage = null;  // a Branch 2 stage still collecting its A3.n sections
@@ -991,6 +991,20 @@
       }
       units.push({ key: key, section: section });
     });
+
+    // One observations section per Key Stage ("A3. KS2 Observations"): each is drawn right after its own stage's area, not together at the end.
+    // The stage is matched by the number in the area's label ("Primary — Key Stage 2"); one with no matching area stays where it came.
+    (function () {
+      var stageNo = function (label) { var m = /Key Stage\s*(\d)/i.exec(label || ""); return m ? m[1] : null; };
+      var obsNo = function (u) { var m = u.section && /^A3\.\s*KS(\d)\s+Observations?$/i.exec(u.section.heading || ""); return m ? m[1] : null; };
+      units.filter(obsNo).forEach(function (obs) {
+        var at = -1;
+        units.forEach(function (u, i) { if (u.stage && stageNo(u.stage.label) === obsNo(obs)) at = i; });
+        if (at < 0) return;
+        units.splice(units.indexOf(obs), 1);
+        units.splice(units.findIndex(function (u) { return u.stage && stageNo(u.stage.label) === obsNo(obs); }) + 1, 0, obs);
+      });
+    })();
 
     // The thumbs mini-widget (beta); `name` is what the analytics event calls the section.
     function feedbackMini(name) {
